@@ -23,5 +23,5 @@ Spalte „Rückweg“ sagt wie.
 1. Räder-Navigation auf einem Gerät: Gesten, Lesbarkeit der Seiten (nur Desktop-Screenshot geprüft).
 2. Sanktionslisten-Format mit der echten EU-Datei.
 3. Hilfetexte `aufgaben` und `audit` gegen die Regeln lesen.
-4. Passwort ändern und weitere Benutzer: `local-vault` kann es (`changeUserPassphrase`, `addUser`), die Oberfläche bietet es noch nicht.
+4. Passwort ändern und weitere Benutzer: Seite „Benutzer, Passwort“ im Bereich „Daten“ (gebaut).
 5. Beim Einspielen einer Sicherung gilt deren Passwort nur für die Datei; der Tresor behält seine Benutzer.

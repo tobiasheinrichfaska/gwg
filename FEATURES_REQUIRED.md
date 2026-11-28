@@ -24,7 +24,7 @@
 - [x] **Hilfe** im Programm — `src/ui/helpTexts.ts`, `docs/hilfe.md`
 - [ ] **DATEV-Direktabruf über den Worker** (Worker existiert noch nicht)
 - [ ] **Sanktionslisten-Relay** (Entscheidung offen)
-- [ ] **Benutzer und Passwort ändern** in der Oberfläche (`local-vault` kann es)
+- [x] **Benutzer und Passwort ändern** — `src/ui/AccountPage.tsx` (`local-vault`)
 
 | Path                                         | Impact                              | Audit Check                        |
 | -------------------------------------------- | ----------------------------------- | ---------------------------------- |

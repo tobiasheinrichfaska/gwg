@@ -276,6 +276,13 @@ export const HELP_TOPICS: HelpTopic[] = [
       p(
         'Beim ersten Start legen Sie Benutzer und Passwort fest. Die Daten liegen verschlüsselt im Browser dieses Geräts (Speicherbibliothek local-vault).',
       ),
+      h('Benutzer und Passwort ändern'),
+      li(
+        'Bereich „Daten“, Seite „Benutzer, Passwort“: eigenes Passwort ändern, weitere Benutzer anlegen oder entfernen.',
+      ),
+      li(
+        'Jeder Benutzer hat ein eigenes Passwort; alle öffnen dieselben Daten dieses Geräts. Zum Anlegen tragen Sie Ihr aktuelles Passwort ein.',
+      ),
       h('Sicherungsdatei'),
       li('Erstellen: Das Programm speichert alle Daten in einer verschlüsselten Datei.'),
       li('Einspielen: Mit der Datei und dem Passwort stellen Sie den Stand wieder her.'),

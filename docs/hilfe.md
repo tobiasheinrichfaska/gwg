@@ -220,6 +220,11 @@ Erlaubt sind TT.MM.JJJJ und JJJJ-MM-TT. Bei Geburtsdaten genügen auch Monat und
 
 Beim ersten Start legen Sie Benutzer und Passwort fest. Die Daten liegen verschlüsselt im Browser dieses Geräts (Speicherbibliothek local-vault).
 
+### Benutzer und Passwort ändern
+
+- Bereich „Daten“, Seite „Benutzer, Passwort“: eigenes Passwort ändern, weitere Benutzer anlegen oder entfernen.
+- Jeder Benutzer hat ein eigenes Passwort; alle öffnen dieselben Daten dieses Geräts. Zum Anlegen tragen Sie Ihr aktuelles Passwort ein.
+
 ### Sicherungsdatei
 
 - Erstellen: Das Programm speichert alle Daten in einer verschlüsselten Datei.
