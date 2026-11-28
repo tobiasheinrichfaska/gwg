@@ -21,6 +21,11 @@ const REASONS: Record<Reason, true> = {
   'bad-risk-reason': true,
   'bad-status': true,
   'bad-end': true,
+  'bad-person': true,
+  'bad-csv': true,
+  'bad-backup': true,
+  'wrong-password': true,
+  'bad-list': true,
 };
 
 describe('docs/data-model.html against the code', () => {

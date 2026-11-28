@@ -56,9 +56,76 @@ export type Reason =
   | 'unknown-risk-group'
   | 'bad-risk-reason'
   | 'bad-status'
-  | 'bad-end';
+  | 'bad-end'
+  | 'bad-person'
+  | 'bad-csv'
+  | 'bad-backup'
+  | 'wrong-password'
+  | 'bad-list';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
 
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 export const fail = (reason: Reason): Result<never> => ({ ok: false, reason });
+
+export type PersonRole =
+  | 'wirtschaftlich-berechtigter'
+  | 'gesellschafter'
+  | 'gesetzlicher-vertreter'
+  | 'inhaber'
+  | 'sonstige';
+
+/** A person tied to a mandate (representative, beneficial owner, owner …). */
+export interface Person {
+  /** Unique within the data, e.g. '10001-1'. */
+  id: string;
+  mandateId: string;
+  role: PersonRole;
+  lastName: string;
+  firstName: string;
+  /** Birth date as far as known: 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD'; null = unknown. */
+  birth: string | null;
+  birthPlace: string;
+  nationality: string;
+}
+
+/** One line of the change log (who/what changed, with a time stamp). Append-only. */
+export interface LogEntry {
+  /** ISO time stamp, e.g. '2026-11-28T09:30:00Z'. */
+  at: string;
+  /** null = not tied to one mandate (import, audit, backup …). */
+  mandateId: string | null;
+  /** Short machine key, e.g. 'status', 'check', 'import', 'sanction', 'audit-close'. */
+  kind: string;
+  text: string;
+}
+
+export type SanctionDecision = 'offen' | 'ausgeschlossen' | 'bestaetigt';
+
+/** Result of screening one person against one sanctions list; a human decides every yellow/red one. */
+export interface SanctionCheck {
+  personId: string;
+  checkedOn: DateKey;
+  /** Date of the list used (from the file); null if unknown. */
+  listDate: DateKey | null;
+  /** Id of the list entry that matched; null for a clean (green) result. */
+  entryId: string | null;
+  entryName: string;
+  similarity: number;
+  result: SanctionClass;
+  decision: SanctionDecision;
+  /** Mandatory when `decision` is 'ausgeschlossen' (why it is not the same person). */
+  reason: string;
+}
+
+/** The whole stored data (what the vault and the backup file hold). */
+export interface AppData {
+  version: 1;
+  mandates: Mandate[];
+  persons: Person[];
+  groups: RiskGroup[];
+  sanctionChecks: SanctionCheck[];
+  log: LogEntry[];
+  /** Closed yearly audits: year -> day of closing. */
+  auditsClosed: Record<string, DateKey>;
+}
