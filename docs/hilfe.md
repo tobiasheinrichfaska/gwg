@@ -218,7 +218,7 @@ Erlaubt sind TT.MM.JJJJ und JJJJ-MM-TT. Bei Geburtsdaten genügen auch Monat und
 
 ## Passwort und Sicherung
 
-Beim ersten Start legen Sie ein Passwort fest. Die Daten liegen verschlüsselt im Browser dieses Geräts.
+Beim ersten Start legen Sie Benutzer und Passwort fest. Die Daten liegen verschlüsselt im Browser dieses Geräts (Speicherbibliothek local-vault).
 
 ### Sicherungsdatei
 

@@ -1,13 +1,15 @@
 import { WheelNav, areaNode, distributor, type PageTable } from 'rad-navi';
 import { AuditPage } from './AuditPage.tsx';
 import { DataPage } from './DataPage.tsx';
-import { Gate } from './Gate.tsx';
+import { VaultGate } from 'local-vault';
+import { vault } from './vault.ts';
+import { VAULT_TEXTS_DE } from './vaultTexts.ts';
 import { HelpPage } from './HelpPage.tsx';
 import { MandatesPage } from './MandatesPage.tsx';
 import { SanctionsPage } from './SanctionsPage.tsx';
 import { TasksPage } from './TasksPage.tsx';
 import { SelectProvider, useSelected } from './select.tsx';
-import { useStore } from './store.tsx';
+import { StoreProvider, useStore } from './store.tsx';
 
 const PAGES: PageTable = {
   aufgaben: { name: 'Aufgaben' },
@@ -61,10 +63,12 @@ function Pages() {
 
 export function App() {
   return (
-    <Gate>
-      <SelectProvider>
-        <Pages />
-      </SelectProvider>
-    </Gate>
+    <VaultGate vault={vault} texts={VAULT_TEXTS_DE}>
+      <StoreProvider>
+        <SelectProvider>
+          <Pages />
+        </SelectProvider>
+      </StoreProvider>
+    </VaultGate>
   );
 }

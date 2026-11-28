@@ -32,14 +32,8 @@ export function SanctionsPage() {
     const r = parseSanctionList(await file.text());
     setBusy(false);
     if (!r.ok) return setMsg({ error: r.reason });
-    setMsg(
-      setIndex(r.value)
-        ? { ok: `Liste geladen: ${r.value.entries.length} Einträge.` }
-        : {
-            error:
-              'Liste geladen, aber nicht im Browser speicherbar (zu groß?). Sie gilt nur bis zum Neuladen.',
-          },
-    );
+    const err = await setIndex(r.value);
+    setMsg(err ? { error: err } : { ok: `Liste geladen: ${r.value.entries.length} Einträge.` });
   };
   const screen = () => {
     if (!index) return;

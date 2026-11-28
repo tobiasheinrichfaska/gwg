@@ -274,7 +274,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     title: 'Passwort und Sicherung',
     blocks: [
       p(
-        'Beim ersten Start legen Sie ein Passwort fest. Die Daten liegen verschlüsselt im Browser dieses Geräts.',
+        'Beim ersten Start legen Sie Benutzer und Passwort fest. Die Daten liegen verschlüsselt im Browser dieses Geräts (Speicherbibliothek local-vault).',
       ),
       h('Sicherungsdatei'),
       li('Erstellen: Das Programm speichert alle Daten in einer verschlüsselten Datei.'),

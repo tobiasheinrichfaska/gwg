@@ -13,7 +13,7 @@ import {
   type RejectedRow,
 } from '../logic/index.ts';
 import { Msg, Page, box, btn, download, inp } from './common.tsx';
-import { createVault, nowIso, useStore } from './store.tsx';
+import { nowIso, useStore } from './store.tsx';
 
 export function DataPage() {
   const { data, today, replace } = useStore();
@@ -61,7 +61,6 @@ export function DataPage() {
       return;
     const r = await openSealed(await file.text(), pw);
     if (!r.ok) return setMsg({ error: r.reason });
-    await createVault(r.value, pw);
     replace(r.value);
     setMsg({ ok: 'Sicherung eingespielt.' });
   };

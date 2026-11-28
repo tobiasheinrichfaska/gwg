@@ -7,12 +7,12 @@
 **Schritte:**
 
 1. Doppelklick auf `dist/index.html`.
-2. Zweimal dasselbe Passwort (mindestens 8 Zeichen) eingeben, „Anlegen“.
+2. Benutzernamen und zweimal dasselbe Passwort eingeben, „Einrichten“.
 3. Oben rechts „Speicher: gespeichert“ abwarten.
-4. Seite neu laden, Passwort eingeben, „Entsperren“.
+4. Seite neu laden, Benutzer und Passwort eingeben, „Anmelden“.
 
 **Erwartet:**
 
-- Beim ersten Start die Anlegen-Maske mit dem Hinweis „Ohne das Passwort sind die Daten unwiederbringlich verloren“.
-- Danach die Räder (Heute, Mandanten, Prüfung, Daten, Hilfe). Nach dem Neuladen fragt das Programm nach dem Passwort; ein falsches wird mit „Passwort falsch“ abgelehnt.
+- Beim ersten Start die Einrichten-Maske mit dem Hinweis „Ohne das Passwort sind die Daten unwiederbringlich verloren“.
+- Danach die Räder (Heute, Mandanten, Prüfung, Daten, Hilfe). Nach dem Neuladen fragt das Programm nach dem Passwort; ein falsches wird mit „Benutzer oder Passwort falsch“ abgelehnt.
 - Es erscheint keine Fehlermeldung. Es werden keine Daten ins Netz gesendet.

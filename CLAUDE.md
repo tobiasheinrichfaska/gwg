@@ -37,35 +37,35 @@ maths; "today" is always a parameter, errors are codes) and a thin UI `src/ui/`.
 
 ## Project Directory
 
-| File/Folder                                                             | Purpose                                                                                        |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `CLAUDE.md`                                                             | Project documentation and conventions                                                          |
-| `README.md`                                                             | Short description (German), license section                                                    |
-| `FEATURES_REQUIRED.md`                                                  | Critical user paths the audit validates                                                        |
-| `docs/data-model.html`                                                  | Self-contained data-model reference (`tests/docs.test.ts` ties codes and numbers to it)        |
-| `docs/datev-stammdaten.md`                                              | DATEVconnect master-data fields for the import: what gwg can fetch, what it keeps itself       |
-| `docs/uebergabe-datev.md`                                               | Handover: DATEV import via the worker (fields, draft worker interface v1, fetch order, rules)  |
-| `docs/uebergabe.md`                                                     | Handover for a new chat: state, decisions, open points in order                                |
-| `manual_tests/`                                                         | Human-tester instructions (German)                                                             |
-| `src/logic/model.ts`                                                    | Types (`Mandate`, `RiskGroup`, `LegalForm`, status unions), `Reason` codes, `Result`           |
-| `src/logic/config.ts`                                                   | All numbers and tables as data: intervals, dunning steps, retention, thresholds, legal forms   |
-| `src/logic/time.ts`                                                     | Calendar maths without time zone (`addMonths` clamps month ends)                               |
-| `src/logic/rules.ts`                                                    | Check type, effective risk class, next review, dunning stage, retention, audit exception lists |
-| `src/logic/sanctions.ts`                                                | Name normalization, similarity, traffic light (`classifyMatch`)                                |
-| `src/logic/index.ts`                                                    | Public entry of the logic layer                                                                |
-| `src/logic/csv.ts`, `importCsv.ts`                                      | Strict CSV reader/writer; mandate/person import with preview (nothing silently dropped)        |
-| `src/logic/sanctionList.ts`                                             | EU list XML → compact index, screening, decisions with mandatory reason, list age              |
-| `src/logic/data.ts`, `seal.ts`                                          | `AppData` validation (strict), encrypted storage/backup format (PBKDF2 + AES-GCM)              |
-| `src/logic/ops.ts`, `tasks.ts`, `auditReport.ts`                        | All changes (each writes a log line), task list, audit export                                  |
-| `src/ui/*.tsx`, `src/main.tsx`                                          | Password gate, `rad-navi` shell, pages (tasks, mandates, audit, sanctions, data, help)         |
-| `src/ui/helpTexts.ts`, `docs/hilfe.md`                                  | Help content as data (numbers from config); `.md` is generated and tested equal                |
-| `docs/ENTSCHEIDUNGEN_2026-11-28.md`                                     | Decisions taken without asking while Tobias was away (with way back)                           |
-| `tests/`                                                                | Vitest: `time`, `rules`, `sanctions`, `docs`; `helpers.ts`                                     |
-| `index.html`, `vite.config.ts`                                          | Single-file build (`vite-plugin-singlefile`), dev port 5178                                    |
-| `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json` | Toolchain                                                                                      |
-| `.github/workflows/tests.yml`                                           | Check "Tests": typecheck, lint, format, tests, build                                           |
-| `.gitattributes`, `.gitignore`                                          | LF line endings; ignore rules                                                                  |
-| `LICENSE`, `LICENSE_COMMERCIAL.md`, `CONTRIBUTING.md`                   | AGPLv3 + commercial                                                                            |
+| File/Folder                                                             | Purpose                                                                                                                          |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`                                                             | Project documentation and conventions                                                                                            |
+| `README.md`                                                             | Short description (German), license section                                                                                      |
+| `FEATURES_REQUIRED.md`                                                  | Critical user paths the audit validates                                                                                          |
+| `docs/data-model.html`                                                  | Self-contained data-model reference (`tests/docs.test.ts` ties codes and numbers to it)                                          |
+| `docs/datev-stammdaten.md`                                              | DATEVconnect master-data fields for the import: what gwg can fetch, what it keeps itself                                         |
+| `docs/uebergabe-datev.md`                                               | Handover: DATEV import via the worker (fields, draft worker interface v1, fetch order, rules)                                    |
+| `docs/uebergabe.md`                                                     | Handover for a new chat: state, decisions, open points in order                                                                  |
+| `manual_tests/`                                                         | Human-tester instructions (German)                                                                                               |
+| `src/logic/model.ts`                                                    | Types (`Mandate`, `RiskGroup`, `LegalForm`, status unions), `Reason` codes, `Result`                                             |
+| `src/logic/config.ts`                                                   | All numbers and tables as data: intervals, dunning steps, retention, thresholds, legal forms                                     |
+| `src/logic/time.ts`                                                     | Calendar maths without time zone (`addMonths` clamps month ends)                                                                 |
+| `src/logic/rules.ts`                                                    | Check type, effective risk class, next review, dunning stage, retention, audit exception lists                                   |
+| `src/logic/sanctions.ts`                                                | Name normalization, similarity, traffic light (`classifyMatch`)                                                                  |
+| `src/logic/index.ts`                                                    | Public entry of the logic layer                                                                                                  |
+| `src/logic/csv.ts`, `importCsv.ts`                                      | Strict CSV reader/writer; mandate/person import with preview (nothing silently dropped)                                          |
+| `src/logic/sanctionList.ts`                                             | EU list XML → compact index, screening, decisions with mandatory reason, list age                                                |
+| `src/logic/data.ts`, `seal.ts`                                          | `AppData` validation (strict), encrypted storage/backup format (PBKDF2 + AES-GCM)                                                |
+| `src/logic/ops.ts`, `tasks.ts`, `auditReport.ts`                        | All changes (each writes a log line), task list, audit export                                                                    |
+| `src/ui/*.tsx`, `src/main.tsx`                                          | `local-vault` gate (`vault.ts`, `vaultTexts.ts`), store, `rad-navi` shell, pages (tasks, mandates, audit, sanctions, data, help) |
+| `src/ui/helpTexts.ts`, `docs/hilfe.md`                                  | Help content as data (numbers from config); `.md` is generated and tested equal                                                  |
+| `docs/ENTSCHEIDUNGEN_2026-11-28.md`                                     | Decisions taken without asking while Tobias was away (with way back)                                                             |
+| `tests/`                                                                | Vitest: `time`, `rules`, `sanctions`, `docs`; `helpers.ts`                                                                       |
+| `index.html`, `vite.config.ts`                                          | Single-file build (`vite-plugin-singlefile`), dev port 5178                                                                      |
+| `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json` | Toolchain                                                                                                                        |
+| `.github/workflows/tests.yml`                                           | Check "Tests": typecheck, lint, format, tests, build                                                                             |
+| `.gitattributes`, `.gitignore`                                          | LF line endings; ignore rules                                                                                                    |
+| `LICENSE`, `LICENSE_COMMERCIAL.md`, `CONTRIBUTING.md`                   | AGPLv3 + commercial                                                                                                              |
 
 ---
 
@@ -85,8 +85,8 @@ session the model changes.
 - Screens exist since 2026-11-28 (tasks, mandates, audit, sanctions, import/backup, help) but are only checked by
   unit tests of the logic and one headless smoke run; gestures of `rad-navi` and phone layout need a human on a device
   (`manual_tests/02_bedienung.md`). No DATEV worker import, no PDF letters, no guided audit wizard.
-- Storage is own WebCrypto encryption in `localStorage` (decision 1 in `docs/ENTSCHEIDUNGEN_2026-11-28.md`), not
-  `local-vault` yet. No password change, no recovery: a lost password loses the data.
+- Storage is `local-vault` (users mode, pinned to a commit) with German texts; the backup file is a separate
+  password-sealed format (`seal.ts`). No password-change/add-user screen yet; a lost password loses the data.
 - **No roles or secret vault in a local single file.** The requirements ask for an officer-only area for
   suspicious-activity reports (tipping-off ban). A local file cannot enforce that; plan: keep report
   details outside the tool, store at most a reference.

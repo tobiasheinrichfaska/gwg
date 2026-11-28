@@ -10,16 +10,15 @@ import {
 import type { ReactNode } from 'react';
 import {
   deserializeIndex,
-  openSealed,
-  sealData,
+  emptyAppData,
   serializeIndex,
+  validateAppData,
   type AppData,
   type Result,
   type SanctionIndex,
 } from '../logic/index.ts';
-
-const VAULT_KEY = 'gwg-vault-v1';
-const INDEX_KEY = 'gwg-sanction-index-v1';
+import { Msg, Page } from './common.tsx';
+import { INDEX_BLOB, vault } from './vault.ts';
 
 /** Local calendar day of this device, 'YYYY-MM-DD'. */
 export function todayKey(d = new Date()): string {
@@ -28,45 +27,6 @@ export function todayKey(d = new Date()): string {
 }
 export const nowIso = (): string => new Date().toISOString();
 
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function write(key: string, value: string): boolean {
-  try {
-    localStorage.setItem(key, value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export const hasVault = (): boolean => read(VAULT_KEY) !== null;
-
-/** Decision (2026-11-28): until `local-vault` is wired, the data sits sealed (PBKDF2 + AES-GCM) in this browser's localStorage. */
-export async function createVault(data: AppData, password: string): Promise<Result<true>> {
-  const sealed = await sealData(data, password);
-  if (!sealed.ok) return sealed;
-  return write(VAULT_KEY, sealed.value)
-    ? { ok: true, value: true }
-    : { ok: false, reason: 'bad-backup' };
-}
-export async function openVault(password: string): Promise<Result<AppData>> {
-  const text = read(VAULT_KEY);
-  if (text === null) return { ok: false, reason: 'bad-backup' };
-  return openSealed(text, password);
-}
-
-export function loadIndex(): SanctionIndex | null {
-  const t = read(INDEX_KEY);
-  if (t === null) return null;
-  const r = deserializeIndex(t);
-  return r.ok ? r.value : null;
-}
-
 interface Store {
   data: AppData;
   today: string;
@@ -74,7 +34,8 @@ interface Store {
   run: (op: (d: AppData, now: string) => Result<AppData>) => Result<AppData>;
   replace: (d: AppData) => void;
   index: SanctionIndex | null;
-  setIndex: (i: SanctionIndex) => boolean;
+  /** Keeps the list encrypted in the vault; resolves to an error text or null. */
+  setIndex: (i: SanctionIndex) => Promise<string | null>;
   saveState: 'gespeichert' | 'speichert' | 'fehler';
   lock: () => void;
 }
@@ -86,18 +47,85 @@ export function useStore(): Store {
   return s;
 }
 
-export function StoreProvider(props: {
+/** Reads the opened vault: slot `data` (never overwritten when unreadable) and the sanctions blob. */
+export function StoreProvider(props: { children: ReactNode }) {
+  const [state, setState] = useState<
+    | { kind: 'loading' }
+    | { kind: 'error'; text: string }
+    | { kind: 'ready'; data: AppData; index: SanctionIndex | null }
+  >({ kind: 'loading' });
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const raw = vault.readSlot('data');
+        let data = emptyAppData();
+        if (raw !== null) {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            parsed = null;
+          }
+          const v = validateAppData(parsed);
+          if (!v.ok)
+            return (
+              alive &&
+              setState({
+                kind: 'error',
+                text: 'Die gespeicherten Daten sind nicht lesbar (bad-backup). Es wird nichts überschrieben; Sicherung einspielen oder Hilfe holen.',
+              })
+            );
+          data = v.value;
+        }
+        let index: SanctionIndex | null = null;
+        const bytes = await vault.getBytes(INDEX_BLOB);
+        if (bytes) {
+          const r = deserializeIndex(new TextDecoder().decode(bytes));
+          if (r.ok) index = r.value;
+        }
+        if (alive) setState({ kind: 'ready', data, index });
+      } catch (e) {
+        if (alive) setState({ kind: 'error', text: String(e) });
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (state.kind === 'loading')
+    return (
+      <Page title="GwG-Pflege">
+        <p>Lade …</p>
+      </Page>
+    );
+  if (state.kind === 'error')
+    return (
+      <Page title="GwG-Pflege">
+        <Msg error={state.text} />
+      </Page>
+    );
+  return (
+    <Ready initial={state.data} initialIndex={state.index}>
+      {props.children}
+    </Ready>
+  );
+}
+
+function Ready(props: {
   initial: AppData;
-  password: string;
-  onLock: () => void;
+  initialIndex: SanctionIndex | null;
   children: ReactNode;
 }) {
   const [data, setData] = useState(props.initial);
-  const [index, setIdx] = useState<SanctionIndex | null>(() => loadIndex());
+  const [index, setIdx] = useState(props.initialIndex);
   const [saveState, setSaveState] = useState<Store['saveState']>('gespeichert');
   const dataRef = useRef(data);
   const first = useRef(true);
-  const { password } = props;
+
+  useEffect(() => vault.onError(() => setSaveState('fehler')), []);
 
   useEffect(() => {
     dataRef.current = data;
@@ -105,14 +133,20 @@ export function StoreProvider(props: {
       first.current = false;
       return;
     }
-    setSaveState('speichert');
-    const t = setTimeout(() => {
-      void sealData(data, password).then((r) => {
-        setSaveState(r.ok && write(VAULT_KEY, r.value) ? 'gespeichert' : 'fehler');
-      });
-    }, 600);
-    return () => clearTimeout(t);
-  }, [data, password]);
+    let alive = true;
+    void (async () => {
+      await Promise.resolve(); // state is set from a callback, not synchronously inside the effect
+      if (!alive) return;
+      setSaveState('speichert');
+      if (vault.writeSlot('data', JSON.stringify(data)) !== undefined)
+        return setSaveState('fehler');
+      await vault.saved();
+      if (alive) setSaveState((s) => (s === 'fehler' ? s : 'gespeichert'));
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [data]);
 
   const run = useCallback<Store['run']>((op) => {
     const r = op(dataRef.current, nowIso());
@@ -133,14 +167,19 @@ export function StoreProvider(props: {
         setData(d);
       },
       index,
-      setIndex: (i) => {
-        setIdx(i);
-        return write(INDEX_KEY, serializeIndex(i));
+      setIndex: async (i) => {
+        try {
+          await vault.putBytes(INDEX_BLOB, new TextEncoder().encode(serializeIndex(i)));
+          setIdx(i);
+          return null;
+        } catch (e) {
+          return `Liste nicht speicherbar: ${e instanceof Error ? e.message : String(e)}`;
+        }
       },
       saveState,
-      lock: props.onLock,
+      lock: () => vault.lockNow(),
     }),
-    [data, run, index, saveState, props],
+    [data, run, index, saveState],
   );
   return <Ctx.Provider value={value}>{props.children}</Ctx.Provider>;
 }

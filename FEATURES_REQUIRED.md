@@ -14,7 +14,7 @@
 
 ## Bedienung (gebaut 2026-11-28, Logik getestet, Oberfläche noch nicht gründlich geprüft)
 
-- [x] **Passwort-Tor, verschlüsselter Speicher** — `src/ui/Gate.tsx`, `sealData`/`openSealed`
+- [x] **Passwort-Tor, verschlüsselter Speicher** — `local-vault` (`src/ui/vault.ts`, `store.tsx`)
 - [x] **Mandanten- und Personenliste einlesen** (CSV) mit Vorschau — `parseMandatesCsv`, `previewImport`
 - [x] **Aufgabenliste:** wer ist fällig, wer mahnt, wer eskaliert — `buildTasks`
 - [x] **Navigation** mit `rad-navi` — `src/ui/App.tsx` (Gesten nur am Gerät prüfbar)
@@ -24,7 +24,7 @@
 - [x] **Hilfe** im Programm — `src/ui/helpTexts.ts`, `docs/hilfe.md`
 - [ ] **DATEV-Direktabruf über den Worker** (Worker existiert noch nicht)
 - [ ] **Sanktionslisten-Relay** (Entscheidung offen)
-- [ ] **`local-vault`** statt eigener Verschlüsselung
+- [ ] **Benutzer und Passwort ändern** in der Oberfläche (`local-vault` kann es)
 
 | Path                                         | Impact                              | Audit Check                        |
 | -------------------------------------------- | ----------------------------------- | ---------------------------------- |
