@@ -27,6 +27,9 @@ export default defineConfig([
   {
     files: ['src/ui/**/*.tsx', 'src/main.tsx'],
     extends: [reactHooks.configs.flat.recommended, reactRefresh.configs.vite],
+    // Decision 2026-11-28: context helpers live beside their providers; the rule only concerns
+    // dev-server hot reload, not the shipped single file.
+    rules: { 'react-refresh/only-export-components': 'off' },
   },
   {
     // Workspace rule: the logic layer runs and is testable without any UI, browser or IO.
