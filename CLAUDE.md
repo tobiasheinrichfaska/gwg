@@ -53,7 +53,13 @@ maths; "today" is always a parameter, errors are codes) and a thin UI `src/ui/`.
 | `src/logic/rules.ts`                                                    | Check type, effective risk class, next review, dunning stage, retention, audit exception lists |
 | `src/logic/sanctions.ts`                                                | Name normalization, similarity, traffic light (`classifyMatch`)                                |
 | `src/logic/index.ts`                                                    | Public entry of the logic layer                                                                |
-| `src/ui/App.tsx`, `src/main.tsx`                                        | UI shell (placeholder so far)                                                                  |
+| `src/logic/csv.ts`, `importCsv.ts`                                      | Strict CSV reader/writer; mandate/person import with preview (nothing silently dropped)        |
+| `src/logic/sanctionList.ts`                                             | EU list XML → compact index, screening, decisions with mandatory reason, list age              |
+| `src/logic/data.ts`, `seal.ts`                                          | `AppData` validation (strict), encrypted storage/backup format (PBKDF2 + AES-GCM)              |
+| `src/logic/ops.ts`, `tasks.ts`, `auditReport.ts`                        | All changes (each writes a log line), task list, audit export                                  |
+| `src/ui/*.tsx`, `src/main.tsx`                                          | Password gate, `rad-navi` shell, pages (tasks, mandates, audit, sanctions, data, help)         |
+| `src/ui/helpTexts.ts`, `docs/hilfe.md`                                  | Help content as data (numbers from config); `.md` is generated and tested equal                |
+| `docs/ENTSCHEIDUNGEN_2026-11-28.md`                                     | Decisions taken without asking while Tobias was away (with way back)                           |
 | `tests/`                                                                | Vitest: `time`, `rules`, `sanctions`, `docs`; `helpers.ts`                                     |
 | `index.html`, `vite.config.ts`                                          | Single-file build (`vite-plugin-singlefile`), dev port 5178                                    |
 | `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json` | Toolchain                                                                                      |
@@ -76,10 +82,11 @@ session the model changes.
 
 ## Known Limitations
 
-- Only the logic foundation exists: no screens, no storage, no import of the DATEV master data, no PDF
-  letters, no `local-vault` or `rad-navi` wiring yet. Dunning, audit, retention and sanctions are rules, not workflows.
-- Storage uses `local-vault` (not wired yet); the backup file's protection (password/encryption) must be
-  decided when it is built.
+- Screens exist since 2026-11-28 (tasks, mandates, audit, sanctions, import/backup, help) but are only checked by
+  unit tests of the logic and one headless smoke run; gestures of `rad-navi` and phone layout need a human on a device
+  (`manual_tests/02_bedienung.md`). No DATEV worker import, no PDF letters, no guided audit wizard.
+- Storage is own WebCrypto encryption in `localStorage` (decision 1 in `docs/ENTSCHEIDUNGEN_2026-11-28.md`), not
+  `local-vault` yet. No password change, no recovery: a lost password loses the data.
 - **No roles or secret vault in a local single file.** The requirements ask for an officer-only area for
   suspicious-activity reports (tipping-off ban). A local file cannot enforce that; plan: keep report
   details outside the tool, store at most a reference.

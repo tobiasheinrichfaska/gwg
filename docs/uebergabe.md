@@ -1,4 +1,11 @@
-# Übergabe (Stand 2026-11-23)
+# Übergabe (Stand 2026-11-28)
+
+**Update 2026-11-28:** Punkte 3 (Rückfall CSV), 4 (Bildschirme), 5 (Abgleich im Programm, Liste manuell) sind gebaut;
+siehe [`ENTSCHEIDUNGEN_2026-11-28.md`](ENTSCHEIDUNGEN_2026-11-28.md). Offen bleiben: Relay (1, 2), DATEV-Worker-Abruf (3),
+rechtliche Prüfliste (6), geführter Audit-Assistent, `local-vault`. Nächster Schritt laut Auftrag 2026-11-27: Audit,
+Widerlegung, Behebung, erneutes Audit.
+
+# (Stand 2026-11-23, unten ergänzt)
 
 Für einen neuen Chat: zuerst `CLAUDE.md` lesen, dann diese Datei. Die Originalvorgaben (KI-Chatverlauf) und die
 rechtliche Prüfliste liegen im privaten Begleitrepo `gwg-privat` unter `docs/privat/` (lokal auch in diesem

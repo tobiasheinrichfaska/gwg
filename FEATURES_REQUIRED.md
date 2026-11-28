@@ -12,13 +12,19 @@
 - [x] **Ausnahmelisten des Jahresaudits** — `auditExceptions`
 - [x] **Sanktions-Ampel, nur anderes Geburtsjahr entlastet automatisch** — `classifyMatch`
 
-## Bedienung (noch nicht gebaut)
+## Bedienung (gebaut 2026-11-28, Logik getestet, Oberfläche noch nicht gründlich geprüft)
 
-- [ ] **Mandantenliste einlesen** (Export der Kanzleisoftware) und prüfen
-- [ ] **Aufgabenliste:** wer ist fällig, wer mahnt, wer eskaliert
-- [ ] **Navigation** mit `rad-navi`
-- [ ] **Jahresaudit-Assistent** 1.–30. November mit Stichtags-Export
-- [ ] **Sicherungsdatei** schreiben und streng wieder einlesen
+- [x] **Passwort-Tor, verschlüsselter Speicher** — `src/ui/Gate.tsx`, `sealData`/`openSealed`
+- [x] **Mandanten- und Personenliste einlesen** (CSV) mit Vorschau — `parseMandatesCsv`, `previewImport`
+- [x] **Aufgabenliste:** wer ist fällig, wer mahnt, wer eskaliert — `buildTasks`
+- [x] **Navigation** mit `rad-navi` — `src/ui/App.tsx` (Gesten nur am Gerät prüfbar)
+- [x] **Jahresaudit** mit Stichtags-Export — `closeAudit`, `auditReportRows` (Assistent mit geführten Schritten fehlt)
+- [x] **Sicherungsdatei** schreiben und streng wieder einlesen — `sealData`, `openSealed`
+- [x] **Sanktionsabgleich** mit manuell geladener Liste und Klärungsmaske — `screenAll`, `decideCheck`
+- [x] **Hilfe** im Programm — `src/ui/helpTexts.ts`, `docs/hilfe.md`
+- [ ] **DATEV-Direktabruf über den Worker** (Worker existiert noch nicht)
+- [ ] **Sanktionslisten-Relay** (Entscheidung offen)
+- [ ] **`local-vault`** statt eigener Verschlüsselung
 
 | Path                                         | Impact                              | Audit Check                        |
 | -------------------------------------------- | ----------------------------------- | ---------------------------------- |

@@ -1,16 +1,18 @@
 # 01 Start
 
-## MT-01: Anwendung startet
+## MT-01: Anwendung startet und legt den Tresor an
 
-**Vorbedingungen:** `dist/index.html` wurde mit `npm run build` erzeugt.
+**Vorbedingungen:** `dist/index.html` wurde mit `npm run build` erzeugt. Ein frisches Browserprofil (oder eine Privatsitzung).
 
 **Schritte:**
 
 1. Doppelklick auf `dist/index.html`.
-2. Auf die Seite schauen.
+2. Zweimal dasselbe Passwort (mindestens 8 Zeichen) eingeben, „Anlegen“.
+3. Oben rechts „Speicher: gespeichert“ abwarten.
+4. Seite neu laden, Passwort eingeben, „Entsperren“.
 
 **Erwartet:**
 
-- Die Überschrift „GwG-Pflege“ und der Satz „Die Bildschirme sind noch nicht gebaut.“ erscheinen.
-- Nicht offensichtlich: Das ist derzeit der ganze Bildschirm; es fehlt nichts durch einen Fehler.
+- Beim ersten Start die Anlegen-Maske mit dem Hinweis „Ohne das Passwort sind die Daten unwiederbringlich verloren“.
+- Danach die Räder (Heute, Mandanten, Prüfung, Daten, Hilfe). Nach dem Neuladen fragt das Programm nach dem Passwort; ein falsches wird mit „Passwort falsch“ abgelehnt.
 - Es erscheint keine Fehlermeldung. Es werden keine Daten ins Netz gesendet.
