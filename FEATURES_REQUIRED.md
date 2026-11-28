@@ -22,7 +22,7 @@
 - [x] **Sicherungsdatei** schreiben und streng wieder einlesen — `sealData`, `openSealed`
 - [x] **Sanktionsabgleich** mit manuell geladener Liste und Klärungsmaske — `screenAll`, `decideCheck`
 - [x] **Hilfe** im Programm — `src/ui/helpTexts.ts`, `docs/hilfe.md`
-- [ ] **DATEV-Direktabruf über den Worker** (Worker existiert noch nicht)
+- [x] **DATEV-Abruf über den Worker** — Logik und Oberfläche gebaut, nur gegen ein Testdouble geprüft (`src/logic/datev*.ts`, `DatevPanel.tsx`); der Worker selbst existiert noch nicht
 - [x] **Sanktionsliste: geführter Download** in 4 Schritten (Relay vorerst nicht, Entscheidung 2026-11-28)
 - [x] **Benutzer und Passwort ändern** — `src/ui/AccountPage.tsx` (`local-vault`)
 

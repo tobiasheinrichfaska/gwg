@@ -195,7 +195,7 @@ Ab diesem Tag erscheint das Mandat in „Aufgaben“ als „Löschen“.
 
 ## Import von Tabellendateien
 
-Mandanten und Personen kommen als Tabellendateien (CSV, Trennzeichen Semikolon) ins Programm.
+Mandanten und Personen kommen als Tabellendateien (CSV, Trennzeichen Semikolon) ins Programm. Alternativ ruft das Programm sie über den DATEV-Worker ab (siehe unten).
 
 ### Spaltenköpfe Mandanten
 
@@ -219,6 +219,15 @@ Erlaubt sind TT.MM.JJJJ und JJJJ-MM-TT. Bei Geburtsdaten genügen auch Monat und
 - Was das Programm selbst pflegt (z. B. Risikogruppe, Prüfdaten, Protokoll), wird beim Import nicht überschrieben.
 
 > **Wichtig:** Tabellendateien enthalten Mandantendaten. Legen Sie sie nicht in öffentliche Verzeichnisse.
+
+### Abruf aus DATEV über den Worker
+
+- Bereich „Daten“, Feld „Abruf aus DATEV“: Adresse des Workers (nur dieser Rechner, 127.0.0.1) und Schlüssel eintragen, „Speichern“, „Aus DATEV abrufen“. Der Schlüssel liegt nur im verschlüsselten Tresor, nie in einer Sicherungsdatei.
+- Das Programm zeigt den Fortschritt, dann eine Vorschau (neu, geändert, in DATEV nicht mehr vorhanden). Erst „Übernehmen“ ändert Daten. Alles, was nicht abgerufen oder zugeordnet werden konnte, steht mit Grund in einer Liste; nichts wird still übernommen.
+- Mandanten, die in DATEV nicht mehr vorkommen, werden nur markiert, nie gelöscht (Aufbewahrungsfristen). Bei einem unvollständigen Abruf wird nichts als fehlend markiert.
+- Identifizierungsstatus und Datum der letzten Prüfung pflegt das Programm selbst und werden vom Abruf nie überschrieben.
+
+> **Wichtig:** Der Worker existiert noch nicht. Die Schnittstelle ist ein Entwurf; der Abruf ist bisher nur gegen ein Testdouble mit erfundenen Daten geprüft. Bis dahin: Tabellendateien.
 
 ## Passwort und Sicherung
 

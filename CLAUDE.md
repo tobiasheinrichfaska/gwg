@@ -54,6 +54,7 @@ maths; "today" is always a parameter, errors are codes) and a thin UI `src/ui/`.
 | `src/logic/sanctions.ts`                                                | Name normalization, similarity, traffic light (`classifyMatch`)                                                                  |
 | `src/logic/index.ts`                                                    | Public entry of the logic layer                                                                                                  |
 | `src/logic/csv.ts`, `importCsv.ts`                                      | Strict CSV reader/writer; mandate/person import with preview (nothing silently dropped)                                          |
+| `src/logic/datev.ts`, `datevClient.ts`, `datevFake.ts`                  | DATEV import via the worker: mapping, fetch procedure, fake worker (not tested against the real worker)                          |
 | `src/logic/sanctionList.ts`                                             | EU list XML → compact index, screening, decisions with mandatory reason, list age                                                |
 | `src/logic/data.ts`, `seal.ts`                                          | `AppData` validation (strict), encrypted storage/backup format (PBKDF2 + AES-GCM)                                                |
 | `src/logic/ops.ts`, `tasks.ts`, `auditReport.ts`                        | All changes (each writes a log line), task list, audit export                                                                    |
@@ -84,7 +85,7 @@ session the model changes.
 
 - Screens exist since 2026-11-28 (tasks, mandates, audit, sanctions, import/backup, help) but are only checked by
   unit tests of the logic and one headless smoke run; gestures of `rad-navi` and phone layout need a human on a device
-  (`manual_tests/02_bedienung.md`). No DATEV worker import, no PDF letters,
+  (`manual_tests/02_bedienung.md`). no PDF letters,
 - Storage is `local-vault` (users mode, pinned to a commit) with German texts; the backup file is a separate
   password-sealed format (`seal.ts`). A lost password loses the data (no reset).
 - **No roles or secret vault in a local single file.** The requirements ask for an officer-only area for

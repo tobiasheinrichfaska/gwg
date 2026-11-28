@@ -12,6 +12,7 @@ import {
   type Person,
   type RejectedRow,
 } from '../logic/index.ts';
+import { DatevPanel } from './DatevPanel.tsx';
 import { Msg, Page, box, btn, download, inp } from './common.tsx';
 import { nowIso, useStore } from './store.tsx';
 
@@ -67,6 +68,7 @@ export function DataPage() {
 
   return (
     <Page title="Daten: Import und Sicherung">
+      <DatevPanel />
       <div style={box}>
         <strong>Import aus Tabellendateien (CSV)</strong>
         <p>

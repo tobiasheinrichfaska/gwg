@@ -1,5 +1,7 @@
 # Übergabe an gwg: DATEV-Daten und Abruf über den Worker
 
+> **Stand 2026-11-28:** Abruf und Zuordnung sind in gwg gebaut (`src/logic/datev.ts`, `datevClient.ts`, `datevFake.ts` als Testdouble, Oberfläche `src/ui/DatevPanel.tsx`; die Schicht liegt in `src/logic/`, nicht in `src/io/`). Nicht gegen den echten Worker geprüft. Annahmen und Lücken: siehe `docs/ENTSCHEIDUNGEN_2026-11-28.md` Nr. 13.
+
 Stand: 2026-11-27. Für die nächste Sitzung an gwg. Was abrufbar ist, steht mit allen Feldnamen und Füllgraden in
 [`datev-stammdaten.md`](datev-stammdaten.md); hier steht, was gwg damit baut und wie es abruft.
 

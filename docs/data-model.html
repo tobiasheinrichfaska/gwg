@@ -134,6 +134,8 @@
       <tr><td>emptyAppData, validateAppData, checkPerson</td><td>Daten</td><td>Strenge Prüfung unbekannter Daten</td></tr>
       <tr><td>sealData, openSealed, sealedFilename</td><td>Sicherung</td><td>Verschlüsseln und Entschlüsseln (WebCrypto)</td></tr>
       <tr><td>upsertMandate, setIdStatus, recordFirstRequest, recordCheck, classify, setPep, endMandate, reactivate, terminateRelationship, upsertPerson, removePerson, deleteDueMandate, closeAudit, setAuditTick</td><td>(data, …, nowIso) =&gt; Result&lt;AppData&gt;</td><td>Alle Änderungen; jede schreibt eine Protokollzeile</td></tr>
+      <tr><td>mapDatev, previewDatev, applyDatevImport</td><td>DATEV-Abruf =&gt; Mandate, Personen, Probleme</td><td>Zuordnung der DATEV-Objekte (Tabellen <code>DATEV_LEGAL_FORM_MAP</code>, <code>DATEV_ROLE_MAP</code>); Vorschau wie beim CSV-Import</td></tr>
+      <tr><td>fetchAll, fetchOne</td><td>Worker-Schnittstelle v1 (Entwurf)</td><td>Abruf in der festgelegten Reihenfolge, höchstens 4 Anfragen gleichzeitig, Wiederholung bei 406; Testdouble <code>createFakeWorker</code></td></tr>
       <tr><td>buildTasks</td><td>(data, today, horizonDays?) =&gt; Task[]</td><td>Aufgabenliste mit Dringlichkeit 1–3</td></tr>
       <tr><td>auditReportRows, auditSummary</td><td>(data, today)</td><td>Stichtags-Export und Kennzahlen samt verwendeten Fristen</td></tr>
       <tr><td>addDays, addMonths, daysBetween, isDateKey</td><td>Kalenderrechnung</td><td>Ohne Zeitzone; „heute“ ist immer ein Parameter</td></tr>
