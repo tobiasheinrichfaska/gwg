@@ -177,13 +177,21 @@ export const HELP_TOPICS: HelpTopic[] = [
       p(
         'Das Programm vergleicht die Namen Ihrer Mandanten und Personen mit der EU-Sanktionsliste.',
       ),
-      h('Liste manuell laden'),
+      h('Liste in vier Schritten holen (geführter Download)'),
       li(
-        'Laden Sie die aktuelle Sanktionsliste der EU von der offiziellen Stelle der EU herunter. Nehmen Sie nur die Datei der EU-Kommission.',
+        '1. Prüfen: Die Seite „Sanktionen“ zeigt das Alter Ihrer Liste. Auf „Heute“ weist ein Hinweis darauf hin, wenn sie fehlt oder veraltet ist.',
       ),
-      li('Wählen Sie die Datei im Programm aus. Sie bleibt auf Ihrem Gerät.'),
       li(
-        `Das Programm zeigt das Alter der Liste. Ist sie älter als ${listAge}, laden Sie eine neue.`,
+        '2. Herunterladen: Über den Link die Seite der EU-Kommission öffnen und die vollständige Liste als XML speichern. Das Programm ruft die Seite nicht selbst ab. Die Adresse ist ungeprüft; nehmen Sie nur die Datei der EU.',
+      ),
+      li(
+        '3. Laden: Die gespeicherte Datei im Programm wählen. Sie bleibt auf Ihrem Gerät und kann danach aus dem Downloadordner gelöscht werden.',
+      ),
+      li(
+        '4. Abgleichen: Alle Personen aktiver Mandate werden verglichen. Gelbe und rote Treffer klärt ein Mensch.',
+      ),
+      li(
+        `Ist die Liste älter als ${listAge}, wiederholen Sie die Schritte 2 bis 4. Ein automatischer Abruf ist vorerst nicht vorgesehen.`,
       ),
       h('Ampel'),
       li('Grün: kein Treffer.'),

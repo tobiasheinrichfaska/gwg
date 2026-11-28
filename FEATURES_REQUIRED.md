@@ -23,7 +23,7 @@
 - [x] **Sanktionsabgleich** mit manuell geladener Liste und Klärungsmaske — `screenAll`, `decideCheck`
 - [x] **Hilfe** im Programm — `src/ui/helpTexts.ts`, `docs/hilfe.md`
 - [ ] **DATEV-Direktabruf über den Worker** (Worker existiert noch nicht)
-- [ ] **Sanktionslisten-Relay** (Entscheidung offen)
+- [x] **Sanktionsliste: geführter Download** in 4 Schritten (Relay vorerst nicht, Entscheidung 2026-11-28)
 - [x] **Benutzer und Passwort ändern** — `src/ui/AccountPage.tsx` (`local-vault`)
 
 | Path                                         | Impact                              | Audit Check                        |

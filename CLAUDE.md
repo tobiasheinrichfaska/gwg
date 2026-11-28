@@ -91,8 +91,7 @@ session the model changes.
   suspicious-activity reports (tipping-off ban). A local file cannot enforce that; plan: keep report
   details outside the tool, store at most a reference.
 - **Sanctions list:** matching rules are conservative (only a clearly different birth _year_ clears a name
-  match). The download of the EU list needs a network call, which conflicts with "no network"; open
-  (manual file import is the likely answer). Thresholds 0.85/0.9 are untested guesses against real lists.
+  match). The EU list is fetched by hand (guided download, 4 steps; no relay for now, Tobias 2026-11-28; the link address is unverified). Thresholds 0.85/0.9 are untested guesses against real lists.
 - **Legal claims in the requirements are unverified** (identification-expiry handling, § 23a reporting
   cases, retention start, goAML dates, AMLR transition 2027, treatment of a plain GbR). Check against the
   BStBK interpretation notes before each rule goes live.

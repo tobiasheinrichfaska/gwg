@@ -1,4 +1,4 @@
-import { buildTasks, type TaskKind } from '../logic/index.ts';
+import { buildTasks, listIsStale, type TaskKind } from '../logic/index.ts';
 import { Page, box, fmtDate } from './common.tsx';
 import { useSelected } from './select.tsx';
 import { useStore } from './store.tsx';
@@ -16,7 +16,8 @@ const LABEL: Record<TaskKind, string> = {
 const MARK = { 1: '●', 2: '●●', 3: '●●●' } as const;
 
 export function TasksPage() {
-  const { data, today } = useStore();
+  const { data, today, index } = useStore();
+  const listStale = data.persons.length > 0 && (index === null || listIsStale(index, today));
   const sel = useSelected();
   const tasks = buildTasks(data, today);
   const name = (id: string) => data.mandates.find((m) => m.id === id)?.name ?? id;
@@ -26,6 +27,12 @@ export function TasksPage() {
         Stand {fmtDate(today)}. Das Programm erinnert nur; über jeden Schritt entscheidet ein
         Mensch.
       </p>
+      {listStale && (
+        <div style={box} role="status">
+          <strong>Sanktionsliste {index === null ? 'fehlt' : 'veraltet'}.</strong> Bereich „Prüfung“
+          → „Sanktionen“: Liste in 4 Schritten holen.
+        </div>
+      )}
       {tasks.length === 0 && (
         <p>
           Nichts zu tun.{' '}

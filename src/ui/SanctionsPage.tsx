@@ -7,6 +7,7 @@ import {
   parseSanctionList,
   screenAll,
   SANCTION_LIST_MAX_AGE_DAYS,
+  SANCTION_LIST_SOURCE,
   type SanctionCheck,
 } from '../logic/index.ts';
 import { Msg, Page, box, btn, fmtDate, inp } from './common.tsx';
@@ -88,36 +89,18 @@ export function SanctionsPage() {
 
   return (
     <Page title="Sanktionsabgleich">
-      <div style={box}>
-        {index ? (
-          <>
-            Liste vom {fmtDate(index.listDate)}, {index.entries.length} Einträge, Alter{' '}
-            {listAgeDays(index, today) ?? '?'} Tage.{' '}
-            {listIsStale(index, today) && (
-              <strong style={{ color: COLOR.rot }}>
-                Veraltet (älter als {SANCTION_LIST_MAX_AGE_DAYS} Tage): neue Liste laden.
-              </strong>
-            )}
-          </>
-        ) : (
-          <strong>Noch keine Liste geladen.</strong>
-        )}
-        <br />
-        <label>
-          EU-Liste (XML) laden{' '}
-          <input
-            style={inp}
-            type="file"
-            accept=".xml"
-            disabled={busy}
-            onChange={(e) => void load(e.target.files?.[0])}
-          />
-        </label>
-        <br />
-        <button style={btn} disabled={!index || busy} onClick={screen}>
-          Alle Personen aktiver Mandate abgleichen
-        </button>
-      </div>
+      <GuidedDownload
+        index={index}
+        today={today}
+        busy={busy}
+        onFile={(f) => void load(f)}
+        onScreen={screen}
+        personCount={
+          data.persons.filter((p) => data.mandates.some((m) => m.active && m.id === p.mandateId))
+            .length
+        }
+        checkedToday={data.sanctionChecks.some((c) => c.checkedOn === today)}
+      />
       <Msg error={msg.error} ok={msg.ok} />
       <h2 style={{ fontSize: '1.1rem' }}>Offene Treffer ({open.length})</h2>
       {open.length === 0 && <p>Keine offenen Treffer.</p>}
@@ -164,5 +147,85 @@ export function SanctionsPage() {
         </ul>
       </details>
     </Page>
+  );
+}
+
+const stepStyle = { margin: '0.4rem 0' } as const;
+
+/** The list is fetched by hand: four steps, each shows whether it is done (no relay, decision 2026-11-28). */
+function GuidedDownload(props: {
+  index: ReturnType<typeof useStore>['index'];
+  today: string;
+  busy: boolean;
+  onFile: (f: File | undefined) => void;
+  onScreen: () => void;
+  personCount: number;
+  checkedToday: boolean;
+}) {
+  const { index, today } = props;
+  const stale = index === null || listIsStale(index, today);
+  return (
+    <div style={box}>
+      <strong>Liste holen in 4 Schritten</strong>
+      <div style={stepStyle}>
+        {stale ? '☐' : '☑'} <strong>1. Prüfen:</strong>{' '}
+        {index ? (
+          <>
+            Ihre Liste ist vom {fmtDate(index.listDate)} (Alter {listAgeDays(index, today) ?? '?'}{' '}
+            Tage, {index.entries.length} Einträge).{' '}
+            {stale ? (
+              <strong style={{ color: COLOR.rot }}>
+                Veraltet (älter als {SANCTION_LIST_MAX_AGE_DAYS} Tage oder ohne Datum): neu holen.
+              </strong>
+            ) : (
+              'Aktuell genug, Sie können mit Schritt 4 weitermachen.'
+            )}
+          </>
+        ) : (
+          <strong style={{ color: COLOR.rot }}>Noch keine Liste geladen.</strong>
+        )}
+      </div>
+      <div style={stepStyle}>
+        <strong>2. Herunterladen:</strong> Die Seite der EU öffnen (neuer Tab), dort die
+        vollständige Liste als XML speichern.{' '}
+        <a href={SANCTION_LIST_SOURCE.url} target="_blank" rel="noopener noreferrer">
+          {SANCTION_LIST_SOURCE.label}
+        </a>
+        <br />
+        <small>
+          Das Programm ruft die Seite nicht selbst ab. Die Adresse ist ungeprüft; stimmt sie nicht
+          mehr, über die offizielle EU-Seite suchen und der Kanzlei-IT melden. Nur die Datei der EU
+          nehmen. Die Datei ist groß (etwa 26 MB).
+        </small>
+      </div>
+      <div style={stepStyle}>
+        <strong>3. Laden:</strong>{' '}
+        <label>
+          Gespeicherte XML-Datei wählen{' '}
+          <input
+            style={inp}
+            type="file"
+            accept=".xml,text/xml,application/xml"
+            disabled={props.busy}
+            onChange={(e) => props.onFile(e.target.files?.[0])}
+          />
+        </label>
+        <br />
+        <small>
+          Die Datei bleibt auf diesem Gerät. Danach können Sie sie aus dem Downloadordner löschen.
+        </small>
+      </div>
+      <div style={stepStyle}>
+        {props.checkedToday ? '☑' : '☐'} <strong>4. Abgleichen:</strong>{' '}
+        <button style={btn} disabled={!index || props.busy} onClick={props.onScreen}>
+          Alle {props.personCount} Personen aktiver Mandate abgleichen
+        </button>
+        <br />
+        <small>
+          Treffer erscheinen unten; gelb und rot muss ein Mensch klären, bevor das Audit
+          abgeschlossen werden kann.
+        </small>
+      </div>
+    </div>
   );
 }

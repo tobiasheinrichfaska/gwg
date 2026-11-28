@@ -131,11 +131,13 @@ Fehlen Unterlagen zur Identifizierung, zählt das Programm die Tage seit der Ers
 
 Das Programm vergleicht die Namen Ihrer Mandanten und Personen mit der EU-Sanktionsliste.
 
-### Liste manuell laden
+### Liste in vier Schritten holen (geführter Download)
 
-- Laden Sie die aktuelle Sanktionsliste der EU von der offiziellen Stelle der EU herunter. Nehmen Sie nur die Datei der EU-Kommission.
-- Wählen Sie die Datei im Programm aus. Sie bleibt auf Ihrem Gerät.
-- Das Programm zeigt das Alter der Liste. Ist sie älter als 7 Tage, laden Sie eine neue.
+- 1. Prüfen: Die Seite „Sanktionen“ zeigt das Alter Ihrer Liste. Auf „Heute“ weist ein Hinweis darauf hin, wenn sie fehlt oder veraltet ist.
+- 2. Herunterladen: Über den Link die Seite der EU-Kommission öffnen und die vollständige Liste als XML speichern. Das Programm ruft die Seite nicht selbst ab. Die Adresse ist ungeprüft; nehmen Sie nur die Datei der EU.
+- 3. Laden: Die gespeicherte Datei im Programm wählen. Sie bleibt auf Ihrem Gerät und kann danach aus dem Downloadordner gelöscht werden.
+- 4. Abgleichen: Alle Personen aktiver Mandate werden verglichen. Gelbe und rote Treffer klärt ein Mensch.
+- Ist die Liste älter als 7 Tage, wiederholen Sie die Schritte 2 bis 4. Ein automatischer Abruf ist vorerst nicht vorgesehen.
 
 ### Ampel
 

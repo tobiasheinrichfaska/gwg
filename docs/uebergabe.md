@@ -1,7 +1,7 @@
 # Übergabe (Stand 2026-11-28)
 
 **Update 2026-11-28:** Punkte 3 (Rückfall CSV), 4 (Bildschirme), 5 (Abgleich im Programm, Liste manuell) sind gebaut;
-siehe [`ENTSCHEIDUNGEN_2026-11-28.md`](ENTSCHEIDUNGEN_2026-11-28.md). Offen bleiben: Relay (1, 2), DATEV-Worker-Abruf (3),
+siehe [`ENTSCHEIDUNGEN_2026-11-28.md`](ENTSCHEIDUNGEN_2026-11-28.md). **Relay entfällt vorerst (Tobias 2026-11-28): geführter Download statt Relay (gebaut).** Offen bleiben: DATEV-Worker-Abruf (3),
 rechtliche Prüfliste (6), geführter Audit-Assistent, `local-vault`. Nächster Schritt laut Auftrag 2026-11-27: Audit,
 Widerlegung, Behebung, erneutes Audit.
 
