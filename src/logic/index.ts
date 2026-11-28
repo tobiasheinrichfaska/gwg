@@ -11,3 +11,5 @@ export * from './seal.ts';
 export * from './ops.ts';
 export * from './tasks.ts';
 export * from './auditReport.ts';
+export * from './datev.ts';
+export * from './datevClient.ts';
