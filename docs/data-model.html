@@ -29,7 +29,7 @@
     <p>
       Wurzel ist <code>AppData</code> (Version 1): <code>mandates</code>, <code>persons</code>, <code>groups</code>
       (Risikogruppen), <code>sanctionChecks</code>, <code>log</code> (Änderungsprotokoll, nur anhängend) und
-      <code>auditsClosed</code> (Jahr → Tag des Abschlusses). Gespeichert wird sie verschlüsselt (PBKDF2-SHA-256,
+      <code>auditsClosed</code> (Jahr → Tag des Abschlusses) und optional <code>auditTicks</code> (Jahr → abgehakte Prüfpunkte der Audit-Checkliste). Gespeichert wird sie verschlüsselt (PBKDF2-SHA-256,
       600000 Runden, AES-GCM) im Browserspeicher dieses Geräts und im selben Format in der Sicherungsdatei
       (<code>*.gwg.json</code>). Beim Einlesen gilt eine strenge Prüfung (<code>validateAppData</code>): unbekannte oder
       fehlende Felder, doppelte Nummern und verwaiste Verweise lehnen die ganze Datei ab (<code>bad-backup</code>).
@@ -133,7 +133,7 @@
       <tr><td>screenPerson, screenAll, decideCheck, openChecks, listIsStale</td><td>Abgleich</td><td>Ampel je Person, Entscheidung mit Pflichtbegründung, Alter der Liste</td></tr>
       <tr><td>emptyAppData, validateAppData, checkPerson</td><td>Daten</td><td>Strenge Prüfung unbekannter Daten</td></tr>
       <tr><td>sealData, openSealed, sealedFilename</td><td>Sicherung</td><td>Verschlüsseln und Entschlüsseln (WebCrypto)</td></tr>
-      <tr><td>upsertMandate, setIdStatus, recordFirstRequest, recordCheck, classify, setPep, endMandate, reactivate, terminateRelationship, upsertPerson, removePerson, deleteDueMandate, closeAudit</td><td>(data, …, nowIso) =&gt; Result&lt;AppData&gt;</td><td>Alle Änderungen; jede schreibt eine Protokollzeile</td></tr>
+      <tr><td>upsertMandate, setIdStatus, recordFirstRequest, recordCheck, classify, setPep, endMandate, reactivate, terminateRelationship, upsertPerson, removePerson, deleteDueMandate, closeAudit, setAuditTick</td><td>(data, …, nowIso) =&gt; Result&lt;AppData&gt;</td><td>Alle Änderungen; jede schreibt eine Protokollzeile</td></tr>
       <tr><td>buildTasks</td><td>(data, today, horizonDays?) =&gt; Task[]</td><td>Aufgabenliste mit Dringlichkeit 1–3</td></tr>
       <tr><td>auditReportRows, auditSummary</td><td>(data, today)</td><td>Stichtags-Export und Kennzahlen samt verwendeten Fristen</td></tr>
       <tr><td>addDays, addMonths, daysBetween, isDateKey</td><td>Kalenderrechnung</td><td>Ohne Zeitzone; „heute“ ist immer ein Parameter</td></tr>

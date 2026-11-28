@@ -8,6 +8,7 @@ import {
   type Person,
   type Result,
 } from './model.ts';
+import { AUDIT_CHECKLIST_IDS } from './config.ts';
 import { isOpenSanction } from './auditReport.ts';
 import { auditExceptions, auditIsClean, checkMandate, retentionDueFrom } from './rules.ts';
 import { isDateKey } from './time.ts';
@@ -201,7 +202,32 @@ export function deleteDueMandate(
   return ok(withLog(next, id, 'delete', 'Mandat nach Aufbewahrungsfrist gelöscht', nowIso));
 }
 
-/** Closes a yearly audit; only with empty exception lists and no open yellow/red screening result. */
+/** Ticks or unticks one checklist item of a yearly audit (not possible once that year is closed). */
+export function setAuditTick(
+  data: AppData,
+  year: string,
+  itemId: string,
+  checked: boolean,
+  nowIso: string,
+): Result<AppData> {
+  if (!/^\d{4}$/.test(year)) return fail('bad-date');
+  if (!AUDIT_CHECKLIST_IDS.includes(itemId)) return fail('bad-status');
+  if (data.auditsClosed[year] !== undefined) return fail('bad-status');
+  const old = data.auditTicks?.[year] ?? [];
+  const list = checked ? [...new Set([...old, itemId])] : old.filter((i) => i !== itemId);
+  const next = { ...data, auditTicks: { ...data.auditTicks, [year]: list } };
+  return ok(
+    withLog(
+      next,
+      null,
+      'audit-tick',
+      `Prüfpunkt ${itemId} ${checked ? 'gesetzt' : 'zurückgenommen'}`,
+      nowIso,
+    ),
+  );
+}
+
+/** Closes a yearly audit; only with empty exception lists, no open yellow/red screening result and every checklist item ticked. */
 export function closeAudit(
   data: AppData,
   year: string,
@@ -212,6 +238,8 @@ export function closeAudit(
   if (!isDateKey(today)) return fail('bad-date');
   if (!auditIsClean(auditExceptions(data.mandates, today, data.groups))) return fail('bad-status');
   if (data.sanctionChecks.some(isOpenSanction)) return fail('bad-status');
+  const ticked = data.auditTicks?.[year] ?? [];
+  if (!AUDIT_CHECKLIST_IDS.every((id) => ticked.includes(id))) return fail('bad-status');
   const next = { ...data, auditsClosed: { ...data.auditsClosed, [year]: today } };
   return ok(withLog(next, null, 'audit-close', `Prüfung ${year} abgeschlossen`, nowIso));
 }

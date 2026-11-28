@@ -1,4 +1,4 @@
-import { DEFAULT_RISK_GROUPS } from './config.ts';
+import { AUDIT_CHECKLIST_IDS, DEFAULT_RISK_GROUPS } from './config.ts';
 import {
   fail,
   ok,
@@ -92,13 +92,13 @@ type Rec = Record<string, unknown>;
  * silently dropping data on a later save would lose it. This also rejects `__proto__`, `constructor`
  * and `prototype` as keys, since none of them is ever an allowed key.
  */
-function exact(v: unknown, keys: readonly string[]): Rec | null {
+function exact(v: unknown, keys: readonly string[], optional: readonly string[] = []): Rec | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
   const proto = Object.getPrototypeOf(v) as unknown;
   if (proto !== Object.prototype && proto !== null) return null;
   const own = Object.getOwnPropertyNames(v);
-  if (own.length !== keys.length) return null;
   for (const k of keys) if (!Object.prototype.hasOwnProperty.call(v, k)) return null;
+  if (own.some((k) => !keys.includes(k) && !optional.includes(k))) return null;
   return v as Rec;
 }
 
@@ -250,15 +250,11 @@ function mapAll<T>(raw: unknown, fn: (v: unknown) => T | null): T[] | null {
  * input. Any problem yields 'bad-backup'.
  */
 export function validateAppData(raw: unknown): Result<AppData> {
-  const root = exact(raw, [
-    'version',
-    'mandates',
-    'persons',
-    'groups',
-    'sanctionChecks',
-    'log',
-    'auditsClosed',
-  ]);
+  const root = exact(
+    raw,
+    ['version', 'mandates', 'persons', 'groups', 'sanctionChecks', 'log', 'auditsClosed'],
+    ['auditTicks'],
+  );
   if (!root || root.version !== 1) return fail('bad-backup');
 
   const groups = mapAll(root.groups, toGroup);
@@ -304,5 +300,28 @@ export function validateAppData(raw: unknown): Result<AppData> {
     auditsClosed[key] = day;
   }
 
-  return ok({ version: 1, mandates, persons, groups, sanctionChecks, log, auditsClosed });
+  const out: AppData = { version: 1, mandates, persons, groups, sanctionChecks, log, auditsClosed };
+  if (root.auditTicks !== undefined) {
+    const raw = root.auditTicks;
+    if (
+      typeof raw !== 'object' ||
+      raw === null ||
+      Array.isArray(raw) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(raw) as object | null)
+    ) {
+      return fail('bad-backup');
+    }
+    const ticks: Record<string, string[]> = {};
+    for (const key of Object.getOwnPropertyNames(raw)) {
+      const ids = (raw as Rec)[key];
+      if (!/^\d{4}$/.test(key) || !Array.isArray(ids)) return fail('bad-backup');
+      if (!ids.every((i) => typeof i === 'string' && AUDIT_CHECKLIST_IDS.includes(i))) {
+        return fail('bad-backup');
+      }
+      if (new Set(ids).size !== ids.length) return fail('bad-backup');
+      ticks[key] = [...(ids as string[])];
+    }
+    out.auditTicks = ticks;
+  }
+  return ok(out);
 }

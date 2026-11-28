@@ -18,7 +18,7 @@
 - [x] **Mandanten- und Personenliste einlesen** (CSV) mit Vorschau — `parseMandatesCsv`, `previewImport`
 - [x] **Aufgabenliste:** wer ist fällig, wer mahnt, wer eskaliert — `buildTasks`
 - [x] **Navigation** mit `rad-navi` — `src/ui/App.tsx` (Gesten nur am Gerät prüfbar)
-- [x] **Jahresaudit** mit Stichtags-Export — `closeAudit`, `auditReportRows` (Assistent mit geführten Schritten fehlt)
+- [x] **Jahresaudit als geführter Assistent** (5 Schritte, Prüfpunkt-Checkliste, Abschluss gesperrt bis alles erledigt) mit Stichtags-Export — `closeAudit`, `auditReportRows`
 - [x] **Sicherungsdatei** schreiben und streng wieder einlesen — `sealData`, `openSealed`
 - [x] **Sanktionsabgleich** mit manuell geladener Liste und Klärungsmaske — `screenAll`, `decideCheck`
 - [x] **Hilfe** im Programm — `src/ui/helpTexts.ts`, `docs/hilfe.md`

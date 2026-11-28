@@ -128,4 +128,6 @@ export interface AppData {
   log: LogEntry[];
   /** Closed yearly audits: year -> day of closing. */
   auditsClosed: Record<string, DateKey>;
+  /** Ticked checklist items of a yearly audit: year -> item ids (see `AUDIT_CHECKLIST`). Absent = none. */
+  auditTicks?: Record<string, string[]>;
 }

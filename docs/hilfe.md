@@ -157,24 +157,26 @@ Sie entscheiden: „ausgeschlossen“ (andere Person) oder „bestätigt“. Fü
 
 ## Jahresaudit
 
-Das Jahresaudit läuft jedes Jahr vom 1. bis 30. November.
+Das Jahresaudit ist ein geführter Ablauf in fünf Schritten (Bereich „Prüfung“ → „Audit“). Empfohlener Zeitraum: 1. bis 30. November (Startvorschlag, keine gesetzliche Frist).
 
-### Vier Ausnahmelisten
+### Die fünf Schritte
 
-- Mandate ohne Risikogruppe.
-- Mandate mit überfälliger Prüfung.
-- Mandate mit unvollständiger oder fehlender Identifizierung.
-- Mandate, deren Aufbewahrungsfrist abgelaufen ist, aber noch nicht gelöscht wurden.
+- 1. Prüfpunkte bestätigen: Regelwerk geprüft, Risikoanalyse der Kanzlei geprüft, Hochrisikoländer abgeglichen. Das hakt ein Mensch ab, das Programm kann es nicht prüfen.
+- 2. Sanktionsliste aktuell und alle gelben/roten Treffer geklärt (siehe Thema „Sanktionsabgleich“).
+- 3. Vier Ausnahmelisten auf null.
+- 4. Stichtags-Export erstellen (Tabelle und Kennzahlen) und sicher ablegen, dann den Punkt abhaken.
+- 5. Audit abschließen. Der Knopf ist gesperrt, bis die Schritte 1 bis 4 erledigt sind. Das Datum wird protokolliert; danach lassen sich die Prüfpunkte dieses Jahres nicht mehr ändern.
 
-Alle vier Listen sollen am Ende leer sein.
+### Die vier Ausnahmelisten
 
-### Weitere Punkte
+- Aktive Mandate ohne Risikogruppe.
+- Aktive Mandate ohne Identifizierung (Status „leer“).
+- Aktive Mandate mit unvollständiger oder eskalierter Identifizierung.
+- Aktive Mandate mit überfälliger Prüfung (Identifizierung vollständig, nächster Termin überschritten).
 
-- Offene Sanktionstreffer müssen geklärt sein.
-- Dann schließen Sie das Audit ab. Das Datum wird protokolliert.
-- Der Stichtags-Export speichert den Stand als Tabelle (z. B. für die Akte).
+Alle vier Listen müssen leer sein. Über „vormerken“ springt das untere Rad zum Mandanten.
 
-> Hinweis: Die genaue Zusammenstellung der Listen richtet sich nach dem Programmstand. Ihre Kanzlei kann zusätzliche Prüfpunkte festlegen.
+> Hinweis: Der Export enthält Mandantendaten. Ihre Kanzlei kann zusätzliche Prüfpunkte festlegen; die Liste der Prüfpunkte ist ein Startvorschlag, ihre rechtliche Grundlage ist ungeprüft.
 
 ## Aufbewahrung und Löschung
 

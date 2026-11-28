@@ -84,7 +84,7 @@ session the model changes.
 
 - Screens exist since 2026-11-28 (tasks, mandates, audit, sanctions, import/backup, help) but are only checked by
   unit tests of the logic and one headless smoke run; gestures of `rad-navi` and phone layout need a human on a device
-  (`manual_tests/02_bedienung.md`). No DATEV worker import, no PDF letters, no guided audit wizard.
+  (`manual_tests/02_bedienung.md`). No DATEV worker import, no PDF letters,
 - Storage is `local-vault` (users mode, pinned to a commit) with German texts; the backup file is a separate
   password-sealed format (`seal.ts`). A lost password loses the data (no reset).
 - **No roles or secret vault in a local single file.** The requirements ask for an officer-only area for

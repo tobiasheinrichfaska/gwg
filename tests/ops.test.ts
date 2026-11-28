@@ -1,4 +1,4 @@
-import { DEFAULT_RISK_GROUPS } from '../src/logic/config.ts';
+import { AUDIT_CHECKLIST_IDS, DEFAULT_RISK_GROUPS } from '../src/logic/config.ts';
 import type { AppData, Person, SanctionCheck } from '../src/logic/model.ts';
 import {
   classify,
@@ -10,6 +10,7 @@ import {
   recordFirstRequest,
   removePerson,
   setIdStatus,
+  setAuditTick,
   setPep,
   terminateRelationship,
   upsertMandate,
@@ -28,6 +29,7 @@ function data(over: Partial<AppData> = {}): AppData {
     sanctionChecks: [],
     log: [],
     auditsClosed: {},
+    auditTicks: { '2026': [...AUDIT_CHECKLIST_IDS] },
     ...over,
   };
 }
@@ -237,6 +239,49 @@ describe('deleteDueMandate', () => {
     expect(deleteDueMandate(ended(), '1', '2030-01-01', NOW)).toEqual({
       ok: false,
       reason: 'bad-id',
+    });
+  });
+});
+
+describe('setAuditTick and the checklist', () => {
+  it('ticks, unticks, logs and does not mutate', () => {
+    const d = data({ auditTicks: {} });
+    const a = val(setAuditTick(d, '2026', 'regelwerk', true, NOW));
+    expect(a.auditTicks).toEqual({ '2026': ['regelwerk'] });
+    expect(a.log.at(-1)).toMatchObject({ kind: 'audit-tick', mandateId: null });
+    expect(d.auditTicks).toEqual({});
+    const b = val(setAuditTick(a, '2026', 'regelwerk', false, NOW));
+    expect(b.auditTicks).toEqual({ '2026': [] });
+    expect(val(setAuditTick(a, '2026', 'regelwerk', true, NOW)).auditTicks).toEqual({
+      '2026': ['regelwerk'],
+    });
+  });
+
+  it('refuses unknown items, bad years and closed years', () => {
+    expect(setAuditTick(data(), '2026', 'nope', true, NOW)).toEqual({
+      ok: false,
+      reason: 'bad-status',
+    });
+    expect(setAuditTick(data(), '26', 'export', true, NOW)).toEqual({
+      ok: false,
+      reason: 'bad-date',
+    });
+    const closed = data({ auditsClosed: { '2026': '2026-11-28' } });
+    expect(setAuditTick(closed, '2026', 'export', false, NOW)).toEqual({
+      ok: false,
+      reason: 'bad-status',
+    });
+  });
+
+  it('closeAudit needs every item ticked', () => {
+    const partial = data({ auditTicks: { '2026': ['regelwerk'] } });
+    expect(closeAudit(partial, '2026', '2026-11-28', NOW)).toEqual({
+      ok: false,
+      reason: 'bad-status',
+    });
+    expect(closeAudit(data({ auditTicks: {} }), '2026', '2026-11-28', NOW)).toEqual({
+      ok: false,
+      reason: 'bad-status',
     });
   });
 });

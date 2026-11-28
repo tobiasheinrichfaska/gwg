@@ -203,3 +203,18 @@ describe('validateAppData', () => {
     expect(({} as Record<string, unknown>).x).toBeUndefined();
   });
 });
+
+describe('auditTicks', () => {
+  it('is optional, validated and copied', () => {
+    const d = emptyAppData();
+    d.auditTicks = { '2026': ['regelwerk', 'export'] };
+    const r = validateAppData(JSON.parse(JSON.stringify(d)));
+    expect(r.ok && r.value.auditTicks).toEqual({ '2026': ['regelwerk', 'export'] });
+    expect(validateAppData({ ...emptyAppData(), auditTicks: { '2026': ['nope'] } }).ok).toBe(false);
+    expect(validateAppData({ ...emptyAppData(), auditTicks: { '26': [] } }).ok).toBe(false);
+    expect(
+      validateAppData({ ...emptyAppData(), auditTicks: { '2026': ['export', 'export'] } }).ok,
+    ).toBe(false);
+    expect(validateAppData({ ...emptyAppData(), auditTicks: [] }).ok).toBe(false);
+  });
+});

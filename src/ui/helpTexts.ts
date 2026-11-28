@@ -214,19 +214,35 @@ export const HELP_TOPICS: HelpTopic[] = [
     id: 'audit',
     title: 'Jahresaudit',
     blocks: [
-      p('Das Jahresaudit läuft jedes Jahr vom 1. bis 30. November.'),
-      h('Vier Ausnahmelisten'),
-      li('Mandate ohne Risikogruppe.'),
-      li('Mandate mit überfälliger Prüfung.'),
-      li('Mandate mit unvollständiger oder fehlender Identifizierung.'),
-      li('Mandate, deren Aufbewahrungsfrist abgelaufen ist, aber noch nicht gelöscht wurden.'),
-      p('Alle vier Listen sollen am Ende leer sein.'),
-      h('Weitere Punkte'),
-      li('Offene Sanktionstreffer müssen geklärt sein.'),
-      li('Dann schließen Sie das Audit ab. Das Datum wird protokolliert.'),
-      li('Der Stichtags-Export speichert den Stand als Tabelle (z. B. für die Akte).'),
+      p(
+        'Das Jahresaudit ist ein geführter Ablauf in fünf Schritten (Bereich „Prüfung“ → „Audit“). Empfohlener Zeitraum: 1. bis 30. November (Startvorschlag, keine gesetzliche Frist).',
+      ),
+      h('Die fünf Schritte'),
+      li(
+        '1. Prüfpunkte bestätigen: Regelwerk geprüft, Risikoanalyse der Kanzlei geprüft, Hochrisikoländer abgeglichen. Das hakt ein Mensch ab, das Programm kann es nicht prüfen.',
+      ),
+      li(
+        '2. Sanktionsliste aktuell und alle gelben/roten Treffer geklärt (siehe Thema „Sanktionsabgleich“).',
+      ),
+      li('3. Vier Ausnahmelisten auf null.'),
+      li(
+        '4. Stichtags-Export erstellen (Tabelle und Kennzahlen) und sicher ablegen, dann den Punkt abhaken.',
+      ),
+      li(
+        '5. Audit abschließen. Der Knopf ist gesperrt, bis die Schritte 1 bis 4 erledigt sind. Das Datum wird protokolliert; danach lassen sich die Prüfpunkte dieses Jahres nicht mehr ändern.',
+      ),
+      h('Die vier Ausnahmelisten'),
+      li('Aktive Mandate ohne Risikogruppe.'),
+      li('Aktive Mandate ohne Identifizierung (Status „leer“).'),
+      li('Aktive Mandate mit unvollständiger oder eskalierter Identifizierung.'),
+      li(
+        'Aktive Mandate mit überfälliger Prüfung (Identifizierung vollständig, nächster Termin überschritten).',
+      ),
+      p(
+        'Alle vier Listen müssen leer sein. Über „vormerken“ springt das untere Rad zum Mandanten.',
+      ),
       note(
-        'Die genaue Zusammenstellung der Listen richtet sich nach dem Programmstand. Ihre Kanzlei kann zusätzliche Prüfpunkte festlegen.',
+        'Der Export enthält Mandantendaten. Ihre Kanzlei kann zusätzliche Prüfpunkte festlegen; die Liste der Prüfpunkte ist ein Startvorschlag, ihre rechtliche Grundlage ist ungeprüft.',
       ),
     ],
   },
