@@ -1,9 +1,5 @@
 import { LEGAL_FORMS } from './config.ts';
-import {
-  applyImport,
-  previewImport,
-  type ImportPreview,
-} from './importCsv.ts';
+import { applyImport, previewImport, type ImportPreview } from './importCsv.ts';
 import type { AppData, LogEntry, Mandate, Person, PersonRole, Reason } from './model.ts';
 import { checkMandate } from './rules.ts';
 import { isDateKey } from './time.ts';
@@ -93,6 +89,8 @@ export interface DatevProblem {
 /** A problem found while fetching; `addresseeId` ties it to the affected data. */
 export interface FetchProblem extends DatevProblem {
   addresseeId?: string;
+  /** The addressee was fetched without `expand` (406): data is incomplete. */
+  incomplete?: boolean;
 }
 
 /** Everything one fetch collected (raw DATEV objects plus the problems met on the way). */
@@ -226,7 +224,8 @@ function legalFormOf(
   catalog: readonly DatevLegalForm[],
 ): string | null {
   const id = addr.current_legal_form_id;
-  if (id === undefined || id === null || id === '') return isNatural ? DATEV_NATURAL_PERSON_FORM : null;
+  if (id === undefined || id === null || id === '')
+    return isNatural ? DATEV_NATURAL_PERSON_FORM : null;
   const direct = DATEV_LEGAL_FORM_MAP[`id:${String(id)}`];
   if (direct) return direct;
   const entry = catalog.find((f) => f.id !== undefined && String(f.id) === String(id));
@@ -307,7 +306,11 @@ export function mapDatev(data: DatevFetch, opts: MapOptions = {}): DatevMapped {
     const addr = addrId === '' ? undefined : data.addressees[addrId];
     if (!addr) {
       out.incompleteIds.push(number);
-      problem(where, 'bad-id', addrId === '' ? 'client has no addressee id' : 'addressee not fetched');
+      problem(
+        where,
+        'bad-id',
+        addrId === '' ? 'client has no addressee id' : 'addressee not fetched',
+      );
       continue;
     }
 
@@ -316,7 +319,9 @@ export function mapDatev(data: DatevFetch, opts: MapOptions = {}): DatevMapped {
     for (const r of data.relationships) {
       if (r.has_addressee_id !== addrId && r.is_addressee_id !== addrId) continue;
       rels.set(
-        r.id !== undefined ? String(r.id) : `${r.has_addressee_id}|${r.is_addressee_id}|${r.type_id}|${r.name}`,
+        r.id !== undefined
+          ? String(r.id)
+          : `${r.has_addressee_id}|${r.is_addressee_id}|${r.type_id}|${r.name}`,
         r,
       );
     }
@@ -340,11 +345,20 @@ export function mapDatev(data: DatevFetch, opts: MapOptions = {}): DatevMapped {
     // Mandate
     const form = legalFormOf(addr, natural !== '', data.legalForms);
     if (form === null) {
-      problem(where, 'unknown-legal-form', `DATEV legal form id "${String(addr.current_legal_form_id ?? '')}" has no mapping`);
+      problem(
+        where,
+        'unknown-legal-form',
+        `DATEV legal form id "${String(addr.current_legal_form_id ?? '')}" has no mapping`,
+      );
       continue;
     }
     const ended = dateOf(client.client_to);
-    if (ended === undefined) problem(where, 'bad-date', `client_to "${str(client.client_to)}" is not a date; read as running`);
+    if (ended === undefined)
+      problem(
+        where,
+        'bad-date',
+        `client_to "${str(client.client_to)}" is not a date; read as running`,
+      );
     const endedOn = ended ?? null;
     const statusActive = str(client.status) === 'active';
     if (statusActive && endedOn !== null) {
@@ -386,7 +400,12 @@ export function mapDatev(data: DatevFetch, opts: MapOptions = {}): DatevMapped {
       if (seen.has(key)) return;
       seen.add(key);
       const birth = dateOf(addressee.date_of_birth);
-      if (birth === undefined) problem(personWhere, 'bad-date', `date_of_birth "${str(addressee.date_of_birth)}" is not a date`);
+      if (birth === undefined)
+        problem(
+          personWhere,
+          'bad-date',
+          `date_of_birth "${str(addressee.date_of_birth)}" is not a date`,
+        );
       if (data.incompleteAddressees.includes(addressId)) {
         problem(personWhere, 'bad-person', 'unvollständig abgerufen (without identity data)');
       }
@@ -409,11 +428,19 @@ export function mapDatev(data: DatevFetch, opts: MapOptions = {}): DatevMapped {
       const role = names.map((x) => DATEV_ROLE_MAP[x]).find((x) => x !== undefined);
       const c = counterpartOf(r);
       if (!role) {
-        problem(`relationship:${number}/${c.id}`, 'bad-person', `unknown DATEV role "${label}"; not mapped`);
+        problem(
+          `relationship:${number}/${c.id}`,
+          'bad-person',
+          `unknown DATEV role "${label}"; not mapped`,
+        );
         continue;
       }
       if (c.type !== undefined && !isNaturalType(c.type)) {
-        problem(`relationship:${number}/${c.id}`, 'bad-person', `role "${label}" held by a legal person; not mapped (persons are natural persons)`);
+        problem(
+          `relationship:${number}/${c.id}`,
+          'bad-person',
+          `role "${label}" held by a legal person; not mapped (persons are natural persons)`,
+        );
         continue;
       }
       const other = data.addressees[c.id];
@@ -449,7 +476,8 @@ export interface DatevPreview extends ImportPreview {
 function lastDatevKind(log: readonly LogEntry[], id: string): string | null {
   for (let i = log.length - 1; i >= 0; i--) {
     const e = log[i];
-    if (e && e.mandateId === id && (e.kind === 'datev-missing' || e.kind === 'datev-back')) return e.kind;
+    if (e && e.mandateId === id && (e.kind === 'datev-missing' || e.kind === 'datev-back'))
+      return e.kind;
   }
   return null;
 }
@@ -487,13 +515,24 @@ export function applyDatevImport(current: AppData, preview: DatevPreview, nowIso
   const applied = applyImport(current, preview, nowIso);
   const last = applied.log[applied.log.length - 1];
   const log = applied.log.slice(0, -1);
-  if (last) log.push({ ...last, kind: 'import', text: last.text.replace(/^CSV import/, 'DATEV import') });
+  if (last)
+    log.push({ ...last, kind: 'import', text: last.text.replace(/^CSV import/, 'DATEV import') });
   for (const m of preview.missing) {
     if (lastDatevKind(current.log, m.id) === 'datev-missing') continue;
-    log.push({ at: nowIso, mandateId: m.id, kind: 'datev-missing', text: 'Nicht mehr in DATEV vorhanden (nur markiert, nicht gelöscht)' });
+    log.push({
+      at: nowIso,
+      mandateId: m.id,
+      kind: 'datev-missing',
+      text: 'Nicht mehr in DATEV vorhanden (nur markiert, nicht gelöscht)',
+    });
   }
   for (const m of preview.reappeared) {
-    log.push({ at: nowIso, mandateId: m.id, kind: 'datev-back', text: 'Wieder in DATEV vorhanden' });
+    log.push({
+      at: nowIso,
+      mandateId: m.id,
+      kind: 'datev-back',
+      text: 'Wieder in DATEV vorhanden',
+    });
   }
   return { ...applied, log };
 }
