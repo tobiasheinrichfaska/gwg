@@ -286,10 +286,6 @@ export function mapDatev(data: DatevFetch, opts: MapOptions = {}): DatevMapped {
   const problem = (where: string, reason: Reason, detail: string): void => {
     out.problems.push({ where, reason, detail });
   };
-  const failedAddressees = new Set(
-    data.problems.flatMap((p) => (p.addresseeId !== undefined && !p.incomplete(p) ? [] : [])),
-  );
-  void failedAddressees;
   const numbers = new Set<string>();
 
   for (const client of data.clients) {
@@ -430,7 +426,11 @@ export function mapDatev(data: DatevFetch, opts: MapOptions = {}): DatevMapped {
     }
     // A natural person as client is her own owner.
     if (natural !== '') add(addr, natural, 'inhaber');
-    if (data.problems.some((p) => p.addresseeId !== undefined && (p.addresseeId === addrId) && !data.incompleteAddressees.includes(p.addresseeId))) {
+    // A failed relationship fetch of the mandate's own addressee leaves its person list incomplete.
+    if (
+      data.problems.some((p) => p.addresseeId === addrId && p.where.startsWith('relationships:')) &&
+      !out.incompleteIds.includes(number)
+    ) {
       out.incompleteIds.push(number);
     }
   }
