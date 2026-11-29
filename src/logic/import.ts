@@ -486,6 +486,21 @@ export interface LegalFormQuestion {
   mandateIds: string[];
 }
 
+/**
+ * A party that comes from a source row the import REJECTED (bad role text, unknown mandate number, unknown legal form of
+ * a mandate that is not a pending party, duplicate mandate number, ...). It has a usable name, so it must not drop out of
+ * the sanctions screening unseen: `clarify` lists it as `notScreened` with the reason 'zeile-abgelehnt'; the row has to be
+ * corrected in the source and imported again. Birth date and legal form are only what the row carried.
+ */
+export interface UnscreenedParty {
+  /** 1-based file line (CSV) or 1-based position in the list (worker) of the rejected row. */
+  line: number;
+  source: ImportSource;
+  /** Why the row was rejected (the code of the matching `rejected`/`duplicates` entry). */
+  reason: Reason;
+  identity: PartyIdentity;
+}
+
 export interface ImportResult {
   mandates: Mandate[];
   /**
@@ -498,7 +513,10 @@ export interface ImportResult {
   duplicates: ImportDuplicate[];
   /** true = nothing was taken over (0 mandates): the caller must not read this as "all mandates are gone". */
   empty: boolean;
-  /** true = part of the source was not read (bad quote in a CSV, failed worker calls or addressees, person limit reached): the result is not the whole stand. */
+  /**
+   * true = part of the source was not read (bad quote in a CSV, failed worker calls, a client whose addressee could not be
+   * read ('bad-id' with `ref` = mandate number), person limit reached): the result is not the whole stand.
+   */
   incomplete: boolean;
   /**
    * Every PARTY of the clarification list: persons AND companies, the mandates themselves included, by party key
@@ -507,8 +525,22 @@ export interface ImportResult {
    * named like the mandate (worker: the addressee's own name when it has one).
    */
   parties: Record<PartyKey, PartyIdentity>;
-  /** Mandate number -> party key of the mandate itself (start of `naturalPersonsBehind`). */
+  /**
+   * Mandate number -> party key of the mandate itself (start of `naturalPersonsBehind`). EVERY accepted mandate has one:
+   * 'mandat:<number>' (CSV, and the worker when its addressee is unusable: name and legal form of the mandate), or
+   * 'datev:<addressee id>'.
+   */
   mandateParties: Record<string, PartyKey>;
+  /**
+   * Mandates rejected only because their legal form is unknown, as a PARTY (a company with `legalForm` null): number ->
+   * party key. They are screened provisionally (`clarify` passes them as `provisionalParties`) and the persons of their
+   * rows hang on them as open relations, although the mandate itself stays out of `mandates` (its review duties are
+   * unclear until the legal form question is answered, `legalFormQuestions`). Not listed here: a number that occurs
+   * twice among the unknown rows or also as an accepted mandate (those rows are in `unscreened`).
+   */
+  pendingMandateParties: Record<string, PartyKey>;
+  /** Parties of rejected rows with a usable name, never silent: see `UnscreenedParty`. Sorted by source, then line. */
+  unscreened: UnscreenedParty[];
   /**
    * Relations for `resolveRelations`: `from` holds the role at `to` (ASSUMED direction, unchecked against the real
    * worker); `kind` = raw DATEV or CSV text; `role` = core role or null (unknown: the clarification list decides).
@@ -517,7 +549,7 @@ export interface ImportResult {
   relations: Relation[];
   /** Party keys that stand for more than one source record (`buildPartyKeys`): pass to `resolveRelations`; their relations stay open. Sorted. */
   ambiguous: PartyKey[];
-  /** Unknown legal forms, aggregated (the mandate rows stay rejected as 'unknown-legal-form'). Most frequent first. */
+  /** Unknown legal forms, aggregated (the mandate rows stay rejected as 'unknown-legal-form', their mandate is a pending party). Most frequent first. */
   legalFormQuestions: LegalFormQuestion[];
 }
 
@@ -559,17 +591,25 @@ function mandateIdentity(m: Mandate): PartyIdentity {
 
 interface Assembled<P extends { mandateId: string }> {
   mandates: Mandate[];
-  /** Rows whose mandate was taken over. */
+  /** Rows whose mandate was taken over (or is pending: see `extraKnown`). */
   accepted: Candidate<P>[];
   duplicates: ImportDuplicate[];
+  /** Mandate rows that were left out because their number appears more than once. */
+  duplicateMandates: Candidate<Mandate>[];
+  /** Rows that were rejected here, with the reason. */
+  rejectedRows: { candidate: Candidate<P>; reason: Reason }[];
 }
 
-/** Shared head of both import ways: duplicates are reported and left out, rows need an accepted mandate. */
+/**
+ * Shared head of both import ways: duplicates are reported and left out, rows need an accepted mandate (or a number in
+ * `extraKnown`: a pending mandate, see `ImportResult.pendingMandateParties`).
+ */
 function assemble<P extends { mandateId: string }>(
   mandateCands: readonly Candidate<Mandate>[],
   rowCands: readonly Candidate<P>[],
   rejected: ImportRejected[],
   source: ImportSource,
+  extraKnown: ReadonlySet<string> = new Set(),
 ): Assembled<P> {
   const lines = new Map<string, number[]>();
   for (const c of mandateCands) {
@@ -586,18 +626,19 @@ function assemble<P extends { mandateId: string }>(
     }
   }
   const mandates = mandateCands.filter((c) => !dupIds.has(c.value.id)).map((c) => c.value);
+  const duplicateMandates = mandateCands.filter((c) => dupIds.has(c.value.id));
   const known = new Set(mandates.map((m) => m.id));
   const accepted: Candidate<P>[] = [];
+  const rejectedRows: Assembled<P>['rejectedRows'] = [];
   for (const c of rowCands) {
-    if (known.has(c.value.mandateId)) accepted.push(c);
-    else
-      rejected.push({
-        line: c.line,
-        reason: dupIds.has(c.value.mandateId) ? 'duplicate-id' : 'unknown-mandate',
-        source,
-      });
+    if (known.has(c.value.mandateId) || extraKnown.has(c.value.mandateId)) accepted.push(c);
+    else {
+      const reason = dupIds.has(c.value.mandateId) ? 'duplicate-id' : 'unknown-mandate';
+      rejected.push({ line: c.line, reason, source });
+      rejectedRows.push({ candidate: c, reason });
+    }
   }
-  return { mandates, accepted, duplicates };
+  return { mandates, accepted, duplicates, duplicateMandates, rejectedRows };
 }
 
 /** Shared tail: sorts the rejections, sets the flags. */
@@ -606,15 +647,26 @@ function finish(
   rejected: ImportRejected[],
   extra: Pick<
     ImportResult,
-    'persons' | 'parties' | 'mandateParties' | 'relations' | 'ambiguous' | 'legalFormQuestions'
+    | 'persons'
+    | 'parties'
+    | 'mandateParties'
+    | 'pendingMandateParties'
+    | 'unscreened'
+    | 'relations'
+    | 'ambiguous'
+    | 'legalFormQuestions'
   >,
 ): ImportResult {
   const rank: Record<ImportSource, number> = { mandates: 0, persons: 1, worker: 2 };
   rejected.sort((a, b) => rank[a.source] - rank[b.source] || a.line - b.line); // stable: same line keeps its order
+  extra.unscreened.sort((a, b) => rank[a.source] - rank[b.source] || a.line - b.line);
   const incomplete = rejected.some(
     (r) =>
       r.reason === 'bad-quote' ||
-      (r.source === 'worker' && (r.reason === 'fetch-failed' || r.reason === 'too-large')),
+      (r.source === 'worker' &&
+        (r.reason === 'fetch-failed' ||
+          r.reason === 'too-large' ||
+          (r.reason === 'bad-id' && r.ref !== undefined))), // an addressee that could not be read
   );
   return {
     mandates: base.mandates,
@@ -675,6 +727,7 @@ function mapTable<T>(
   source: ImportSource,
   rejected: ImportRejected[],
   map: (row: Row) => Result<T>,
+  onReject?: (row: Row, line: number, reason: Reason) => void,
 ): Candidate<T>[] {
   for (const r of table.rejected) rejected.push({ ...r, source });
   const out: Candidate<T>[] = [];
@@ -683,9 +736,47 @@ function mapTable<T>(
     table.header.forEach((h, i) => (row[h] = r.fields[i] ?? ''));
     const res = map(row);
     if (res.ok) out.push({ line: r.line, value: res.value });
-    else rejected.push({ line: r.line, reason: res.reason, source });
+    else {
+      rejected.push({ line: r.line, reason: res.reason, source });
+      onReject?.(row, r.line, res.reason);
+    }
   }
   return out;
+}
+
+/** A name from a rejected row: control characters become blanks (so it can still be screened), blanks collapse. */
+const cleanName = (s: unknown): string =>
+  typeof s === 'string'
+    ? s
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    : '';
+
+/** Identity of the person in a REJECTED person row (any reason): the name is enough; a bad birth date counts as unknown. */
+function looseRowPerson(row: Row, columns: PersonColumns): PartyIdentity | null {
+  const raw = pick(row, columns);
+  const surname = cleanName(raw.get('surname'));
+  const firstname = cleanName(raw.get('firstname'));
+  if (surname === '' && firstname === '') return null;
+  const b = parseBirthLoose(raw.get('birth') ?? '');
+  return { surname, firstname, birth: b.ok ? b.value : null };
+}
+
+/** Identity of the mandate in a REJECTED mandate row: its name (a company, or a person for a person-like form). */
+function looseRowMandate(
+  row: Row,
+  columns: MandateColumns,
+  forms: LegalFormSet,
+): PartyIdentity | null {
+  const raw = pick(row, columns);
+  const name = cleanName(raw.get('name'));
+  if (name === '') return null;
+  const legalForm = forms.keyOf(raw.get('legalForm') ?? '');
+  return legalForm !== null && PERSON_LIKE_LEGAL_FORMS.includes(legalForm)
+    ? { surname: name, firstname: '', birth: null }
+    : { kind: 'gesellschaft', name, legalForm, registerNumber: null };
 }
 
 /**
@@ -716,20 +807,98 @@ export function importMandates(csvText: string, options: ImportOptions = {}): Re
     pt = r.value;
   }
   const rejected: ImportRejected[] = [];
+  const unscreened: UnscreenedParty[] = [];
+  const forms = options.forms ?? BUILTIN_LEGAL_FORM_SET;
   const questions = makeQuestions();
-  const ms = mapTable(mt.value, 'mandates', rejected, (row) => {
-    const res = mapMandateRow(row, mCols, options.groups, options.forms);
-    if (!res.ok && res.reason === 'unknown-legal-form') {
-      const raw = pick(row, mCols);
-      const id = (raw.get('id') ?? '').trim();
-      questions.add(raw.get('legalForm') ?? '', id === '' ? [] : [id]);
-    }
-    return res;
-  });
-  const ps = pt ? mapTable(pt, 'persons', rejected, (row) => mapPartyRow(row, pCols)) : [];
-  const base = assemble(ms, ps, rejected, 'persons');
-
+  // mandate rows rejected ONLY for their legal form: pending parties (see `ImportResult.pendingMandateParties`)
+  const unknownForm: { line: number; id: string; name: string; identity: PartyIdentity | null }[] =
+    [];
+  const ms = mapTable(
+    mt.value,
+    'mandates',
+    rejected,
+    (row) => {
+      const res = mapMandateRow(row, mCols, options.groups, options.forms);
+      if (!res.ok && res.reason === 'unknown-legal-form') {
+        const raw = pick(row, mCols);
+        const id = (raw.get('id') ?? '').trim();
+        questions.add(raw.get('legalForm') ?? '', id === '' ? [] : [id]);
+      }
+      return res;
+    },
+    (row, line, reason) => {
+      if (reason === 'unknown-legal-form') {
+        const raw = pick(row, mCols);
+        unknownForm.push({
+          line,
+          id: (raw.get('id') ?? '').trim(),
+          name: (raw.get('name') ?? '').trim(),
+          identity: looseRowMandate(row, mCols, forms),
+        });
+      } else {
+        const identity = looseRowMandate(row, mCols, forms);
+        if (identity) unscreened.push({ line, source: 'mandates', reason, identity });
+      }
+    },
+  );
+  const ps = pt
+    ? mapTable(
+        pt,
+        'persons',
+        rejected,
+        (row) => mapPartyRow(row, pCols),
+        (row, line, reason) => {
+          const identity = looseRowPerson(row, pCols);
+          if (identity) unscreened.push({ line, source: 'persons', reason, identity });
+        },
+      )
+    : [];
+  const acceptedIds = new Set(ms.map((c) => c.value.id));
+  const dupIds = new Set<string>();
+  {
+    const seenIds = new Set<string>();
+    for (const c of ms) (seenIds.has(c.value.id) ? dupIds : seenIds).add(c.value.id);
+  }
+  const unknownById = new Map<string, number>();
+  for (const u of unknownForm) unknownById.set(u.id, (unknownById.get(u.id) ?? 0) + 1);
+  const pendingMandateParties = newRecord<PartyKey>();
   const parties = newRecord<PartyIdentity>();
+  for (const u of unknownForm) {
+    const unique =
+      u.id !== '' &&
+      u.name !== '' &&
+      unknownById.get(u.id) === 1 &&
+      !acceptedIds.has(u.id) &&
+      !dupIds.has(u.id);
+    if (unique) {
+      const key = `mandat:${u.id}`;
+      pendingMandateParties[u.id] = key;
+      parties[key] = { kind: 'gesellschaft', name: u.name, legalForm: null, registerNumber: null };
+    } else if (u.identity)
+      // the number is not unique: no pending party (it would mix two mandates), the row is listed instead
+      unscreened.push({
+        line: u.line,
+        source: 'mandates',
+        reason: 'unknown-legal-form',
+        identity: u.identity,
+      });
+  }
+  const base = assemble(ms, ps, rejected, 'persons', new Set(Object.keys(pendingMandateParties)));
+  for (const c of base.duplicateMandates)
+    unscreened.push({
+      line: c.line,
+      source: 'mandates',
+      reason: 'duplicate-id',
+      identity: mandateIdentity(c.value),
+    });
+  for (const { candidate: c, reason } of base.rejectedRows)
+    unscreened.push({
+      line: c.line,
+      source: 'persons',
+      reason,
+      identity: { surname: c.value.surname, firstname: c.value.firstname, birth: c.value.birth },
+    });
+
   const mandateParties = newRecord<PartyKey>();
   for (const m of base.mandates) {
     const key = `mandat:${m.id}`;
@@ -750,7 +919,7 @@ export function importMandates(csvText: string, options: ImportOptions = {}): Re
   base.accepted.forEach(({ value: r }, i) => {
     const from = keys[i] as PartyKey;
     parties[from] ??= { surname: r.surname, firstname: r.firstname, birth: r.birth };
-    if (r.role !== null)
+    if (r.role !== null && mandateParties[r.mandateId] !== undefined)
       persons.push({
         mandateId: r.mandateId,
         role: r.role,
@@ -760,7 +929,7 @@ export function importMandates(csvText: string, options: ImportOptions = {}): Re
       });
     const relation: Relation = {
       from,
-      to: mandateParties[r.mandateId] as PartyKey,
+      to: (mandateParties[r.mandateId] ?? pendingMandateParties[r.mandateId]) as PartyKey,
       kind: r.roleText,
       role: r.role,
     };
@@ -774,6 +943,8 @@ export function importMandates(csvText: string, options: ImportOptions = {}): Re
       persons,
       parties,
       mandateParties,
+      pendingMandateParties,
+      unscreened,
       relations,
       ambiguous: [...ambiguous].sort(),
       legalFormQuestions: questions.list(),
@@ -1042,6 +1213,15 @@ export function mapWorkerResponse(
   // addressee id -> ALL accepted mandates on it (empty = every client on it was rejected and is reported)
   const clientAddressees = new Map<string, Candidate<Mandate>[]>();
   const clientPointer = new Map<string, PartyKind>(); // what a client says its addressee is (also a rejected client)
+  // clients rejected ONLY for their legal form, by addressee: pending parties (`ImportResult.pendingMandateParties`)
+  const pendingByAddr = new Map<string, { line: number; id: string; name: string }[]>();
+  // rejected client rows with a usable name: identity for `unscreened` unless the client became a (pending) party
+  const rejectedClients: {
+    line: number;
+    reason: Reason;
+    addresseeId: string | null;
+    client: WorkerClient;
+  }[] = [];
   resp.clients.forEach((c, i) => {
     const { result, addresseeId, formText } = mapWorkerClient(
       c,
@@ -1054,9 +1234,15 @@ export function mapWorkerResponse(
     if (result.ok) mandateCands.push({ line: i + 1, value: result.value });
     else {
       rejected.push({ line: i + 1, reason: result.reason, source: 'worker' });
+      rejectedClients.push({ line: i + 1, reason: result.reason, addresseeId, client: c });
       if (formText !== undefined) {
         questions.add(formText, [idOf(c.number) ?? '']);
-        if (addresseeId !== null) questioned.add(addresseeId);
+        if (addresseeId !== null) {
+          questioned.add(addresseeId);
+          const list = pendingByAddr.get(addresseeId) ?? [];
+          list.push({ line: i + 1, id: idOf(c.number) ?? '', name: strOf(c.name) });
+          pendingByAddr.set(addresseeId, list);
+        }
       }
     }
     if (addresseeId !== null) {
@@ -1095,6 +1281,7 @@ export function mapWorkerResponse(
     }
     return { has, is };
   });
+  const isClient = (addrId: string) => owners(addrId).length > 0 || pendingByAddr.has(addrId);
   const readableRoots = new Set<string>(); // a client (even a duplicate one) is in the component
   const liveRoots = new Set<string>(); // a client that is not a duplicate is in the component
   const rootMandates = new Map<string, string[]>(); // example mandate numbers per component
@@ -1111,21 +1298,43 @@ export function mapWorkerResponse(
     }
   }
 
+  // a pending mandate (unknown legal form) makes its component readable and live: its relations are open relations
+  for (const [addrId, list] of pendingByAddr) {
+    const root = uf.find(addrId);
+    readableRoots.add(root);
+    liveRoots.add(root);
+    const ids = rootMandates.get(root) ?? [];
+    for (const p of list)
+      if (p.id !== '' && ids.length < MAX_LEGAL_FORM_QUESTION_EXAMPLES) ids.push(p.id);
+    rootMandates.set(root, ids);
+  }
+
   const partyCache = new Map<string, Result<PartyInfo>>();
   const partyForms = new Map<string, string>(); // company addressee -> unknown legal form text
   /** The party of an addressee, once (person or company, see the function comment); a failure is returned, not thrown. */
   const partyOf = (id: string): Result<PartyInfo> => {
     const hit = partyCache.get(id);
     if (hit) return hit;
-    const res = buildParty(id);
+    const res = buildParty(id, false);
     partyCache.set(id, res);
     return res;
   };
-  const buildParty = (id: string): Result<PartyInfo> => {
+  /**
+   * `loose` = the identity of an addressee for the list of unscreened parties only: no key checks, control characters in
+   * names become blanks, a bad birth date counts as unknown, nothing is reported (the caller reports the row).
+   */
+  const buildParty = (id: string, loose: boolean): Result<PartyInfo> => {
     const a = addressees.get(id);
     if (!a) return fail(dupAddressees.has(id) ? 'duplicate-id' : 'fetch-failed');
     const own = owners(id);
     const cand = own.find((c) => !isDupMandate(c)) ?? own[0];
+    const pend = cand ? undefined : pendingByAddr.get(id)?.[0];
+    // the client row that names this addressee (accepted, or pending for its legal form)
+    const anchor = cand
+      ? { line: cand.line, name: cand.value.name }
+      : pend
+        ? { line: pend.line, name: pend.name }
+        : undefined;
     let kind: PartyKind | null;
     if (cand)
       kind =
@@ -1143,22 +1352,23 @@ export function mapWorkerResponse(
             : null);
     if (kind === null) return fail('bad-response');
     const key = `datev:${id}`;
-    if (key.length > MAX_PERSON_KEY_LENGTH || hasControl(id)) return fail('bad-id');
+    if (!loose && (key.length > MAX_PERSON_KEY_LENGTH || hasControl(id))) return fail('bad-id');
     if (kind === 'person') {
-      let surname = strOf(a.current_surname);
-      let firstname = strOf(a.firstname);
-      if (cand && (surname === '' || hasControl(surname) || hasControl(firstname))) {
+      let surname = loose ? cleanName(a.current_surname) : strOf(a.current_surname);
+      let firstname = loose ? cleanName(a.firstname) : strOf(a.firstname);
+      if (anchor && (surname === '' || hasControl(surname) || hasControl(firstname))) {
         // the mandate is named like the person; unusable addressee data is reported, the mandate stays
-        if (surname !== '' || firstname !== '')
-          rejected.push({ line: cand.line, reason: 'bad-id', source: 'worker' });
-        [surname, firstname] = [cand.value.name, ''];
+        if (!loose && (surname !== '' || firstname !== ''))
+          rejected.push({ line: anchor.line, reason: 'bad-id', source: 'worker' });
+        [surname, firstname] = [loose ? cleanName(anchor.name) : anchor.name, ''];
       }
       if (surname === '' || hasControl(surname) || hasControl(firstname)) return fail('bad-id');
       let birth: PartialDate = null;
       if (typeof a.date_of_birth === 'string' && a.date_of_birth.trim() !== '') {
         const b = parseBirthLoose(a.date_of_birth);
         if (b.ok) birth = b.value;
-        else if (cand) rejected.push({ line: cand.line, reason: 'bad-date', source: 'worker' });
+        else if (loose) birth = null;
+        else if (anchor) rejected.push({ line: anchor.line, reason: 'bad-date', source: 'worker' });
         else return fail('bad-date');
       }
       const identity: PartyIdentity = { surname, firstname, birth };
@@ -1169,13 +1379,17 @@ export function mapWorkerResponse(
         source: { recordId: id, datevId: id, surname, firstname, birth },
       });
     }
-    const name = cand ? cand.value.name : strOf(a.name) || strOf(a.detail?.registered_company_name);
+    const rawName = cand
+      ? cand.value.name
+      : strOf(a.name) || strOf(a.detail?.registered_company_name) || (pend ? pend.name : '');
+    const name = loose ? cleanName(rawName) : rawName;
     const regRaw = a.detail?.registration_number;
     let registerNumber = (typeof regRaw === 'number' ? String(regRaw) : strOf(regRaw)) || null;
     if (registerNumber !== null && hasControl(registerNumber)) {
-      if (!cand) return fail('bad-id');
+      if (!anchor && !loose) return fail('bad-id');
       registerNumber = null; // the mandate stays, the unusable number is reported
-      rejected.push({ line: cand.line, reason: 'bad-id', source: 'worker' });
+      if (!loose && anchor)
+        rejected.push({ line: anchor.line, reason: 'bad-id', source: 'worker' });
     }
     if (name === '' || hasControl(name)) return fail('bad-id');
     let legalForm: string | null;
@@ -1184,7 +1398,8 @@ export function mapWorkerResponse(
       const formId = idOf(a.current_legal_form_id);
       const label = formId === null ? undefined : legalForms.get(formId);
       legalForm = label === undefined ? null : forms.keyOf(label);
-      if (formId !== null && legalForm === null) partyForms.set(id, label ?? `kennung:${formId}`);
+      if (!loose && formId !== null && legalForm === null)
+        partyForms.set(id, label ?? `kennung:${formId}`);
     }
     const identity: PartyIdentity = { kind: 'gesellschaft', name, legalForm, registerNumber };
     return ok({
@@ -1211,6 +1426,8 @@ export function mapWorkerResponse(
     seenRejects.add(k);
     rejected.push({ line, reason, source: 'worker' });
   };
+  // addressees of relationships that were NOT taken over although they hang on a client: never lost from the screening
+  const rowParties: { line: number; reason: Reason; id: string }[] = [];
   resp.relationships.forEach((r, i) => {
     const line = i + 1;
     const ids = relIds[i];
@@ -1219,13 +1436,22 @@ export function mapWorkerResponse(
     const root = uf.find(has);
     if (!readableRoots.has(root)) {
       // a client that was rejected is reported on its own line; anything else hangs on no mandate
-      if (clientAddressees.has(has) || clientAddressees.has(is)) return;
+      if (clientAddressees.has(has) || clientAddressees.has(is)) {
+        rowParties.push(
+          { line, reason: 'unknown-mandate', id: has },
+          { line, reason: 'unknown-mandate', id: is },
+        );
+        return;
+      }
       return reject(line, 'unknown-mandate');
     }
     const nameText = relationText(r.name);
     const abbrText = relationText(r.abbreviation);
     const kind = nameText ?? abbrText;
-    if (kind === null) return reject(line, 'bad-role');
+    if (kind === null) {
+      rowParties.push({ line, reason: 'bad-role', id: has }, { line, reason: 'bad-role', id: is });
+      return reject(line, 'bad-role');
+    }
     const role =
       (nameText === null ? null : coreRoleOf(nameText)) ??
       (abbrText === null ? null : coreRoleOf(abbrText));
@@ -1236,6 +1462,7 @@ export function mapWorkerResponse(
       [is, ip],
     ] as const) {
       if (p.ok) continue;
+      rowParties.push({ line, reason: p.reason, id: has }, { line, reason: p.reason, id: is });
       // a missing addressee of a client is reported with that client; anything else is reported here
       const missing = p.reason === 'fetch-failed' || p.reason === 'duplicate-id';
       if (!(missing && clientAddressees.has(id))) reject(line, p.reason);
@@ -1246,17 +1473,28 @@ export function mapWorkerResponse(
     const isPerson = ip.value.identity.kind !== 'gesellschaft';
     let from: PartyInfo;
     let to: PartyInfo;
+    let unclear = false;
     if (hasPerson !== isPerson)
       [from, to] = hasPerson ? [hp.value, ip.value] : [ip.value, hp.value];
     else {
-      const hasClient = owners(has).length > 0;
-      const isClient = owners(is).length > 0;
-      if (!hasPerson && hasClient !== isClient)
+      const hasClient = isClient(has);
+      const isClientSide = isClient(is);
+      if (!hasPerson && hasClient !== isClientSide)
         [from, to] = hasClient ? [ip.value, hp.value] : [hp.value, ip.value];
-      else if (role !== null) return reject(line, 'ambiguous-relationship');
-      else [from, to] = [hp.value, ip.value];
+      else {
+        // two like parties: a core role is NOT rejected and NOT guessed, the relation is kept in the order of the source
+        // and marked; other texts (spouse, child ...) are no role, has -> is as before
+        unclear = role !== null;
+        [from, to] = [hp.value, ip.value];
+      }
     }
-    const relation: Relation = { from: from.key, to: to.key, kind, role };
+    const relation: Relation = {
+      from: from.key,
+      to: to.key,
+      kind,
+      role,
+      ...(unclear && { directionUnclear: true as const }),
+    };
     const k = relationKey(relation);
     if (seenRelations.has(k)) return; // the same relationship fetched from both sides
     seenRelations.add(k);
@@ -1267,6 +1505,7 @@ export function mapWorkerResponse(
   const personCands: Candidate<Person>[] = [];
   const seenPersons = new Set<string>();
   for (const rc of relCands) {
+    if (rc.relation.directionUnclear === true) continue; // who holds the role is not known: no person at the mandate
     const role = rc.relation.role ?? coreRoleOf(rc.relation.kind);
     if (role === null) continue;
     const holder = partyCache.get(rc.fromId);
@@ -1315,14 +1554,55 @@ export function mapWorkerResponse(
     for (const c of list) if (!isDupMandate(c)) mandateAddressee.set(c.value.id, addrId);
   for (const m of base.mandates) {
     const addrId = mandateAddressee.get(m.id);
-    if (addrId === undefined) continue;
-    const p = use(addrId);
+    const p = addrId === undefined ? fail('bad-response') : use(addrId);
     if (p.ok) mandateParties[m.id] = p.value.key;
     else {
-      const line = owners(addrId).find((c) => c.value.id === m.id)?.line ?? 0;
-      rejected.push({ line, reason: p.reason, source: 'worker' });
+      // the addressee cannot be used (control character in its id, id too long ...): the mandate is still a client, so it
+      // is its own party, named like the mandate. The failure carries the mandate number and makes the result incomplete.
+      const line =
+        addrId === undefined ? 0 : (owners(addrId).find((c) => c.value.id === m.id)?.line ?? 0);
+      rejected.push({ line, reason: p.reason, source: 'worker', ref: m.id });
+      const key = `mandat:${m.id}`;
+      mandateParties[m.id] = key;
+      parties[key] = mandateIdentity(m);
     }
   }
+  // clients rejected only for their legal form are pending parties (see `ImportResult.pendingMandateParties`)
+  const unscreened: UnscreenedParty[] = [];
+  const pendingMandateParties = newRecord<PartyKey>();
+  const pendingCount = new Map<string, number>();
+  for (const list of pendingByAddr.values())
+    for (const p of list) pendingCount.set(p.id, (pendingCount.get(p.id) ?? 0) + 1);
+  const takenIds = new Set(mandateCands.map((c) => c.value.id));
+  const clientIdentity = (c: WorkerClient): PartyIdentity | null => {
+    const name = cleanName(c?.name);
+    if (name === '') return null;
+    return idOf(c?.natural_person_id) !== null && idOf(c?.legal_person_id) === null
+      ? { surname: name, firstname: '', birth: null }
+      : { kind: 'gesellschaft', name, legalForm: null, registerNumber: null };
+  };
+  const pendingLines = new Set<number>(); // client rows that became a pending party
+  for (const [addrId, list] of pendingByAddr)
+    for (const pc of list) {
+      if (pc.id === '' || pc.name === '' || pendingCount.get(pc.id) !== 1 || takenIds.has(pc.id))
+        continue; // not unique: listed below as an unscreened row
+      const p = use(addrId);
+      if (!p.ok) continue; // listed below as an unscreened row
+      pendingMandateParties[pc.id] = p.value.key;
+      pendingLines.add(pc.line);
+    }
+  for (const rc of rejectedClients) {
+    if (pendingLines.has(rc.line)) continue;
+    const identity = clientIdentity(rc.client);
+    if (identity) unscreened.push({ line: rc.line, source: 'worker', reason: rc.reason, identity });
+  }
+  for (const c of base.duplicateMandates)
+    unscreened.push({
+      line: c.line,
+      source: 'worker',
+      reason: 'duplicate-id',
+      identity: mandateIdentity(c.value),
+    });
   const relations: Relation[] = [];
   for (const rc of relCands) {
     if (!liveRoots.has(rc.root)) continue; // only duplicate mandates: reported in `duplicates`
@@ -1332,6 +1612,21 @@ export function mapWorkerResponse(
   const infos = [...used.values()];
   const { ambiguous } = buildPartyKeys(infos.map((p) => p.source));
   for (const p of infos) parties[p.key] = p.identity;
+  // addressees of relationships that were not taken over and are not a party otherwise: listed, not screened
+  const listedRowParty = new Set<string>();
+  for (const rp of rowParties) {
+    const k = `${rp.line}|${rp.id}`;
+    if (used.has(rp.id) || listedRowParty.has(k)) continue;
+    listedRowParty.add(k);
+    const loose = buildParty(rp.id, true);
+    if (loose.ok)
+      unscreened.push({
+        line: rp.line,
+        source: 'worker',
+        reason: rp.reason,
+        identity: loose.value.identity,
+      });
+  }
   for (const [addrId, text] of partyForms) {
     const p = used.get(addrId);
     if (!p || questioned.has(addrId)) continue;
@@ -1342,6 +1637,8 @@ export function mapWorkerResponse(
       persons,
       parties,
       mandateParties,
+      pendingMandateParties,
+      unscreened,
       relations,
       ambiguous: [...ambiguous].sort(),
       legalFormQuestions: questions.list(),

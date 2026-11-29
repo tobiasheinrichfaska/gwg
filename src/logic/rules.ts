@@ -31,12 +31,20 @@ const ID_STATUSES: readonly IdStatus[] = [
   'gekuendigt',
 ];
 
+/**
+ * Check type of a BUILT-IN legal form only; an own form (`legalforms.ts`) is unknown here and gives null. With own forms
+ * use `checkTypeOfWith(effectiveLegalForms(book), key)`.
+ */
 export function checkTypeOf(legalForm: string): CheckType | null {
   return LEGAL_FORMS.find((f) => f.key === legalForm)?.checkType ?? null;
 }
 
+/**
+ * Register lookup of a BUILT-IN legal form only. An UNKNOWN key (an own form, a typo) answers `true`: fail closed, when
+ * in doubt the register is looked up. With own forms use `needsRegisterLookupWith(effectiveLegalForms(book), key)`.
+ */
 export function needsRegisterLookup(legalForm: string): boolean {
-  return LEGAL_FORMS.find((f) => f.key === legalForm)?.registerLookup ?? false;
+  return LEGAL_FORMS.find((f) => f.key === legalForm)?.registerLookup ?? true;
 }
 
 /** A politically exposed person is always high risk, whatever the group says. */

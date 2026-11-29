@@ -65,14 +65,32 @@ Regeln für den Abruf:
 - **Höchstens 4 Anfragen gleichzeitig.** Der Worker reiht ohnehin ein; mehr bringt nichts und belastet DATEV.
 - **406 auf `expand=*`** bis zu 3-mal wiederholen (2 s, 5 s, 15 s). Bleibt es, den Adressaten **mit Grund melden**
   und ohne Ausweisdaten führen, sichtbar als „unvollständig abgerufen“. Nie still übernehmen.
-- **Richtung einer Beziehung (Stand Runde 16, ANNAHME, nicht gegen den echten Worker geprüft):** `from` hält die Rolle
+- **Richtung einer Beziehung (Stand Runde 18, ANNAHME, nicht gegen den echten Worker geprüft):** `from` hält die Rolle
   an `to`. Eine natürliche Person hält an einer Gesellschaft; zwischen zwei Gesellschaften hält die Seite, die kein
-  Mandant ist. Lassen sich die Seiten so nicht unterscheiden (zwei natürliche Personen, zwei Gesellschaften ohne
-  Mandant) und der Text ist eine Kernrolle, rät gwg nicht, übernimmt nichts und meldet `ambiguous-relationship`; bei
-  anderen Texten (Ehemann, Kind ...) gilt has → is. Unbekannte Rollen und Gesellschaften als Beteiligte werden
-  **nicht mehr abgelehnt**, sondern kommen in die Klärungsliste (`relations`, `parties`). Eine Beziehung zählt, wenn sie
-  über beliebig viele Beziehungen an einem angenommenen Mandat hängt: der Abruf muss deshalb auch die Beziehungen der
-  erreichten Adressaten holen (im Testdouble `fetchAll(api, { follow: true })`).
+  Mandant ist. Lassen sich die Seiten so nicht unterscheiden und der Text ist eine Kernrolle, rät gwg nicht **und lehnt
+  auch nicht mehr ab** (die Eigentümerkette risse sonst still): die Beziehung bleibt in der Reihenfolge der Quelle
+  (`has` → `is`) mit dem Marker `directionUnclear: true` erhalten, `resolveRelations` legt sie offen ab
+  (`richtung-unklar`, nie angenommen, keine Entscheidung und keine Regel verdeckt sie), beide Beteiligten werden
+  vorläufig auf Sanktionen geprüft, `naturalPersonsBehind` meldet sie in `unclearLinks` (mit der Option `open`), und die
+  Natürliche-Personen-Liste `persons` enthält sie nie. `ImportResult.incomplete` wird dadurch nicht gesetzt (nichts wurde
+  nicht gelesen), die Klärung zeigt sie. Betroffene Fälle: **zwei Mandanten-Gesellschaften** (A ist Gesellschafterin von B,
+  beide sind Mandanten: wer hält an wem?), Gesellschaften ohne Mandant (A–B) und **Person–Person mit Kernrolle**, etwa ein
+  Vormund oder Betreuer als „Gesetzlicher Vertreter der Person“ (zwei natürliche Personen, die Rolle gehört keiner
+  Gesellschaft). Wer die Beziehung klärt, muss die Quelle berichtigen (Richtung in DATEV prüfen); eine Entscheidung
+  „Richtung“ gibt es noch nicht. Bei anderen Texten (Ehemann, Kind ...) gilt has → is ohne Marker. Unbekannte Rollen und
+  Gesellschaften als Beteiligte werden **nicht abgelehnt**, sondern kommen in die Klärungsliste (`relations`,
+  `parties`). Eine Beziehung zählt, wenn sie über beliebig viele Beziehungen an einem angenommenen Mandat hängt: der Abruf
+  muss deshalb auch die Beziehungen der erreichten Adressaten holen (im Testdouble `fetchAll(api, { follow: true })`).
+- **Nichts fällt aus der Sanktionsprüfung (Runde 18):** ein angenommener Mandant ist immer ein Beteiligter; ist sein
+  Adressat unbrauchbar (Steuerzeichen in `legal_person_id`, ID über 500 Zeichen), heißt er `mandat:<Nummer>` (Name und
+  Rechtsform des Mandats), die Meldung `bad-id` trägt die Mandantennummer in `ref` und setzt `incomplete`. Ein Mandant mit
+  unbekannter Rechtsform bleibt aus `mandates` (Prüfpflichten unklar), ist aber ein vorläufiger Beteiligter
+  (`pendingMandateParties`), seine Beziehungen hängen offen an ihm. Jeder Beteiligte mit Namen aus einer abgelehnten
+  Zeile (abgelehnter Mandant, doppelte Nummer, Beziehung ohne Text an einem Mandanten) steht in `ImportResult.unscreened`
+  und in `clarify` als `notScreened` mit dem Grund `zeile-abgelehnt`.
+- **Antwort auf eine Rechtsform-Frage:** beim nächsten Einlesen kann ein bisher angenommener Mandant zum Duplikat werden
+  (die jetzt eingeordnete Zeile trägt dieselbe Mandantennummer): keiner von beiden wird übernommen, beide stehen in
+  `duplicates` und `unscreened`; die Nummer in der Quelle klären.
 - **Doppelte Adressaten-ID** in der Antwort wird gemeldet (`duplicate-id`), keiner der Einträge wird verwendet.
 - **400 auf einen Beziehungsfilter** melden, nicht als „keine Beziehungen“ werten.
 - Jeder Fehler erreicht den Menschen: am Ende eine Liste „nicht abgerufen“ mit Grund.

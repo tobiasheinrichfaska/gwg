@@ -83,6 +83,14 @@ export interface Relation {
   kind: string;
   /** From `PERSON_ROLE_ALIASES`; null = unknown. */
   role: PersonRole | null;
+  /**
+   * true = the text is a core role, but the source does not tell which side holds it (two clients that are both
+   * companies, two companies without a client, two natural persons: a guardian 'Gesetzlicher Vertreter der Person').
+   * `from`/`to` are then the order of the source, NOT a direction. `resolveRelations` never accepts such a relation (not
+   * even by core role, not by a decision): it stays open 'richtung-unklar', both parties are screened provisionally and
+   * `naturalPersonsBehind` reports it in `unclearLinks`. Absent = the direction is set.
+   */
+  directionUnclear?: true;
 }
 
 export type Relevance = 'relevant' | 'nicht-relevant';
@@ -135,7 +143,7 @@ export interface KindRule {
   confirmed: boolean;
 }
 
-/** Why a relation stays open: unknown role text, stale decision, unknown person, ambiguous person key, unconfirmed caution decision, relation of a person to itself; environment of a party changed since the 'not relevant' decision or rule acknowledgement ('umfeld-geaendert') or never recorded ('umfeld-unbekannt'). */
+/** Why a relation stays open: unknown role text, stale decision, unknown person, ambiguous person key, unconfirmed caution decision, relation of a person to itself; environment of a party changed since the 'not relevant' decision or rule acknowledgement ('umfeld-geaendert') or never recorded ('umfeld-unbekannt'); the source does not tell which side holds a core role ('richtung-unklar', `Relation.directionUnclear`). */
 export type OpenReason =
   | 'unbekannte-rolle'
   | 'veraltet'
@@ -144,7 +152,8 @@ export type OpenReason =
   | 'unbestaetigt'
   | 'selbstbeziehung'
   | 'umfeld-geaendert'
-  | 'umfeld-unbekannt';
+  | 'umfeld-unbekannt'
+  | 'richtung-unklar';
 
 export interface Resolved {
   accepted: { relation: Relation; role: PersonRole; by: 'rolle' | 'entscheidung' }[];
@@ -875,6 +884,8 @@ export function makeRule(
  * were renamed at once); a decision for the same text in the opposite direction (pair is unordered) keeps the
  * relation open, too. Such an orphaned decision is removed only by `withdrawDecision` (explicit user action).
  * If a decision key appears twice in the input, the last one counts (the file reader refuses duplicates).
+ * A relation with `directionUnclear` is open 'richtung-unklar' before everything else (self relation and ambiguous
+ * person keys excepted): never accepted, no decision or rule applies.
  * ENVIRONMENT (Umfeld, `contextOf`): a 'nicht-relevant' decision is only used while the environment of every
  * `dependsOn` party equals the one stored in it (without the decided relation itself); else open
  * 'umfeld-geaendert', without a stored environment (old file) open 'umfeld-unbekannt'; both also appear in `stale`.
@@ -942,6 +953,11 @@ export function resolveRelations(
     }
     if (ambiguous.has(relation.from) || ambiguous.has(relation.to)) {
       out.open.push({ relation, reason: 'mehrdeutige-person' });
+      continue;
+    }
+    if (relation.directionUnclear === true) {
+      // never accepted, never hidden: a core role whose holder is unknown must be looked at by a human
+      out.open.push({ relation, reason: 'richtung-unklar' });
       continue;
     }
     const role = relation.role ?? coreRoleOf(relation.kind);
@@ -1447,6 +1463,15 @@ export interface ChainResult {
    * also appears for a real holding (the start owns another company), then it is only a hint. Sorted, distinct.
    */
   reverseHints: PartyKey[];
+  /**
+   * Open relations with `directionUnclear` that touch a party the search reached (start, companies on the way, persons
+   * found): the source does not say who holds whom there, so the chain was NOT followed through them and may be
+   * incomplete. Only filled when `options.open` is given (`unclearChecked`); an empty list without it is NOT a statement.
+   * Sorted, distinct.
+   */
+  unclearLinks: Relation[];
+  /** true = `options.open` was given, so an empty `unclearLinks` really means "none". */
+  unclearChecked: boolean;
 }
 
 const normDepth = (d: unknown): number =>
@@ -1464,7 +1489,7 @@ export function naturalPersonsBehind(
   start: PartyKey,
   accepted: readonly AcceptedRelation[],
   identities: Readonly<Record<PartyKey, PartyIdentity>>,
-  options: { maxDepth?: number } = {},
+  options: { maxDepth?: number; open?: readonly OpenRelation[] } = {},
 ): ChainResult {
   const maxDepth = options.maxDepth === undefined ? MAX_CHAIN_DEPTH : normDepth(options.maxDepth);
   const holders = new Map<PartyKey, PartyKey[]>();
@@ -1480,6 +1505,21 @@ export function naturalPersonsBehind(
     cycles: [],
     unknown: [],
     reverseHints: [],
+    unclearLinks: [],
+    unclearChecked: options.open !== undefined,
+  };
+  const unclear = (visitedParties: ReadonlySet<PartyKey>): Relation[] => {
+    const seenLinks = new Map<string, Relation>();
+    for (const o of options.open ?? [])
+      if (
+        o.relation.directionUnclear === true &&
+        (visitedParties.has(o.relation.from) || visitedParties.has(o.relation.to))
+      )
+        seenLinks.set(
+          JSON.stringify([o.relation.from, o.relation.to, o.relation.kind]),
+          o.relation,
+        );
+    return [...seenLinks].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)).map(([, r]) => r);
   };
   out.reverseHints = [
     ...new Set(
@@ -1496,11 +1536,13 @@ export function naturalPersonsBehind(
   const first = identityOf(start);
   if (first === null) {
     out.unknown.push(start);
+    out.unclearLinks = unclear(new Set([start]));
     return out;
   }
   if (!isCompany(first)) {
     out.persons.push({ key: start, identity: first, path: [start] });
     out.reverseHints = []; // a person is its own result, no direction question
+    out.unclearLinks = unclear(new Set([start]));
     return out;
   }
   const visited = new Set<PartyKey>([start]);
@@ -1530,6 +1572,7 @@ export function naturalPersonsBehind(
     level = next;
   }
   out.persons.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  out.unclearLinks = unclear(visited);
   return out;
 }
 
@@ -1568,8 +1611,16 @@ export function similarityFor(target: ScreeningTarget, listName: string): number
 
 export interface NotScreened {
   party: PartyKey;
-  /** 'keine-identitaet': no entry in `identities`, so there is no name to check. */
-  reason: 'keine-identitaet';
+  /**
+   * 'keine-identitaet': no entry in `identities`, so there is no name to check. 'zeile-abgelehnt': the party comes from a
+   * source row the import rejected (`ImportResult.unscreened`); `clarify` adds these, `screeningTargets` never does.
+   */
+  reason: 'keine-identitaet' | 'zeile-abgelehnt';
+  /** 'zeile-abgelehnt' only: line and source of the rejected row, the reason it was rejected, and the name found in it. */
+  line?: number;
+  source?: string;
+  rowReason?: string;
+  identity?: PartyIdentity;
 }
 
 export interface ScreeningTargets {
@@ -1587,7 +1638,10 @@ export interface ScreeningTargets {
  * those. No duplicates; sorted by key. A party without identity is in `notScreened`. Match a company with
  * `classifyMatch(similarity, null, listBirth)`: without a birth date the result is never green by date, so a name at
  * or above the possible threshold is yellow at least. A party key that is `ambiguous` stands for several records but has
- * one identity: only that one is screened, the open relation tells the caller to clarify the rest.
+ * one identity: only that one is screened, the open relation tells the caller to clarify the rest. An open relation
+ * with `directionUnclear` counts like any other open one (both parties 'vorlaeufig', reason 'richtung-unklar').
+ * `options.provisionalParties`: parties screened although no relation touches them and no mandate is accepted for them
+ * yet (`ImportResult.pendingMandateParties`), marked 'vorlaeufig' unless a relation confirms them.
  * `options.alsoParties`: further parties that are screened although no relation touches them (a mandate without any
  * relationship; the clarification input passes every party of the import), marked 'bestaetigt'.
  */
@@ -1595,7 +1649,11 @@ export function screeningTargets(
   accepted: readonly AcceptedRelation[],
   open: readonly OpenRelation[],
   identities: Readonly<Record<PartyKey, PartyIdentity>>,
-  options: { maxDepth?: number; alsoParties?: readonly PartyKey[] } = {},
+  options: {
+    maxDepth?: number;
+    alsoParties?: readonly PartyKey[];
+    provisionalParties?: readonly PartyKey[];
+  } = {},
 ): ScreeningTargets {
   const maxDepth = options.maxDepth === undefined ? MAX_CHAIN_DEPTH : normDepth(options.maxDepth);
   const up = new Map<PartyKey, PartyKey[]>(); // from -> its `to` parties
@@ -1626,6 +1684,8 @@ export function screeningTargets(
     all.add(k);
     confirmed.add(k);
   }
+  // known only as a pending mandate (its legal form is not classified yet): screened, but provisional
+  for (const k of options.provisionalParties ?? []) all.add(k);
   const out: ScreeningTargets = { targets: [], notScreened: [] };
   for (const key of [...all].sort()) {
     const id = has(identities, key) ? identities[key] : undefined;

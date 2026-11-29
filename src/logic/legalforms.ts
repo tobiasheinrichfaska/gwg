@@ -99,7 +99,11 @@ export interface LegalFormSet {
 export const normalizeFormAlias = (s: string): string =>
   s.normalize('NFC').toLowerCase().replace(/[\s.]/g, '');
 
-/** Looser second comparison (`normalizeName` without blanks: hyphens, umlauts, punctuation); the text of a `LegalFormQuestion` is in this form. */
+/**
+ * Looser second comparison (`normalizeName` without blanks: hyphens, umlauts, punctuation); the text of a
+ * `LegalFormQuestion` is in this form. It is used ONLY for spellings the USER added (own forms, added spellings), never
+ * to recognise a built-in spelling: 'GmbH Co KG' stays a question, even with an empty book.
+ */
 export const foldFormAlias = (s: string): string => normalizeName(s).replace(/\s+/g, '');
 
 const BUILTIN_KEYS: ReadonlySet<string> = new Set(LEGAL_FORMS.map((f) => f.key));
@@ -110,54 +114,88 @@ const builtinTexts = (f: LegalForm): string[] => [
   ...(LEGAL_FORM_ALIASES[f.key] ?? []),
 ];
 
+type OwnerMap = Map<string, Set<string>>;
+
+/**
+ * Owners of spellings. `primary` = every spelling (built-in and user) under the usual comparison: the lookup. The user
+ * maps hold only what the USER added (primary and loose comparison): the loose lookup. The built-in maps are constants.
+ */
 interface OwnerIndex {
-  primary: Map<string, Set<string>>;
-  fold: Map<string, Set<string>>;
+  primary: OwnerMap;
+  userPrimary: OwnerMap;
+  userFold: OwnerMap;
+}
+
+// copy on write: the sets of the base maps are shared by every book and must never change
+function addOwner(map: OwnerMap, n: string, formKey: string): void {
+  if (n === '') return;
+  const set = new Set(map.get(n) ?? []);
+  set.add(formKey);
+  map.set(n, set);
 }
 
 function indexText(idx: OwnerIndex, formKey: string, text: string): void {
-  for (const [map, n] of [
-    [idx.primary, normalizeFormAlias(text)],
-    [idx.fold, foldFormAlias(text)],
-  ] as const) {
-    if (n === '') continue;
-    // copy on write: the sets of BASE_INDEX are shared by every book and must never change
-    const set = new Set(map.get(n) ?? []);
-    set.add(formKey);
-    map.set(n, set);
-  }
+  addOwner(idx.primary, normalizeFormAlias(text), formKey);
+  addOwner(idx.userPrimary, normalizeFormAlias(text), formKey);
+  addOwner(idx.userFold, foldFormAlias(text), formKey);
 }
 
-const BASE_INDEX: OwnerIndex = { primary: new Map(), fold: new Map() };
-for (const f of LEGAL_FORMS) for (const t of builtinTexts(f)) indexText(BASE_INDEX, f.key, t);
+const BUILTIN_PRIMARY: OwnerMap = new Map();
+const BUILTIN_FOLD: OwnerMap = new Map();
+for (const f of LEGAL_FORMS)
+  for (const t of builtinTexts(f)) {
+    addOwner(BUILTIN_PRIMARY, normalizeFormAlias(t), f.key);
+    addOwner(BUILTIN_FOLD, foldFormAlias(t), f.key);
+  }
+
+const BASE_INDEX: OwnerIndex = {
+  primary: BUILTIN_PRIMARY,
+  userPrimary: new Map(),
+  userFold: new Map(),
+};
 
 /** Owners of every spelling: built-in forms, own forms (key, label, aliases) and added spellings. */
 function ownerIndex(book: LegalFormBook): OwnerIndex {
-  const idx: OwnerIndex = { primary: new Map(BASE_INDEX.primary), fold: new Map(BASE_INDEX.fold) };
+  const idx: OwnerIndex = {
+    primary: new Map(BUILTIN_PRIMARY),
+    userPrimary: new Map(),
+    userFold: new Map(),
+  };
   for (const f of book.forms)
     for (const t of [f.key, f.label, ...f.aliases]) indexText(idx, f.key, t);
   for (const a of book.aliasAdditions) indexText(idx, a.formKey, a.alias);
   return idx;
 }
 
-/** The first owner of one of the texts (a different form OR the same one: any existing owner counts), else null. */
+/**
+ * The first owner of one of the texts that is NOT allowed, else null. Any existing owner counts (a different form or the
+ * same one), except: `except` (a form that is being changed); `own` (the form the spelling is meant for): its
+ * BUILT-IN spellings under the loose comparison are no conflict, because the lookup never matches built-in spellings
+ * loosely, so the added spelling is what makes 'GmbH Co KG' findable; with `ownPrimaryOk` its built-in spellings under
+ * the usual comparison are none either (an answer to a question whose text only LOOKS like the form). Spellings the
+ * user added to `own` earlier are always a collision (the same spelling twice is no information).
+ */
 function findCollision(
   idx: OwnerIndex,
   texts: readonly string[],
   except: string | null,
+  own: string | null = null,
+  ownPrimaryOk = false,
 ): string | null {
   for (const t of texts) {
-    for (const [map, n] of [
-      [idx.primary, normalizeFormAlias(t)],
-      [idx.fold, foldFormAlias(t)],
-    ] as const) {
-      for (const owner of map.get(n) ?? []) if (owner !== except) return owner;
-    }
+    const p = normalizeFormAlias(t);
+    const f = foldFormAlias(t);
+    for (const owner of idx.userPrimary.get(p) ?? []) if (owner !== except) return owner;
+    for (const owner of idx.userFold.get(f) ?? []) if (owner !== except) return owner;
+    for (const owner of BUILTIN_PRIMARY.get(p) ?? [])
+      if (owner !== except && !(ownPrimaryOk && owner === own)) return owner;
+    for (const owner of BUILTIN_FOLD.get(f) ?? [])
+      if (owner !== except && owner !== own) return owner;
   }
   return null;
 }
 
-const lookup = (map: Map<string, Set<string>>, n: string): string | null | undefined => {
+const lookup = (map: OwnerMap, n: string): string | null | undefined => {
   const s = map.get(n);
   if (s === undefined) return undefined;
   return s.size === 1 ? ([...s][0] as string) : null;
@@ -172,7 +210,7 @@ function makeSet(forms: readonly LegalForm[], idx: OwnerIndex, useFold: boolean)
       if (p !== undefined) return p; // a spelling hit (also an ambiguous one = null) is final
       if (!useFold) return null;
       const f = foldFormAlias(t);
-      return f === '' ? null : (lookup(idx.fold, f) ?? null);
+      return f === '' ? null : (lookup(idx.userFold, f) ?? null); // loose: only what the user added
     },
   };
 }
@@ -208,8 +246,10 @@ export function effectiveLegalForms(book: LegalFormBook): readonly LegalForm[] {
 
 /**
  * Forms and spelling lookup of a book for the import (`ImportOptions.forms`, `mapWorkerResponse`). Cached per book object
- * (books are never changed in place). With a book the lookup tries the usual comparison first and, only when that finds
- * nothing, the looser `foldFormAlias` (so the text of a `LegalFormQuestion` finds the spelling it was answered with).
+ * (books are never changed in place). With a book the lookup tries the usual comparison first (built-in and user
+ * spellings) and, only when that finds nothing, the looser `foldFormAlias` over the spellings the USER added (so the
+ * text of a `LegalFormQuestion` finds the spelling it was answered with). Built-in spellings are NEVER matched loosely:
+ * with an empty book the result is identical to `BUILTIN_LEGAL_FORM_SET` ('GmbH Co KG' stays a question).
  * An ambiguous spelling is never resolved. The book must come from `parseLegalFormBook` or the functions of this file.
  */
 export function legalFormSet(book: LegalFormBook): LegalFormSet {
@@ -226,12 +266,17 @@ export function legalFormKeyOfWith(book: LegalFormBook, text: string): string | 
   return legalFormSet(book).keyOf(text);
 }
 
+/** Check type of a form in `forms` (use `effectiveLegalForms(book)` for own forms); null = unknown key. */
 export function checkTypeOfWith(forms: readonly LegalForm[], legalForm: string): CheckType | null {
   return forms.find((f) => f.key === legalForm)?.checkType ?? null;
 }
 
+/**
+ * Register lookup of a form in `forms` (use `effectiveLegalForms(book)` for own forms). An UNKNOWN key answers `true`:
+ * fail closed, when in doubt the register is looked up (a form that is not in the list must never skip the lookup).
+ */
 export function needsRegisterLookupWith(forms: readonly LegalForm[], legalForm: string): boolean {
-  return forms.find((f) => f.key === legalForm)?.registerLookup ?? false;
+  return forms.find((f) => f.key === legalForm)?.registerLookup ?? true;
 }
 
 /** Every spelling of every form (key, label, aliases, added spellings), by form key. For screens and tests. */
@@ -393,8 +438,12 @@ export function addCustomForm(
 
 /**
  * Adds a spelling to a built-in OR own form. Codes: 'bad-date', 'unknown-legal-form' (form key), 'bad-form' (spelling),
- * 'bad-form-reason', 'too-large' (MAX_ALIASES_PER_FORM), 'alias-collision' (the spelling already belongs to any form,
- * also this one).
+ * 'bad-form-reason', 'too-large' (MAX_ALIASES_PER_FORM), 'alias-collision' (the spelling already belongs to another form,
+ * or to this form under the usual comparison, or was added to it before). The spelling may match a BUILT-IN spelling of
+ * this form only loosely ('GmbH Co KG' for 'GmbH & Co. KG'): that is no collision, it is what makes it findable.
+ * Mandates that use the form are NOT listed (no `affectedMandates`): an existing mandate keeps its form key whatever
+ * its source text was; a new spelling only decides how FUTURE import rows are read, and rows that were rejected before
+ * are taken over by the next import (the caller imports again). Contrast `changeCustomForm`, which changes duties.
  */
 export function addAlias(
   book: LegalFormBook,
@@ -403,19 +452,41 @@ export function addAlias(
   today: DateKey,
   reason: string,
 ): Result<LegalFormBook> {
+  return addAliasWith(book, formKey, alias, today, reason, { ownPrimaryOk: false, noop: false });
+}
+
+function addAliasWith(
+  book: LegalFormBook,
+  formKey: string,
+  alias: string,
+  today: DateKey,
+  reason: string,
+  mode: { ownPrimaryOk: boolean; noop: boolean },
+): Result<LegalFormBook> {
   if (!isDateKey(today)) return fail('bad-date');
   if (typeof formKey !== 'string' || !formExists(book, formKey)) return fail('unknown-legal-form');
   const a = cleanText(alias);
   if (a === null) return fail('bad-form');
   const r = cleanReason(reason);
   if (r === null) return fail('bad-form-reason');
+  const idx = ownerIndex(book);
+  if (mode.noop && ownsSpelling(idx, formKey, a)) return ok(book); // already spelled by the user: nothing to add
   if (userSpellings(book, formKey) >= MAX_ALIASES_PER_FORM) return fail('too-large');
-  if (findCollision(ownerIndex(book), [a], null) !== null) return fail('alias-collision');
+  if (findCollision(idx, [a], null, formKey, mode.ownPrimaryOk) !== null)
+    return fail('alias-collision');
   return ok(
     canon({
       ...book,
       aliasAdditions: [...book.aliasAdditions, { formKey, alias: a, addedOn: today, reason: r }],
     }),
+  );
+}
+
+/** The user already added this spelling (usual or loose comparison) to this very form. */
+function ownsSpelling(idx: OwnerIndex, formKey: string, text: string): boolean {
+  return (
+    (idx.userPrimary.get(normalizeFormAlias(text))?.has(formKey) ?? false) ||
+    (idx.userFold.get(foldFormAlias(text))?.has(formKey) ?? false)
   );
 }
 
@@ -434,13 +505,22 @@ export interface ChangeResult {
    * duties change with it, the user must re-check them. Empty for a label-only change or when none uses the form.
    */
   affectedMandates: string[];
+  /**
+   * Label change only: the OLD label, kept as a spelling of the form (also in `book.aliasAdditions`), so that it is never
+   * free for another form (a freed spelling would redirect the review duties of every row that carries it). Null when the
+   * label did not change, or when another spelling of the form already holds the old one.
+   */
+  reservedSpelling: AliasAddition | null;
 }
 
 /**
  * Changes label, check type and/or register flag of an OWN form; built-in forms cannot be changed ('builtin-form').
  * Codes: 'bad-date', 'unknown-legal-form', 'bad-form' (empty patch, unknown field, invalid value, or nothing differs),
- * 'bad-form-reason', 'alias-collision' (new label). The result carries the log entry (old and new values) and, for a
- * change of check type or register flag, the numbers of `mandates` (all of them, active or not) that use the form.
+ * 'bad-form-reason', 'alias-collision' (new label), 'too-large' (the old label cannot be kept as a spelling: the form
+ * is at MAX_ALIASES_PER_FORM). The result carries the log entry (old and new values) and, for a change of check type or
+ * register flag, the numbers of `mandates` (all of them, active or not) that use the form. A spelling that once belonged
+ * to a form never becomes free: the old label stays with the form as an added spelling (`reservedSpelling`, logged in
+ * the book). A spelling added earlier that equals the NEW label is absorbed by the label (still owned by the form).
  */
 export function changeCustomForm(
   book: LegalFormBook,
@@ -490,13 +570,44 @@ export function changeCustomForm(
   const affected = dutiesChanged
     ? [...new Set(mandates.filter((m) => m.legalForm === key).map((m) => m.id))]
     : [];
+  // the old label stays reserved for this form (a spelling that once belonged to a form is never freed)
+  let additions = book.aliasAdditions;
+  let reserved: AliasAddition | null = null;
+  if (after.label !== before.label) {
+    const sameAs = (x: string, y: string) =>
+      normalizeFormAlias(x) === normalizeFormAlias(y) || foldFormAlias(x) === foldFormAlias(y);
+    // an added spelling that equals the new label is absorbed by it (the form still owns it)
+    additions = additions.filter((a) => !(a.formKey === key && sameAs(a.alias, after.label)));
+    const others = [
+      form.key,
+      after.label,
+      ...form.aliases,
+      ...additions.filter((a) => a.formKey === key).map((a) => a.alias),
+    ];
+    if (!others.some((o) => sameAs(o, before.label))) {
+      if (
+        form.aliases.length + additions.filter((a) => a.formKey === key).length >=
+        MAX_ALIASES_PER_FORM
+      )
+        return fail('too-large');
+      reserved = {
+        formKey: key,
+        alias: before.label,
+        addedOn: today,
+        reason: `Frühere Bezeichnung: ${r}`.slice(0, MAX_FORM_REASON_LENGTH).trim(),
+      };
+      additions = [...additions, reserved];
+    }
+  }
   return ok({
     book: canon({
       ...book,
       forms: book.forms.map((f) => (f.key === key ? { ...f, ...after } : f)),
+      aliasAdditions: additions,
     }),
     change: { formKey: key, changedOn: today, reason: r, before, after },
     affectedMandates: affected,
+    reservedSpelling: reserved,
   });
 }
 
@@ -505,11 +616,18 @@ export interface RemoveResult {
   /** The removed form and its spellings: to be stored by the caller. */
   removed: CustomLegalForm;
   removedAliases: AliasAddition[];
+  /**
+   * EVERY spelling that is free again after the removal (key, label, aliases, added spellings incl. reserved old labels),
+   * so the caller sees what another form can now take over. To be stored with the rest.
+   */
+  freedSpellings: string[];
 }
 
 /**
  * Removes an OWN form together with the spellings added to it, only when no mandate (or party) uses it: `usedKeys` =
- * `usedLegalFormKeys(...)`. Codes: 'builtin-form', 'unknown-legal-form', 'form-in-use'.
+ * `usedLegalFormKeys(...)`. Codes: 'builtin-form', 'unknown-legal-form', 'form-in-use'. A removed form frees its
+ * spellings (`freedSpellings`): that is safe only because no mandate carries the form. gwg cannot know about mandates it
+ * is not given, so `usedKeys` must be built from EVERY stored mandate (also ended ones) and every party.
  */
 export function removeCustomForm(
   book: LegalFormBook,
@@ -528,6 +646,12 @@ export function removeCustomForm(
     }),
     removed: form,
     removedAliases: book.aliasAdditions.filter((a) => a.formKey === key),
+    freedSpellings: [
+      form.key,
+      form.label,
+      ...form.aliases,
+      ...book.aliasAdditions.filter((a) => a.formKey === key).map((a) => a.alias),
+    ],
   });
 }
 
@@ -555,9 +679,15 @@ export interface QuestionResult {
 /**
  * Answers a `legalFormQuestions` entry: 'zuordnen' adds its text as a spelling of an existing form (`addAlias`), 'neu-anlegen'
  * creates an own form that carries the text as one of its aliases (`addCustomForm`). The caller imports again afterwards
- * (with `legalFormSet(book)`): the rejected rows are then taken over. Same codes as the two functions; additionally
- * 'bad-form' for a question without a usable text (empty = the source gave no legal form, 'kennung:<id>' = a worker form id
- * missing in the catalog: no spelling can fix that, the catalog or the source must).
+ * (with `legalFormSet(book)`): the rejected rows are then taken over (a row whose number now meets an already accepted
+ * mandate becomes a DUPLICATE: neither is taken over, both are reported in `duplicates`). Same codes as the two
+ * functions; additionally 'bad-form' for a question without a usable text (empty = the source gave no legal form,
+ * 'kennung:<id>' = a worker form id missing in the catalog: no spelling can fix that, the catalog or the source must).
+ * 'zuordnen' is answerable for every question whose text belongs to one form: a text that only LOOKS like the target
+ * form ('GmbH Co KG' for 'GmbH & Co. KG', 'g m b h' for 'GmbH') is no conflict with that form, it is recorded as an
+ * added spelling (the lookup never matches built-in spellings loosely, so the record is what makes the source text
+ * findable); a text the user already added to the form is a log entry without effect (the book stays as it is). A text
+ * that belongs to ANOTHER form is 'alias-collision'.
  */
 export function resolveLegalFormQuestion(
   book: LegalFormBook,
@@ -571,7 +701,10 @@ export function resolveLegalFormQuestion(
     return fail('bad-form');
   if (!isRecord(decision)) return fail('bad-form');
   if (decision.action === 'zuordnen') {
-    const r = addAlias(book, decision.formKey, text, today, reason);
+    const r = addAliasWith(book, decision.formKey, text, today, reason, {
+      ownPrimaryOk: true,
+      noop: true,
+    });
     if (!r.ok) return r;
     return ok({
       book: r.value,
@@ -658,10 +791,14 @@ const ADDITION_KEYS = ['formKey', 'alias', 'addedOn', 'reason'];
  * Strict reader of the file (a JSON text or the parsed object). The file as a whole must be an object with exactly the
  * fields `version` (1), `forms` and `aliasAdditions`, within the limits (else 'bad-response' / 'too-large'). A single
  * entry that is unreadable (unknown field, wrong type, text not in its trimmed form, a repeated alias in one form), a
- * duplicate, one that wants a built-in key ('builtin-form'), one whose key or spelling is already taken by a built-in
- * form or an EARLIER entry ('alias-collision', entries are read in file order, forms before added spellings), or an
- * added spelling for an unknown form goes to `rejected`; the others are kept. A rejected form makes the mandates that use
- * it fail 'unknown-legal-form' (fail closed), so the caller must show `rejected`.
+ * duplicate, one that wants a built-in key ('builtin-form'), or an added spelling for an unknown form goes to
+ * `rejected`; the others are kept. COLLISIONS are decided without looking at the order of the file: when two entries
+ * of DIFFERENT forms claim the same spelling (usual or loose comparison), BOTH are rejected 'alias-collision', so
+ * re-sorting the file changes nothing; the same holds for a form or an added spelling that takes a spelling of a
+ * built-in form (an added spelling may match a built-in spelling of its OWN form). Inside one form the later entry
+ * loses ('duplicate-form' for the same spelling twice, 'alias-collision' for a loosely equal one). A rejected form
+ * makes the spellings added to it 'unknown-legal-form' and the mandates that use it fail 'unknown-legal-form' (fail
+ * closed), so the caller must show `rejected`. `rejected` is sorted: forms before added spellings, then by index.
  */
 export function parseLegalFormBook(input: unknown): Result<LegalFormBookFile> {
   let data = input;
@@ -680,19 +817,24 @@ export function parseLegalFormBook(input: unknown): Result<LegalFormBookFile> {
   if (data.forms.length > MAX_CUSTOM_FORMS || data.aliasAdditions.length > MAX_ALIAS_ADDITIONS)
     return fail('too-large');
   const rejected: LegalFormBookRejected[] = [];
-  const book: LegalFormBook = emptyLegalFormBook();
-  const idx: OwnerIndex = ownerIndex(book);
   const reject = (
     section: LegalFormBookRejected['section'],
     index: number,
     reason: LegalFormBookRejected['reason'],
   ) => void rejected.push({ section, index, reason });
 
+  // pass 1: every entry on its own (shape, key, duplicate keys)
+  interface FormEntry {
+    index: number;
+    form: CustomLegalForm;
+  }
+  const formEntries: FormEntry[] = [];
+  const seenKeys = new Set<string>();
   (data.forms as unknown[]).forEach((v, index) => {
     if (!isRecord(v) || !onlyKeys(v, FORM_KEYS) || !validKey(v.key))
       return reject('forms', index, 'bad-form');
     if (BUILTIN_KEYS.has(v.key)) return reject('forms', index, 'builtin-form');
-    if (book.forms.some((f) => f.key === v.key)) return reject('forms', index, 'duplicate-form');
+    if (seenKeys.has(v.key)) return reject('forms', index, 'duplicate-form');
     const fields = readFormFields(v);
     if (!fields.ok) return reject('forms', index, fields.reason as LegalFormBookRejected['reason']);
     if (fields.value.aliases.length !== dedupe(fields.value.aliases).length)
@@ -714,15 +856,25 @@ export function parseLegalFormBook(input: unknown): Result<LegalFormBookFile> {
       fields.value.aliases.some((a, i) => a !== (v.aliases as unknown[])[i])
     )
       return reject('forms', index, 'bad-form');
-    const texts = [form.key, form.label, ...form.aliases];
-    if (findCollision(idx, texts, null) !== null) return reject('forms', index, 'alias-collision');
-    for (const t of texts) indexText(idx, form.key, t);
-    book.forms.push(form);
+    seenKeys.add(form.key);
+    formEntries.push({ index, form });
   });
+
+  interface AdditionEntry {
+    index: number;
+    addition: AliasAddition;
+  }
+  const additionEntries: AdditionEntry[] = [];
+  const countPerForm = new Map<string, number>(
+    formEntries.map((e) => [e.form.key, e.form.aliases.length]),
+  );
+  const ownTexts = new Map<string, string[]>(
+    formEntries.map((e) => [e.form.key, [e.form.key, e.form.label, ...e.form.aliases]]),
+  );
   (data.aliasAdditions as unknown[]).forEach((v, index) => {
     if (!isRecord(v) || !onlyKeys(v, ADDITION_KEYS))
       return reject('aliasAdditions', index, 'bad-form');
-    if (typeof v.formKey !== 'string' || !formExists(book, v.formKey))
+    if (typeof v.formKey !== 'string' || !(BUILTIN_KEYS.has(v.formKey) || seenKeys.has(v.formKey)))
       return reject('aliasAdditions', index, 'unknown-legal-form');
     const alias = cleanText(v.alias);
     if (alias === null || alias !== v.alias) return reject('aliasAdditions', index, 'bad-form');
@@ -730,23 +882,87 @@ export function parseLegalFormBook(input: unknown): Result<LegalFormBookFile> {
     const reason = cleanReason(v.reason);
     if (reason === null || reason !== v.reason)
       return reject('aliasAdditions', index, 'bad-form-reason');
-    if (userSpellings(book, v.formKey) >= MAX_ALIASES_PER_FORM)
-      return reject('aliasAdditions', index, 'too-large');
-    const owner = findCollision(idx, [alias], null);
-    if (owner !== null)
-      return reject(
-        'aliasAdditions',
-        index,
-        owner === v.formKey &&
-          book.aliasAdditions.some(
-            (a) =>
-              a.formKey === v.formKey && normalizeFormAlias(a.alias) === normalizeFormAlias(alias),
-          )
-          ? 'duplicate-form'
-          : 'alias-collision',
-      );
-    indexText(idx, v.formKey, alias);
-    book.aliasAdditions.push({ formKey: v.formKey, alias, addedOn: v.addedOn, reason });
+    const count = countPerForm.get(v.formKey) ?? 0;
+    if (count >= MAX_ALIASES_PER_FORM) return reject('aliasAdditions', index, 'too-large');
+    // the same form twice: the later one loses (same spelling = duplicate, loosely equal = collision)
+    const mine = ownTexts.get(v.formKey) ?? [];
+    const samePrimary = additionEntries.some(
+      (e) =>
+        e.addition.formKey === v.formKey &&
+        normalizeFormAlias(e.addition.alias) === normalizeFormAlias(alias),
+    );
+    if (samePrimary) return reject('aliasAdditions', index, 'duplicate-form');
+    if (
+      mine.some(
+        (t) =>
+          normalizeFormAlias(t) === normalizeFormAlias(alias) ||
+          foldFormAlias(t) === foldFormAlias(alias),
+      )
+    )
+      return reject('aliasAdditions', index, 'alias-collision');
+    mine.push(alias);
+    ownTexts.set(v.formKey, mine);
+    countPerForm.set(v.formKey, count + 1);
+    additionEntries.push({
+      index,
+      addition: { formKey: v.formKey, alias, addedOn: v.addedOn, reason },
+    });
   });
+
+  // pass 2: collisions between entries of DIFFERENT forms and with built-in forms; symmetric, so order does not matter
+  interface Claim {
+    id: string;
+    formKey: string;
+  }
+  const claims = { primary: new Map<string, Claim[]>(), fold: new Map<string, Claim[]>() };
+  const claim = (id: string, formKey: string, texts: readonly string[]) => {
+    for (const t of texts)
+      for (const [map, n] of [
+        [claims.primary, normalizeFormAlias(t)],
+        [claims.fold, foldFormAlias(t)],
+      ] as const) {
+        if (n === '') continue;
+        const list = map.get(n) ?? [];
+        list.push({ id, formKey });
+        map.set(n, list);
+      }
+  };
+  for (const e of formEntries)
+    claim(`f${e.index}`, e.form.key, [e.form.key, e.form.label, ...e.form.aliases]);
+  for (const e of additionEntries) claim(`a${e.index}`, e.addition.formKey, [e.addition.alias]);
+  const collides = (id: string, formKey: string, texts: readonly string[], isForm: boolean) => {
+    for (const t of texts) {
+      const p = normalizeFormAlias(t);
+      const f = foldFormAlias(t);
+      for (const [map, n] of [
+        [claims.primary, p],
+        [claims.fold, f],
+      ] as const)
+        for (const c of map.get(n) ?? []) if (c.id !== id && c.formKey !== formKey) return true;
+      // built-in forms: a form takes none of their spellings; an added spelling may match its OWN built-in form
+      for (const owner of BUILTIN_PRIMARY.get(p) ?? [])
+        if (isForm || owner !== formKey) return true;
+      for (const owner of BUILTIN_FOLD.get(f) ?? []) if (isForm || owner !== formKey) return true;
+    }
+    return false;
+  };
+  const badForms = new Set<string>();
+  for (const e of formEntries)
+    if (collides(`f${e.index}`, e.form.key, [e.form.key, e.form.label, ...e.form.aliases], true)) {
+      reject('forms', e.index, 'alias-collision');
+      badForms.add(e.form.key);
+    }
+  const book: LegalFormBook = emptyLegalFormBook();
+  for (const e of formEntries) if (!badForms.has(e.form.key)) book.forms.push(e.form);
+  for (const e of additionEntries) {
+    const { formKey, alias } = e.addition;
+    if (collides(`a${e.index}`, formKey, [alias], false))
+      reject('aliasAdditions', e.index, 'alias-collision');
+    else if (badForms.has(formKey)) reject('aliasAdditions', e.index, 'unknown-legal-form');
+    else book.aliasAdditions.push(e.addition);
+  }
+  rejected.sort(
+    (x, y) => (x.section === y.section ? 0 : x.section === 'forms' ? -1 : 1) || x.index - y.index,
+  );
   return ok({ book: canon(book), rejected });
 }

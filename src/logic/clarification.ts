@@ -8,6 +8,7 @@ import {
   type PartyKey,
   type Relation,
   type RelevanceDecision,
+  type NotScreened,
   type Resolved,
   type ScreeningTargets,
 } from './relations.ts';
@@ -33,8 +34,14 @@ export interface ClarificationInput {
   rules: readonly KindRule[];
   ambiguous: ReadonlySet<PartyKey>;
   acknowledged: readonly Acknowledgement[];
-  /** The parties of the mandates themselves: screened although no relation touches them (`screeningTargets` option `alsoParties`). */
+  /**
+   * ONLY the parties of the accepted mandates (`ImportResult.mandateParties`): screened although no relation touches them
+   * (`screeningTargets` option `alsoParties`). Every other party (persons, companies) reaches the screening through the
+   * relations, not through this list.
+   */
   alsoScreen: readonly PartyKey[];
+  /** Parties of pending mandates (`ImportResult.pendingMandateParties`): screened provisionally (option `provisionalParties`). */
+  provisionalScreen: readonly PartyKey[];
 }
 
 /** Input for `resolveRelations(relations, identities, decisions, rules, ambiguous, acknowledged)` from an import result. */
@@ -50,13 +57,19 @@ export function clarificationInput(
     ambiguous: new Set(result.ambiguous),
     acknowledged: stored.acknowledged ?? [],
     alsoScreen: [...new Set(Object.values(result.mandateParties))].sort(),
+    provisionalScreen: [...new Set(Object.values(result.pendingMandateParties))].sort(),
   };
+}
+
+/** `screeningTargets` plus the parties of rejected rows (`ImportResult.unscreened`) as `notScreened` 'zeile-abgelehnt'. */
+export interface ClarificationScreening extends ScreeningTargets {
+  notScreened: NotScreened[];
 }
 
 export interface Clarification {
   input: ClarificationInput;
   resolved: Resolved;
-  screening: ScreeningTargets;
+  screening: ClarificationScreening;
   /**
    * Parties of the import that are neither a screening target nor in `screening.notScreened`: they occur ONLY in
    * relations that a decision or a rule ignored ('nicht relevant'), by design of `screeningTargets`. Shown on purpose:
@@ -69,8 +82,10 @@ export interface Clarification {
 
 /**
  * Runs the whole clarification for an import result: `resolveRelations` over its relations, then
- * `screeningTargets` over the accepted AND open ones (plus the mandates themselves). Every relation ends up in exactly
- * one list of `resolved`; every party of `result.parties` is a screening target, in `notScreened` or in `onlyIgnored`.
+ * `screeningTargets` over the accepted AND open ones (plus the accepted mandates themselves, plus the pending mandates
+ * provisionally). Every relation ends up in exactly one list of `resolved`; every party of `result.parties` is a screening
+ * target, in `notScreened` or in `onlyIgnored`. Every entry of `result.unscreened` (a party from a rejected row) is added
+ * to `screening.notScreened` as 'zeile-abgelehnt' with a synthetic key 'zeile:<source>:<line>:<n>': never silent.
  */
 export function clarify(
   result: ImportResult,
@@ -86,10 +101,29 @@ export function clarify(
     input.ambiguous,
     input.acknowledged,
   );
-  const screening = screeningTargets(resolved.accepted, resolved.open, input.identities, {
+  const base = screeningTargets(resolved.accepted, resolved.open, input.identities, {
     ...options,
     alsoParties: input.alsoScreen,
+    provisionalParties: input.provisionalScreen,
   });
+  const perLine = new Map<string, number>();
+  const rows: NotScreened[] = result.unscreened.map((u) => {
+    const tag = `${u.source}:${u.line}`;
+    const n = perLine.get(tag) ?? 0;
+    perLine.set(tag, n + 1);
+    return {
+      party: `zeile:${tag}:${n}`,
+      reason: 'zeile-abgelehnt',
+      line: u.line,
+      source: u.source,
+      rowReason: u.reason,
+      identity: u.identity,
+    };
+  });
+  const screening: ClarificationScreening = {
+    targets: base.targets,
+    notScreened: [...base.notScreened, ...rows],
+  };
   const seen = new Set<PartyKey>([
     ...screening.targets.map((t) => t.key),
     ...screening.notScreened.map((n) => n.party),

@@ -31,7 +31,8 @@ describe('legal forms', () => {
     expect(needsRegisterLookup('gmbh')).toBe(true);
     expect(needsRegisterLookup('ek')).toBe(true);
     expect(needsRegisterLookup('einzelunternehmen')).toBe(false);
-    expect(needsRegisterLookup('unbekannt')).toBe(false);
+    // fail closed (round 18): an unknown key (own form, typo) never skips the register lookup; was `false` before
+    expect(needsRegisterLookup('unbekannt')).toBe(true);
   });
   it('classes eG, SE, GmbH & Co. KG and the non-registered association as type C (Tobias 2026-11-29)', () => {
     for (const k of ['eg', 'se', 'gmbh-co-kg', 'nicht-eingetragener-verein']) {

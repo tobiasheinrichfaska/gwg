@@ -156,7 +156,26 @@ describe('docs/data-model.html against the code', () => {
     expect(html).toContain('veraltend');
     // the two codes whose behaviour changed say so
     expect(html).toMatch(/not-natural-person<\/td><td>Seit Runde 16/);
+    expect(html).toMatch(/ambiguous-relationship<\/td><td>Seit Runde 18/);
     expect(html).toMatch(/bad-role<\/td><td>Rollen- oder Beziehungstext leer/);
+  });
+  it('documents the audit round 18: unclear direction, unscreened parties, pending mandates, reserved spellings', () => {
+    for (const f of [
+      'directionUnclear',
+      'richtung-unklar',
+      'unclearLinks',
+      'unclearChecked',
+      'pendingMandateParties',
+      'unscreened',
+      'UnscreenedParty',
+      'provisionalParties',
+      'provisionalScreen',
+      'zeile-abgelehnt',
+      'reservedSpelling',
+      'freedSpellings',
+    ])
+      expect(html).toContain(f);
+    expect(html).toContain('fail closed');
   });
   it('documents the own legal forms', () => {
     for (const f of [

@@ -793,7 +793,7 @@ describe('worker interface v1 (test double, invented data)', () => {
     ]);
     expect(r.rejected).toEqual([{ line: 3, reason: 'unknown-mandate', source: 'worker' }]);
   });
-  it('does not guess the direction between two companies that are no client', () => {
+  it('does not guess the direction between two companies that are no client: kept, marked, never rejected', () => {
     const r = value(
       mapWorkerResponse({
         legalForms: [{ id: 'lf', name: 'GmbH' }],
@@ -811,10 +811,13 @@ describe('worker interface v1 (test double, invented data)', () => {
         ],
       }),
     );
-    expect(r.rejected).toEqual([{ line: 2, reason: 'ambiguous-relationship', source: 'worker' }]);
-    expect(r.relations.map((x) => [x.from, x.to, x.kind])).toEqual([
-      ['datev:b', 'datev:a', 'Gesellschafter'],
-      ['datev:b', 'datev:c', 'Prokurist'],
+    // round 18: the relation is no longer rejected (the ownership chain would tear silently); it stays with a marker
+    expect(r.rejected).toEqual([]);
+    expect(r.incomplete).toBe(false);
+    expect(r.relations.map((x) => [x.from, x.to, x.kind, x.directionUnclear ?? false])).toEqual([
+      ['datev:b', 'datev:a', 'Gesellschafter', false],
+      ['datev:b', 'datev:c', 'Gesellschafter', true],
+      ['datev:b', 'datev:c', 'Prokurist', false],
     ]);
   });
   it('does not take over fields beyond the recording duty', async () => {
@@ -1052,7 +1055,7 @@ describe('worker interface v1 (test double, invented data)', () => {
       [4, 'duplicate-id'],
     ]);
   });
-  it('does not guess the role direction between two natural persons', () => {
+  it('does not guess the role direction between two natural persons: kept, marked, never a person at the mandate', () => {
     const r = value(
       mapWorkerResponse({
         legalForms: [],
@@ -1077,7 +1080,16 @@ describe('worker interface v1 (test double, invented data)', () => {
       }),
     );
     expect(r.persons).toEqual([]);
-    expect(r.rejected).toEqual([{ line: 1, reason: 'ambiguous-relationship', source: 'worker' }]);
+    expect(r.rejected).toEqual([]);
+    expect(r.relations).toEqual([
+      {
+        from: 'datev:p1',
+        to: 'datev:p2',
+        kind: 'Gesellschafter',
+        role: 'gesellschafter',
+        directionUnclear: true,
+      },
+    ]);
   });
   it('marks an empty worker answer and an answer with failed calls', () => {
     const empty = value(

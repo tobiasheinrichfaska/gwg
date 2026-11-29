@@ -396,7 +396,8 @@ describe('legal form sets', () => {
     expect(needsRegisterLookupWith(forms, 'muster-stiftung-co')).toBe(true);
     expect(needsRegisterLookupWith(forms, 'fantasia-gesellschaft')).toBe(false);
     expect(checkTypeOfWith(forms, 'nope')).toBeNull();
-    expect(needsRegisterLookupWith(forms, 'nope')).toBe(false);
+    // fail closed (round 18): an unknown key never skips the register lookup; was `false` before
+    expect(needsRegisterLookupWith(forms, 'nope')).toBe(true);
   });
 });
 
@@ -609,14 +610,17 @@ describe('file format', () => {
     expect(r.rejected).toEqual([{ section: 'forms', index: 2, reason: 'duplicate-form' }]);
     r = parsedWith((o) => void (o.forms[0]!.aliases = ['AG']));
     expect(r.rejected).toEqual([{ section: 'forms', index: 0, reason: 'alias-collision' }]);
+    // two forms claim one spelling: BOTH are rejected (round 18: the order of the file no longer decides)
     r = parsedWith((o) => void (o.forms[1]!.label = 'Fantasia Gesellschaft'));
-    expect(r.rejected[0]).toEqual({ section: 'forms', index: 1, reason: 'alias-collision' });
+    expect(r.rejected[0]).toEqual({ section: 'forms', index: 0, reason: 'alias-collision' });
+    expect(r.rejected[1]).toEqual({ section: 'forms', index: 1, reason: 'alias-collision' });
     // the spelling added to the rejected form is reported too, never silently kept
-    expect(r.rejected[1]).toEqual({
+    expect(r.rejected[2]).toEqual({
       section: 'aliasAdditions',
       index: 1,
       reason: 'unknown-legal-form',
     });
+    expect(r.book.forms).toEqual([]);
     r = parsedWith((o) => void (o.forms[0]!.extra = 1));
     expect(r.rejected[0]).toEqual({ section: 'forms', index: 0, reason: 'bad-form' });
     r = parsedWith((o) => void (o.forms[0]!.checkType = 'Q'));
@@ -812,4 +816,325 @@ describe('fuzz', () => {
       expect(back.book).toEqual(book);
     }
   }, 120_000);
+});
+
+/* ---------------------------------------------------------------- round 18 (audit) */
+
+describe('loose comparison only for spellings the user added (audit F4)', () => {
+  const texts = [
+    'GmbH Co KG',
+    'KG-',
+    'GmbH Still',
+    '& eG',
+    'G-m-b-H',
+    'Gesellschaft-mit-beschränkter-Haftung',
+  ];
+  it('an empty book resolves built-in spellings exactly like the default set', () => {
+    const set = legalFormSet(emptyLegalFormBook());
+    for (const t of texts) {
+      expect(set.keyOf(t)).toBeNull();
+      expect(set.keyOf(t)).toBe(BUILTIN_LEGAL_FORM_SET.keyOf(t));
+    }
+  });
+  it('5000 random texts: empty book and default set never differ; built-ins keep their key', () => {
+    const r = rng(18);
+    const pieces = [
+      'GmbH',
+      'Co',
+      'KG',
+      '&',
+      'eG',
+      '-',
+      '.',
+      ' ',
+      'Still',
+      'e',
+      'V',
+      'UG',
+      'AG',
+      'Ünï',
+      'ß',
+      'mbH',
+      'Ges',
+      'Verein',
+    ];
+    const set = legalFormSet(emptyLegalFormBook());
+    for (let i = 0; i < 5000; i++) {
+      let t = '';
+      for (let n = 1 + Math.floor(r() * 5); n > 0; n--)
+        t += pieces[Math.floor(r() * pieces.length)]!;
+      expect(set.keyOf(t)).toBe(BUILTIN_LEGAL_FORM_SET.keyOf(t));
+    }
+    // an own book does not make built-in spellings loose either
+    const own = legalFormSet(bookWith(fantasia));
+    for (const t of texts) expect(own.keyOf(t)).toBeNull();
+    expect(own.keyOf('fantasia gesellschaft')).toBe('fantasia-gesellschaft'); // user spellings stay loose
+  });
+  it('a spelling that only looks like the target form can be assigned to it, never to another', () => {
+    const e = emptyLegalFormBook();
+    const ask = (text: string, formKey: string) =>
+      resolveLegalFormQuestion(e, { text }, { action: 'zuordnen', formKey }, TODAY, REASON);
+    expect(reasonOf(ask('gmbh co kg', 'gmbh-co-kg'))).toBe('ok');
+    expect(reasonOf(ask('gmbh co kg', 'ag'))).toBe('alias-collision');
+    expect(reasonOf(ask('g m b h', 'gmbh'))).toBe('ok'); // its text already resolves to gmbh: still recorded
+    expect(reasonOf(addAlias(e, 'gmbh', 'gmbh', TODAY, REASON))).toBe('alias-collision'); // the plain call stays strict
+    expect(reasonOf(addAlias(e, 'gmbh-co-kg', 'GmbH Co KG', TODAY, REASON))).toBe('ok');
+    expect(reasonOf(addAlias(e, 'ag', 'GmbH Co KG', TODAY, REASON))).toBe('alias-collision');
+  });
+  it('answering twice is a log entry without effect, the book stays the same object', () => {
+    const e = emptyLegalFormBook();
+    const first = value(
+      resolveLegalFormQuestion(
+        e,
+        { text: 'gmbh co kg' },
+        { action: 'zuordnen', formKey: 'gmbh-co-kg' },
+        TODAY,
+        REASON,
+      ),
+    );
+    const again = value(
+      resolveLegalFormQuestion(
+        first.book,
+        { text: 'gmbh co kg' },
+        { action: 'zuordnen', formKey: 'gmbh-co-kg' },
+        TODAY,
+        REASON,
+      ),
+    );
+    expect(again.book).toBe(first.book);
+    expect(again.log).toMatchObject({ action: 'zugeordnet', formKey: 'gmbh-co-kg' });
+    // and the book with that spelling round trips
+    expect(value(parseLegalFormBook(serializeLegalFormBook(first.book))).rejected).toEqual([]);
+  });
+  it('5000 random questions: every one is answerable and the next import takes the mandate', () => {
+    const r = rng(1804);
+    const keys = LEGAL_FORMS.map((f) => f.key);
+    const base = LEGAL_FORMS.flatMap((f) => [f.key, f.label]);
+    let viaAssign = 0;
+    let viaCreate = 0;
+    let asked = 0;
+    for (let i = 0; i < 5000; i++) {
+      // a built-in spelling, mutated so that the strict lookup misses it
+      let raw = base[Math.floor(r() * base.length)]!;
+      const mut = Math.floor(r() * 5);
+      if (mut === 0) raw = raw.replace(/\./g, '-');
+      else if (mut === 1) raw = raw.replace(/&/g, ' ').replace(/\./g, '');
+      else if (mut === 2) raw = raw.split('').join(r() < 0.5 ? '-' : ' ');
+      else if (mut === 3) raw = `${raw}-`;
+      else raw = raw.replace(/ /g, '-');
+      if (/[;"\r\n]/.test(raw) || raw.trim() === '') continue;
+      const csv = `Mandantennummer;Name;Rechtsform;Status\n1;Alpha;${raw};aktiv\n`;
+      const first = value(importMandates(csv));
+      if (first.mandates.length === 1) continue; // the strict lookup knows it already
+      const q = first.legalFormQuestions[0]!;
+      if (q.text === '') continue; // nothing to spell
+      asked++;
+      let answered: LegalFormBook | null = null;
+      for (const k of keys) {
+        const a = resolveLegalFormQuestion(
+          emptyLegalFormBook(),
+          q,
+          { action: 'zuordnen', formKey: k },
+          TODAY,
+          REASON,
+        );
+        if (a.ok) {
+          answered = a.value.book;
+          viaAssign++;
+          break;
+        }
+      }
+      if (answered === null) {
+        const c = resolveLegalFormQuestion(
+          emptyLegalFormBook(),
+          q,
+          {
+            action: 'neu-anlegen',
+            form: {
+              key: `neu-${i}`,
+              label: `Neue Form ${i}`,
+              checkType: 'C',
+              registerLookup: true,
+            },
+          },
+          TODAY,
+          REASON,
+        );
+        expect(c.ok, `${JSON.stringify(raw)} (${q.text}) cannot be answered`).toBe(true);
+        answered = value(c).book;
+        viaCreate++;
+      }
+      const second = value(importMandates(csv, { forms: legalFormSet(answered) }));
+      expect(
+        second.mandates,
+        `${JSON.stringify(raw)} not taken over after the answer`,
+      ).toHaveLength(1);
+      expect(second.legalFormQuestions).toEqual([]);
+      expect(value(parseLegalFormBook(serializeLegalFormBook(answered))).rejected).toEqual([]);
+    }
+    expect(asked).toBeGreaterThan(1000);
+    expect(viaAssign).toBeGreaterThan(500);
+    expect(viaCreate).toBeGreaterThanOrEqual(0);
+  }, 120_000);
+});
+
+describe('a spelling that once belonged to a form never becomes free (audit F5)', () => {
+  // the label differs from the key, so it is a spelling of its own
+  const old: CustomFormInput = { ...fantasia, label: 'Alte Fantasia Bezeichnung' };
+  const renamed = () => {
+    const b = bookWith(old);
+    return value(
+      changeCustomForm(b, 'fantasia-gesellschaft', { label: 'Phantasia GmbH' }, TODAY, REASON),
+    );
+  };
+  it('keeps the old label as an added spelling of the form and logs it in the book', () => {
+    const r = renamed();
+    expect(r.reservedSpelling).toMatchObject({
+      formKey: 'fantasia-gesellschaft',
+      alias: 'Alte Fantasia Bezeichnung',
+      addedOn: TODAY,
+    });
+    expect(r.book.aliasAdditions).toContainEqual(r.reservedSpelling);
+    expect(legalFormKeyOfWith(r.book, 'Alte Fantasia Bezeichnung')).toBe('fantasia-gesellschaft');
+  });
+  it('another form cannot take the old label, nor an own form with that label', () => {
+    const r = renamed();
+    expect(
+      reasonOf(addCustomForm(r.book, { ...stiftung, label: 'Fantasia-Gesellschaft' }, TODAY)),
+    ).toBe('alias-collision');
+    expect(
+      reasonOf(
+        addCustomForm(r.book, { ...stiftung, aliases: ['alte fantasia bezeichnung'] }, TODAY),
+      ),
+    ).toBe('alias-collision');
+    expect(reasonOf(addAlias(r.book, 'gmbh', 'Fantasia-Gesellschaft', TODAY, REASON))).toBe(
+      'alias-collision',
+    );
+    const other = value(addCustomForm(r.book, stiftung, TODAY));
+    expect(
+      reasonOf(
+        changeCustomForm(
+          other,
+          'muster-stiftung-co',
+          { label: 'Alte-Fantasia-Bezeichnung' },
+          TODAY,
+          REASON,
+        ),
+      ),
+    ).toBe('alias-collision');
+  });
+  it('a label-only change of a form with mandates still changes no duty and loses no spelling', () => {
+    const b = bookWith(old);
+    const ms = [mandate({ legalForm: 'fantasia-gesellschaft' })];
+    const r = value(
+      changeCustomForm(b, 'fantasia-gesellschaft', { label: 'Neu' }, TODAY, REASON, ms),
+    );
+    expect(r.affectedMandates).toEqual([]);
+    for (const t of ['Alte Fantasia Bezeichnung', 'Fantasia Ges.', 'fantasia-gesellschaft', 'Neu'])
+      expect(legalFormKeyOfWith(r.book, t)).toBe('fantasia-gesellschaft');
+  });
+  it('renaming back absorbs the reserved spelling; the file round trips', () => {
+    const r = renamed();
+    const back = value(
+      changeCustomForm(
+        r.book,
+        'fantasia-gesellschaft',
+        { label: 'Alte Fantasia Bezeichnung' },
+        TODAY,
+        REASON,
+      ),
+    );
+    expect(back.book.aliasAdditions.map((a) => a.alias)).toEqual(['Phantasia GmbH']);
+    for (const b of [r.book, back.book])
+      expect(value(parseLegalFormBook(serializeLegalFormBook(b)))).toEqual({
+        book: b,
+        rejected: [],
+      });
+  });
+  it('a form at its spelling limit cannot be renamed (the old label would be lost)', () => {
+    let b = bookWith({ ...old, aliases: [] });
+    for (let i = 0; i < MAX_ALIASES_PER_FORM; i++)
+      b = value(addAlias(b, 'fantasia-gesellschaft', `Variante Nummer ${i}`, TODAY, REASON));
+    expect(
+      reasonOf(changeCustomForm(b, 'fantasia-gesellschaft', { label: 'Anders' }, TODAY, REASON)),
+    ).toBe('too-large');
+  });
+  it('removing an unused form lists every spelling it frees; only then another form may take them', () => {
+    const r = renamed();
+    const rem = value(removeCustomForm(r.book, 'fantasia-gesellschaft', ['gmbh']));
+    expect(rem.freedSpellings).toEqual(
+      expect.arrayContaining([
+        'fantasia-gesellschaft',
+        'Phantasia GmbH',
+        'Fantasia Ges.',
+        'Alte Fantasia Bezeichnung',
+      ]),
+    );
+    expect(
+      reasonOf(addCustomForm(rem.book, { ...stiftung, label: 'Fantasia-Gesellschaft' }, TODAY)),
+    ).toBe('ok');
+    expect(
+      reasonOf(removeCustomForm(r.book, 'fantasia-gesellschaft', ['fantasia-gesellschaft'])),
+    ).toBe('form-in-use');
+  });
+  it('adding a spelling to a form in use lists no mandates: they keep their key', () => {
+    const b = bookWith(old);
+    const r = value(addAlias(b, 'fantasia-gesellschaft', 'Fanta', TODAY, REASON));
+    expect(Object.keys(r)).not.toContain('affectedMandates');
+  });
+});
+
+describe('reading a book does not depend on the order of the file (audit, small)', () => {
+  const file = (forms: unknown[], additions: unknown[] = []) => ({
+    version: 1,
+    forms,
+    aliasAdditions: additions,
+  });
+  const f = (key: string, label: string, aliases: string[] = []) => ({
+    key,
+    label,
+    checkType: 'C',
+    registerLookup: false,
+    aliases,
+    createdOn: TODAY,
+    reason: REASON,
+  });
+  it('rejects BOTH forms that claim one spelling, in either order', () => {
+    const a = f('form-eins', 'Eins GmbH', ['Gemeinsam X']);
+    const b = f('form-zwei', 'Zwei GmbH', ['gemeinsam-x']);
+    const ab = value(parseLegalFormBook(file([a, b])));
+    const ba = value(parseLegalFormBook(file([b, a])));
+    expect(ab.book).toEqual(ba.book);
+    expect(ab.book.forms).toEqual([]);
+    expect(ab.rejected.map((x) => x.reason)).toEqual(['alias-collision', 'alias-collision']);
+    expect(ba.rejected.map((x) => x.reason)).toEqual(['alias-collision', 'alias-collision']);
+  });
+  it('rejects both an added spelling and the form whose spelling it takes', () => {
+    const a = f('form-eins', 'Eins GmbH');
+    const b = f('form-zwei', 'Zwei GmbH');
+    const add = { formKey: 'form-zwei', alias: 'Eins GmbH', addedOn: TODAY, reason: REASON };
+    for (const forms of [
+      [a, b],
+      [b, a],
+    ]) {
+      const r = value(parseLegalFormBook(file(forms, [add])));
+      expect(r.book.forms.map((x) => x.key)).toEqual(['form-zwei']); // only the form that took the spelling is bad
+      expect(r.rejected.filter((x) => x.section === 'forms')).toHaveLength(1);
+      expect(r.rejected.filter((x) => x.section === 'aliasAdditions').map((x) => x.reason)).toEqual(
+        ['alias-collision'],
+      );
+    }
+  });
+  it('a harmless form without a collision is kept next to a colliding pair', () => {
+    const r = value(
+      parseLegalFormBook(
+        file([
+          f('form-eins', 'Eins', ['X Y']),
+          f('form-zwei', 'Zwei', ['x-y']),
+          f('form-drei', 'Drei'),
+        ]),
+      ),
+    );
+    expect(r.book.forms.map((x) => x.key)).toEqual(['form-drei']);
+  });
 });
