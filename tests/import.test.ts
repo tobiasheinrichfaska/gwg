@@ -3,6 +3,7 @@ import {
   LEGAL_FORMS,
   LEGAL_FORM_ALIASES,
   MAX_IMPORT_CHARS,
+  MAX_IMPORT_PERSON_ROWS,
   MAX_IMPORT_ROWS,
   PERSON_ROLE_ALIASES,
   detectSeparator,
@@ -17,6 +18,8 @@ import {
   personRoleOf,
   type ImportResult,
   type PersonRole,
+  type WorkerAddressee,
+  type WorkerRelationship,
   type Result,
 } from '../src/logic/index.ts';
 import { fakeWorker, fetchAll, type FakeData } from './fakeWorker.ts';
@@ -77,6 +80,22 @@ describe('parseCsv', () => {
     const t = csv('a;b\n1;2\n3;"open\n5;6\n7;8');
     expect(t.rows).toEqual([{ line: 2, fields: ['1', '2'] }]);
     expect(t.rejected).toEqual([{ line: 3, reason: 'bad-quote', swallowedLines: 3 }]);
+  });
+  it('reports swallowedLines for every bad quote over several lines and keeps the line balance', () => {
+    const lines = ['1;GV;"x;a;', '1;GV;Bauer;C;', '1;GV;Huber;D;', '1;GV;E"z;F;', '1;WB;Last;Z;'];
+    const t = csv(['a;b;c;d;e', ...lines].join('\n'));
+    expect(t.rows.map((r) => r.line)).toEqual([6]);
+    expect(t.rejected).toEqual([{ line: 2, reason: 'bad-quote', swallowedLines: 4 }]);
+    const text = (body: string[]) => ['a;b', ...body].join('\n');
+    for (const body of [
+      ['1;"x', '2;y', '3;z"q', '4;w', '5;"open', '6;a'],
+      ['1;"x', '2;y"q', '3;z', 'a"b;c', '4;5'],
+      ['1;2', '3;"a\nb"x', '4;5', '6;7;8', '9;a"b'],
+    ]) {
+      const r = csv(text(body));
+      const counted = r.rows.length + r.rejected.reduce((n, x) => n + (x.swallowedLines ?? 1), 0);
+      expect(counted).toBe(body.join('\n').split('\n').length);
+    }
   });
   it('refuses a bad header, an unknown separator, empty text', () => {
     expect(parseCsv('a;a\n1;2', { separator: ';' })).toEqual({ ok: false, reason: 'bad-header' });
@@ -600,6 +619,60 @@ describe('worker interface v1 (test double, invented data)', () => {
       }),
     );
     expect(r.rejected).toEqual([{ line: 1, reason: 'unknown-mandate', source: 'worker' }]);
+  });
+  it('bounds the persons a relationship fans out to over all clients of an addressee', () => {
+    const n = 10;
+    const per = MAX_IMPORT_PERSON_ROWS / n + 1; // n clients x per relationships > limit
+    const rels: WorkerRelationship[] = [];
+    const addressees: WorkerAddressee[] = [{ id: 'g', current_legal_form_id: 'lf' }];
+    for (let i = 0; i < per; i++) {
+      addressees.push({ id: `p${i}`, current_surname: `S${i}`, firstname: 'F' });
+      rels.push({
+        name: 'Gesellschafter',
+        has_addressee_id: 'g',
+        is_addressee_id: `p${i}`,
+        has_addressee_type: 'legal_person',
+        is_addressee_type: 'natural_person',
+      });
+    }
+    const r = value(
+      mapWorkerResponse({
+        clients: Array.from({ length: n }, (_, i) => ({
+          number: String(i + 1),
+          name: `M${i}`,
+          status: 'active',
+          legal_person_id: 'g',
+        })),
+        addressees,
+        relationships: rels,
+        legalForms: [{ id: 'lf', name: 'GmbH' }],
+        failures: [],
+      }),
+    );
+    expect(r.persons).toHaveLength(MAX_IMPORT_PERSON_ROWS);
+    expect(r.rejected.filter((x) => x.reason === 'too-large')).toHaveLength(1);
+    expect(r.incomplete).toBe(true);
+  });
+  it('marks the result incomplete when a relationship names an addressee that was not loaded', () => {
+    const r = value(
+      mapWorkerResponse({
+        clients: [{ number: '1', name: 'M', status: 'active', legal_person_id: 'g' }],
+        addressees: [{ id: 'g', current_legal_form_id: 'lf' }],
+        relationships: [
+          {
+            name: 'Gesellschafter',
+            has_addressee_id: 'g',
+            is_addressee_id: 'zz',
+            has_addressee_type: 'legal_person',
+            is_addressee_type: 'natural_person',
+          },
+        ],
+        legalForms: [{ id: 'lf', name: 'GmbH' }],
+        failures: [],
+      }),
+    );
+    expect(r.rejected).toEqual([{ line: 1, reason: 'fetch-failed', source: 'worker' }]);
+    expect(r.incomplete).toBe(true);
   });
   it('refuses a malformed response and an oversized one', () => {
     expect(mapWorkerResponse({} as never)).toEqual({ ok: false, reason: 'bad-response' });

@@ -38,7 +38,7 @@ export interface CsvRejected {
   /** 1-based line of the file where the record starts. */
   line: number;
   reason: Reason;
-  /** Open quote only: how many lines of the file it swallowed (from its start line to the end of the file). */
+  /** Bad record over several lines (line breaks inside quotes): how many lines of the file it swallowed, its start line included. */
   swallowedLines?: number;
 }
 
@@ -127,6 +127,9 @@ function tokenize(text: string, sep: Separator): Result<RawRecord[]> {
       fields.push(field);
       if (!more) break;
     }
+    // a bad record that reaches over several physical lines (line breaks inside its quotes) swallowed them
+    if (bad && swallowedLines === undefined && line > startLine)
+      swallowedLines = line - startLine + 1;
     if (i < n && isEol(text[i])) {
       if (text[i] === '\r' && text[i + 1] === '\n') i++;
       i++;
@@ -402,7 +405,7 @@ export interface ImportRejected {
   ref?: string;
   /** Worker only: HTTP status of the failed call. */
   status?: number;
-  /** CSV only, open quote (`bad-quote`): lines of the file swallowed from `line` on. */
+  /** CSV only, `bad-quote` over several lines: lines of the file swallowed from `line` on (start line included). */
   swallowedLines?: number;
 }
 
@@ -419,7 +422,7 @@ export interface ImportResult {
   duplicates: ImportDuplicate[];
   /** true = nothing was taken over (0 mandates): the caller must not read this as "all mandates are gone". */
   empty: boolean;
-  /** true = part of the source was not read (bad quote in a CSV, failed worker calls): the result is not the whole stand. */
+  /** true = part of the source was not read (bad quote in a CSV, failed worker calls or addressees, person limit reached): the result is not the whole stand. */
   incomplete: boolean;
 }
 
@@ -466,7 +469,7 @@ function assemble(
   const incomplete = rejected.some(
     (r) =>
       r.reason === 'bad-quote' ||
-      (r.source === 'worker' && r.line === 0 && r.reason === 'fetch-failed'),
+      (r.source === 'worker' && (r.reason === 'fetch-failed' || r.reason === 'too-large')),
   );
   return { mandates, persons, rejected, duplicates, empty: mandates.length === 0, incomplete };
 }
@@ -784,7 +787,9 @@ export function mapWorkerResponse(
     seenRejects.add(k);
     rejected.push({ line, reason, source: 'worker' });
   };
+  let capped = false; // person candidates reached MAX_IMPORT_PERSON_ROWS: the rest is not read
   resp.relationships.forEach((r, i) => {
+    if (capped) return;
     const line = i + 1;
     const has = idOf(r?.has_addressee_id);
     const is = idOf(r?.is_addressee_id);
@@ -833,6 +838,11 @@ export function mapWorkerResponse(
         birth = b.value;
       }
       for (const mandate of owners) {
+        if (personCands.length >= MAX_IMPORT_PERSON_ROWS) {
+          // one relationship fans out to every client on the addressee: bound the product, not just the input
+          capped = true;
+          return reject(line, 'too-large');
+        }
         const key = `${mandate.value.id}|${role}|${other}`; // the same relationship fetched from both sides
         if (seenPersons.has(key)) continue;
         seenPersons.add(key);
