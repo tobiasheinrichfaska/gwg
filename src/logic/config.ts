@@ -280,3 +280,9 @@ export const MAX_KIND_LENGTH = 200;
 export const MAX_DEPENDS_ON = 50;
 export const MAX_PERSON_KEY_LENGTH = 500;
 export const MAX_FINGERPRINT_LENGTH = 20_000;
+
+/**
+ * Longest chain of companies `naturalPersonsBehind` / `screeningTargets` follow (shareholder of a shareholder ...).
+ * Starting proposal, not law; a longer chain is REPORTED (`truncated`), never cut silently.
+ */
+export const MAX_CHAIN_DEPTH = 10;

@@ -2,6 +2,7 @@ import {
   MAX_DECISION_FILE_CHARS,
   MAX_DECISIONS,
   MAX_DEPENDS_ON,
+  MAX_CHAIN_DEPTH,
   MAX_FINGERPRINT_LENGTH,
   MAX_KIND_LENGTH,
   MAX_KIND_RULES,
@@ -24,18 +25,49 @@ import { isDateKey } from './time.ts';
  * can never be ignored. Everything else needs a human decision, which goes stale when a person or the text
  * changes (never reused silently, never deleted silently). Nothing here guesses; in doubt a relation stays OPEN.
  *
+ * Parties: a PARTY is a natural person OR a company (a GmbH can be shareholder of another GmbH; a person can be
+ * shareholder of a GmbH). Decisions, rules, stale handling and the file format work the same for both kinds; the key
+ * space is shared (`PartyKey`). The chain functions at the end (`naturalPersonsBehind`, `screeningTargets`) only make
+ * persons and companies FINDABLE; they are no legal determination of the beneficial owner (no percentage thresholds).
+ *
  * Callers must validate their lists first: a `null` entry in `relations`, `decisions` or `rules` throws a TypeError.
  */
 
 /** Stable person identifier: 'datev:<id>' for a worker addressee, else 'name:<surname>|<firstname>|<birth>[|m:<mandate>]'. */
 export type PersonKey = string;
+/** Key of any party (person or company); same format space as `PersonKey`: 'datev:<id>', 'name:...' (person) or 'org:<name>|<legal form>|<register no.>' (company). */
+export type PartyKey = PersonKey;
 
 export interface PersonIdentity {
+  /** Default 'person'. */
+  kind?: 'person';
   surname: string;
   /** May be empty. */
   firstname: string;
   birth: PartialDate;
 }
+
+export interface CompanyIdentity {
+  kind: 'gesellschaft';
+  name: string;
+  /** `LegalForm.key`, null = not known. */
+  legalForm: string | null;
+  /** Commercial register number (court not included), null = not known. */
+  registerNumber: string | null;
+}
+
+export type PartyIdentity = PersonIdentity | CompanyIdentity;
+
+const isCompany = (p: PartyIdentity): p is CompanyIdentity => p.kind === 'gesellschaft';
+const regOf = (r: string | null | undefined): string =>
+  normalizeName(String(r ?? '')).replace(/ /g, '');
+const formOf = (f: string | null | undefined): string => normalizeName(String(f ?? ''));
+const companySegment = (c: {
+  name: string;
+  legalForm?: string | null;
+  registerNumber?: string | null;
+}): string =>
+  `g:${normalizeName(String(c.name))}|${formOf(c.legalForm)}|${regOf(c.registerNumber)}`;
 
 export interface Relation {
   from: PersonKey;
@@ -171,9 +203,25 @@ export function personKeyOf(input: {
   return birth === null ? `${base}|m:${input.mandateId ?? ''}` : base;
 }
 
+/**
+ * Stable key of a company: 'datev:<id>' if there is an id, else 'org:<name>|<legal form>|<register no.>' (normalized).
+ * Without a register number and without an id two records of the same name and legal form share a key:
+ * `buildPartyKeys` reports that as ambiguous (never merged).
+ */
+export function companyKeyOf(input: {
+  datevId?: string | null;
+  name: string;
+  legalForm?: string | null;
+  registerNumber?: string | null;
+}): PartyKey {
+  const id = (input.datevId ?? '').trim();
+  if (id !== '') return `datev:${id}`;
+  return `org:${companySegment(input).slice(2)}`;
+}
+
 /** Per-call memo of the normalization work (relations repeat the same persons and texts many times). */
 interface Memo {
-  seg: Map<PersonIdentity, string>;
+  seg: Map<PartyIdentity, string>;
   kind: Map<string, string>;
 }
 const newMemo = (): Memo => ({ seg: new Map(), kind: new Map() });
@@ -183,15 +231,18 @@ const kindOf = (kind: string, memo?: Memo): string => {
   if (n === undefined) memo.kind.set(kind, (n = normalizeKind(kind)));
   return n;
 };
-const segmentOf = (p: PersonIdentity, memo?: Memo): string => {
+const segmentOf = (p: PartyIdentity, memo?: Memo): string => {
   const hit = memo?.seg.get(p);
   if (hit !== undefined) return hit;
-  const s = `${normalizeName(String(p.surname))}|${normalizeName(String(p.firstname))}|${p.birth ?? ''}`;
+  const s = isCompany(p)
+    ? companySegment(p)
+    : `${normalizeName(String(p.surname))}|${normalizeName(String(p.firstname))}|${p.birth ?? ''}`;
   memo?.seg.set(p, s);
   return s;
 };
 
 export interface PersonSource {
+  kind?: 'person';
   /** Identifies the source record; entries with the same non-empty id are ONE record (default: each entry is its own record). */
   recordId?: string;
   datevId?: string | null;
@@ -201,47 +252,81 @@ export interface PersonSource {
   mandateId?: string;
 }
 
-export interface PersonKeys {
-  /** One key per input entry, same order. */
-  keys: PersonKey[];
-  /** Keys that stand for more than one source record: relations on them stay open ('mehrdeutige-person'), never merged, never ignored. */
-  ambiguous: Set<PersonKey>;
+export interface CompanySource {
+  kind: 'gesellschaft';
+  recordId?: string;
+  datevId?: string | null;
+  name: string;
+  legalForm?: string | null;
+  registerNumber?: string | null;
 }
 
+export type PartySource = PersonSource | CompanySource;
+
+export interface PartyKeys {
+  /** One key per input entry, same order. */
+  keys: PartyKey[];
+  /** Keys that stand for more than one source record: relations on them stay open ('mehrdeutige-person'), never merged, never ignored. */
+  ambiguous: Set<PartyKey>;
+}
+export type PersonKeys = PartyKeys;
+
+/** Key of a person or company source. */
+export function partyKeyOf(p: PartySource): PartyKey {
+  return p.kind === 'gesellschaft' ? companyKeyOf(p) : personKeyOf(p);
+}
+
+const identityOfSource = (p: PartySource): PartyIdentity =>
+  p.kind === 'gesellschaft'
+    ? {
+        kind: 'gesellschaft',
+        name: p.name,
+        legalForm: p.legalForm ?? null,
+        registerNumber: p.registerNumber ?? null,
+      }
+    : { surname: p.surname, firstname: p.firstname ?? '', birth: p.birth ?? null };
+
 /**
- * Keys for a list of person records plus the collisions: a key shared by several different records is ambiguous
- * unless it is safe to treat them as one person: the same DATEV id with the same name and birth date, or a name key
- * with a COMPLETE birth date (YYYY-MM-DD). Year-only or missing birth dates are never enough to call two records
- * the same person (without a birth date the key holds the mandate number, so only same-mandate records collide).
- * The same person in two mandates with only a birth year therefore shows up as ambiguous: complete the date.
+ * Keys for a list of person and company records plus the collisions: a key shared by several different records is
+ * ambiguous unless it is safe to treat them as one party: the same DATEV id with the same identity, a person key with a
+ * COMPLETE birth date (YYYY-MM-DD), or a company key with a register number (name, legal form and register number
+ * equal). Year-only or missing birth dates, and a company without register number and without id, are never enough
+ * to call two records the same party (without a birth date the person key holds the mandate number, so only
+ * same-mandate records collide; a company key has no mandate number, so the same company in two source records
+ * without register number is ambiguous: complete the register number).
  */
-export function buildPersonKeys(persons: readonly PersonSource[]): PersonKeys {
-  const keys = persons.map((p) => personKeyOf(p));
-  const records = new Map<PersonKey, Set<string>>();
-  const idents = new Map<PersonKey, Set<string>>();
-  persons.forEach((p, i) => {
-    const k = keys[i] as PersonKey;
+export function buildPartyKeys(parties: readonly PartySource[]): PartyKeys {
+  const keys = parties.map((p) => partyKeyOf(p));
+  const records = new Map<PartyKey, Set<string>>();
+  const idents = new Map<PartyKey, Set<string>>();
+  parties.forEach((p, i) => {
+    const k = keys[i] as PartyKey;
     const rid = p.recordId !== undefined && p.recordId !== '' ? `r:${p.recordId}` : `i:${i}`;
     const recs = records.get(k) ?? new Set<string>();
     records.set(k, recs.add(rid));
-    const id = { surname: p.surname, firstname: p.firstname ?? '', birth: p.birth ?? null };
     const ids = idents.get(k) ?? new Set<string>();
-    idents.set(k, ids.add(segmentOf(id)));
+    idents.set(k, ids.add(segmentOf(identityOfSource(p))));
   });
-  const ambiguous = new Set<PersonKey>();
+  const ambiguous = new Set<PartyKey>();
   for (const [k, recs] of records) {
     if (k.startsWith('datev:')) {
       if ((idents.get(k)?.size ?? 0) > 1) ambiguous.add(k); // same id, different name or birth date
+    } else if (k.startsWith('org:')) {
+      if (recs.size > 1 && k.endsWith('|')) ambiguous.add(k); // no register number
     } else if (recs.size > 1 && !/\|\d{4}-\d{2}-\d{2}$/.test(k)) ambiguous.add(k);
   }
   return { keys, ambiguous };
 }
 
+/** Person-only name of `buildPartyKeys` (kept for existing callers). */
+export const buildPersonKeys = (persons: readonly PersonSource[]): PersonKeys =>
+  buildPartyKeys(persons);
+
 /** Deterministic fingerprint over the relation text and the identity fields of all `dependsOn` persons (in that order); null if one person is unknown. */
 export function fingerprintOf(
   kind: string,
   dependsOn: readonly PersonKey[],
-  identities: Readonly<Record<PersonKey, PersonIdentity>>,
+  identities: Readonly<Record<PartyKey, PartyIdentity>>,
   memo?: Memo,
 ): string | null {
   const segs: string[] = [];
@@ -279,7 +364,7 @@ export function decide(
   asRole: PersonRole | undefined,
   today: DateKey,
   reason: string | undefined,
-  identities: Readonly<Record<PersonKey, PersonIdentity>>,
+  identities: Readonly<Record<PartyKey, PartyIdentity>>,
   dependsOn?: readonly PersonKey[],
   confirmed = false,
 ): Result<RelevanceDecision> {
@@ -376,7 +461,7 @@ export function makeRule(
  */
 export function resolveRelations(
   relations: readonly Relation[],
-  identities: Readonly<Record<PersonKey, PersonIdentity>>,
+  identities: Readonly<Record<PartyKey, PartyIdentity>>,
   decisions: readonly RelevanceDecision[],
   rules: readonly KindRule[],
   ambiguous: ReadonlySet<PersonKey> = new Set(),
@@ -540,7 +625,7 @@ export function withdrawDecision(
 /** Decisions whose fingerprint no longer fits (a person changed or is gone), with the reason and the persons concerned. */
 export function staleDecisions(
   decisions: readonly RelevanceDecision[],
-  identities: Readonly<Record<PersonKey, PersonIdentity>>,
+  identities: Readonly<Record<PartyKey, PartyIdentity>>,
   memo: Memo = newMemo(),
 ): StaleDecision[] {
   const out: StaleDecision[] = [];
@@ -741,4 +826,186 @@ export function parseDecisions(input: unknown): Result<DecisionFile> {
     out.rules.push(r.value);
   });
   return ok(out);
+}
+
+/* ---------------------------------------------------------------- chains of companies */
+
+const CHAIN_ROLES: readonly PersonRole[] = ['gesellschafter', 'betriebsinhaber'];
+
+export type AcceptedRelation = Resolved['accepted'][number];
+
+export interface PersonBehind {
+  key: PartyKey;
+  identity: PersonIdentity;
+  /** From the start party up to this person; usable as `dependsOn` of a decision. */
+  path: PartyKey[];
+}
+
+export interface ChainResult {
+  /** Natural persons found, one entry each (shortest path), sorted by key. */
+  persons: PersonBehind[];
+  /** Paths that hit `maxDepth` and were NOT followed further (never cut silently: the caller must show them). */
+  truncated: PartyKey[][];
+  /** Paths that run back into themselves (A holds B holds A); the repeated party is the last entry. */
+  cycles: PartyKey[][];
+  /** Parties without an entry in `identities`; their holders are not followed. */
+  unknown: PartyKey[];
+}
+
+const normDepth = (d: unknown): number =>
+  typeof d === 'number' && Number.isFinite(d) && d >= 0 ? Math.floor(d) : 0;
+
+/**
+ * Finds the natural persons behind a company by following ACCEPTED relations with the role 'gesellschafter' or
+ * 'betriebsinhaber' upwards. Direction convention: `relation.from` HOLDS the role in `relation.to` (from is
+ * shareholder of to). Breadth first, one shortest path per person; a party is visited once; a loop is reported in
+ * `cycles`, more than `maxDepth` (default `MAX_CHAIN_DEPTH`; an invalid value counts as 0) steps in `truncated`.
+ * NOT a legal determination of the beneficial owner (no percentage thresholds, no control by other means): it only
+ * makes persons findable. A start party that is a person returns itself.
+ */
+export function naturalPersonsBehind(
+  start: PartyKey,
+  accepted: readonly AcceptedRelation[],
+  identities: Readonly<Record<PartyKey, PartyIdentity>>,
+  options: { maxDepth?: number } = {},
+): ChainResult {
+  const maxDepth = options.maxDepth === undefined ? MAX_CHAIN_DEPTH : normDepth(options.maxDepth);
+  const holders = new Map<PartyKey, PartyKey[]>();
+  for (const a of accepted) {
+    if (!CHAIN_ROLES.includes(a.role)) continue;
+    const list = holders.get(a.relation.to);
+    if (list) list.push(a.relation.from);
+    else holders.set(a.relation.to, [a.relation.from]);
+  }
+  const out: ChainResult = { persons: [], truncated: [], cycles: [], unknown: [] };
+  const identityOf = (k: PartyKey): PartyIdentity | null =>
+    has(identities, k) ? (identities[k] ?? null) : null;
+  const first = identityOf(start);
+  if (first === null) {
+    out.unknown.push(start);
+    return out;
+  }
+  if (!isCompany(first)) {
+    out.persons.push({ key: start, identity: first, path: [start] });
+    return out;
+  }
+  const visited = new Set<PartyKey>([start]);
+  let level: PartyKey[][] = [[start]];
+  while (level.length > 0) {
+    const next: PartyKey[][] = [];
+    for (const path of level) {
+      const at = path[path.length - 1] as PartyKey;
+      const list = [...new Set(holders.get(at) ?? [])].sort();
+      for (const h of list) {
+        if (path.includes(h)) {
+          out.cycles.push([...path, h]);
+          continue;
+        }
+        if (visited.has(h)) continue; // reached on a shorter or equal path already
+        if (path.length > maxDepth) {
+          out.truncated.push([...path, h]);
+          continue;
+        }
+        visited.add(h);
+        const id = identityOf(h);
+        if (id === null) out.unknown.push(h);
+        else if (isCompany(id)) next.push([...path, h]);
+        else out.persons.push({ key: h, identity: id, path: [...path, h] });
+      }
+    }
+    level = next;
+  }
+  out.persons.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return out;
+}
+
+export interface ScreeningTarget {
+  key: PartyKey;
+  kind: 'person' | 'gesellschaft';
+  /** Person: 'firstname surname'; company: its name. */
+  name: string;
+  /** Company: always null (the date never clears a company automatically). */
+  birth: PartialDate;
+  /** Paths from this party along accepted relations (from -> to) to every party that holds nothing further (the mandate side); at least [key]. */
+  paths: PartyKey[][];
+  /** A path longer than `maxDepth` was not followed. */
+  truncated: boolean;
+}
+
+export interface ScreeningTargets {
+  targets: ScreeningTarget[];
+  /** Parties of accepted relations without an identity; they cannot be screened and must be shown. */
+  unknown: PartyKey[];
+}
+
+/**
+ * Every party that takes part in an accepted relation, persons AND companies, for the sanctions screening (the
+ * lists contain companies, too). No duplicates; sorted by key. Match a company with `classifyMatch(similarity, null,
+ * listBirth)`: without a birth date the result is never green by date, so a name at or above the possible threshold
+ * is yellow at least.
+ */
+export function screeningTargets(
+  accepted: readonly AcceptedRelation[],
+  identities: Readonly<Record<PartyKey, PartyIdentity>>,
+  options: { maxDepth?: number } = {},
+): ScreeningTargets {
+  const maxDepth = options.maxDepth === undefined ? MAX_CHAIN_DEPTH : normDepth(options.maxDepth);
+  const up = new Map<PartyKey, PartyKey[]>(); // from -> its `to` parties
+  const all = new Set<PartyKey>();
+  for (const a of accepted) {
+    all.add(a.relation.from);
+    all.add(a.relation.to);
+    const list = up.get(a.relation.from);
+    if (list) list.push(a.relation.to);
+    else up.set(a.relation.from, [a.relation.to]);
+  }
+  const out: ScreeningTargets = { targets: [], unknown: [] };
+  for (const key of [...all].sort()) {
+    const id = has(identities, key) ? identities[key] : undefined;
+    if (!id) {
+      out.unknown.push(key);
+      continue;
+    }
+    const paths: PartyKey[][] = [];
+    let truncated = false;
+    const seen = new Set<PartyKey>([key]);
+    let level: PartyKey[][] = [[key]];
+    while (level.length > 0) {
+      const next: PartyKey[][] = [];
+      for (const path of level) {
+        const at = path[path.length - 1] as PartyKey;
+        const targets = [...new Set(up.get(at) ?? [])].sort().filter((t) => !seen.has(t));
+        if (!up.has(at) && path.length > 1) paths.push(path);
+        for (const t of targets) {
+          if (path.length > maxDepth) {
+            truncated = true;
+            continue;
+          }
+          seen.add(t);
+          next.push([...path, t]);
+        }
+      }
+      level = next;
+    }
+    out.targets.push(
+      isCompany(id)
+        ? {
+            key,
+            kind: 'gesellschaft',
+            name: id.name,
+            birth: null,
+            paths: paths.length ? paths : [[key]],
+            truncated,
+          }
+        : {
+            key,
+            kind: 'person',
+            name: `${id.firstname} ${id.surname}`.trim(),
+            birth: id.birth ?? null,
+            paths: paths.length ? paths : [[key]],
+            truncated,
+          },
+    );
+  }
+  return out;
 }

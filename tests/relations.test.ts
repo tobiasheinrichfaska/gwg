@@ -1,5 +1,15 @@
 import {
+  buildPartyKeys,
+  classifyMatch,
+  classifyMatchAny,
+  companyKeyOf,
   decide,
+  MAX_CHAIN_DEPTH,
+  nameSimilarity,
+  naturalPersonsBehind,
+  screeningTargets,
+  type PartyIdentity,
+  type PartyKey,
   buildPersonKeys,
   fingerprintOf,
   isCautionKind,
@@ -958,5 +968,283 @@ describe('audit round 2: lost decisions, direction, caution stems, record ids, w
     expect(withdrawDecision([d], t, TODAY, '  ')).toEqual({ ok: false, reason: 'bad-decision' });
     expect(withdrawDecision([d], t, '2026-13-01', 'x')).toEqual({ ok: false, reason: 'bad-date' });
     expect([d]).toHaveLength(1);
+  });
+});
+
+describe('parties: companies in relations', () => {
+  const muster: PartyIdentity = {
+    kind: 'gesellschaft',
+    name: 'Muster Holding GmbH',
+    legalForm: 'gmbh',
+    registerNumber: 'HRB 1001',
+  };
+  const verw: PartyIdentity = {
+    kind: 'gesellschaft',
+    name: 'Beispiel Verwaltungs GmbH',
+    legalForm: 'gmbh',
+    registerNumber: 'HRB 2002',
+  };
+  const erika: PartyIdentity = {
+    kind: 'person',
+    surname: 'Beispiel',
+    firstname: 'Erika',
+    birth: '1975-05-05',
+  };
+  const kM = companyKeyOf(muster);
+  const kV = companyKeyOf(verw);
+  const kE = personKeyOf({ ...erika });
+  const pid = (): Record<PartyKey, PartyIdentity> => ({
+    [kM]: { ...muster },
+    [kV]: { ...verw },
+    [kE]: { ...erika },
+  });
+  const acc = (
+    from: PartyKey,
+    to: PartyKey,
+    role: 'gesellschafter' | 'betriebsinhaber' = 'gesellschafter',
+  ) => ({
+    relation: rel(from, to, 'Gesellschafter'),
+    role,
+    by: 'rolle' as const,
+  });
+
+  it('company keys: id first, else name + legal form + register', () => {
+    expect(companyKeyOf({ datevId: '77', name: 'X' })).toBe('datev:77');
+    expect(
+      companyKeyOf({ name: 'Muster Holding GmbH', legalForm: 'gmbh', registerNumber: 'HRB 1001' }),
+    ).toBe(
+      companyKeyOf({ name: ' MUSTER  holding gmbh', legalForm: 'GmbH', registerNumber: 'hrb1001' }),
+    );
+    expect(kM.startsWith('org:')).toBe(true);
+  });
+
+  it('same name and legal form without register or id in two records is ambiguous, never merged', () => {
+    const c = { kind: 'gesellschaft' as const, name: 'Muster Holding GmbH', legalForm: 'gmbh' };
+    const r = buildPartyKeys([
+      { ...c, recordId: 'a' },
+      { ...c, recordId: 'b' },
+      { ...c, recordId: 'c', registerNumber: 'HRB 5' },
+      { ...c, recordId: 'd', registerNumber: 'HRB 5' },
+      { surname: 'Beispiel', firstname: 'Erika', birth: '1975-05-05', recordId: 'e' },
+    ]);
+    expect(r.ambiguous.size).toBe(1);
+    expect(r.ambiguous.has(r.keys[0] as string)).toBe(true);
+    expect(r.keys[2]).toBe(r.keys[3]);
+    // the same record twice (two role rows) is one record
+    expect(
+      buildPartyKeys([
+        { ...c, recordId: 'a' },
+        { ...c, recordId: 'a' },
+      ]).ambiguous.size,
+    ).toBe(0);
+    // the same DATEV id with a different company is ambiguous
+    expect(
+      buildPartyKeys([
+        { ...c, datevId: '9' },
+        { ...c, name: 'Anders GmbH', datevId: '9' },
+      ]).ambiguous.has('datev:9'),
+    ).toBe(true);
+  });
+
+  it('resolves person -> company, company -> company and company -> person like persons', () => {
+    const rs = [
+      rel(kE, kM, 'Gesellschafter'),
+      rel(kV, kM, 'Gesellschafter'),
+      rel(kM, kE, 'Nachbar'),
+    ];
+    const res = resolveRelations(rs, pid(), [], []);
+    expect(res.accepted).toHaveLength(2);
+    expect(res.open).toEqual([{ relation: rs[2], reason: 'unbekannte-rolle' }]);
+    const d = value(
+      decide(rs[2] as Relation, 'relevant', 'wirtschaftlich-berechtigter', TODAY, undefined, pid()),
+    );
+    expect(resolveRelations(rs, pid(), [d], []).accepted).toHaveLength(3);
+    expect(parseDecisions(serializeDecisions([d], [])).ok).toBe(true);
+    expect(
+      decide(rel(kM, kM, 'Nachbar'), 'relevant', 'gesellschafter', TODAY, undefined, pid()).ok,
+    ).toBe(false);
+    expect(resolveRelations([rel(kM, kM, 'Gesellschafter')], pid(), [], []).open[0]?.reason).toBe(
+      'selbstbeziehung',
+    );
+  });
+
+  it('a core role is never hidden by a rule or decision, also when the shareholder is a company', () => {
+    const r = rel(kV, kM, 'Gesellschafter');
+    expect(makeRule('Gesellschafter', TODAY, undefined, true)).toEqual({
+      ok: false,
+      reason: 'core-role-rule',
+    });
+    expect(
+      decide(r, 'nicht-relevant', undefined, TODAY, undefined, pid(), undefined, true).ok,
+    ).toBe(false);
+    const forged: RelevanceDecision = {
+      from: kV,
+      to: kM,
+      kind: 'gesellschafter',
+      relevance: 'nicht-relevant',
+      decidedOn: TODAY,
+      fingerprint: fingerprintOf('Gesellschafter', [kV, kM], pid()) ?? '',
+      confirmed: true,
+      dependsOn: [kV, kM],
+    };
+    expect(resolveRelations([r], pid(), [forged], []).accepted).toHaveLength(1);
+  });
+
+  it.each([
+    ['name', { name: 'Muster Beteiligungs GmbH' }],
+    ['legal form', { legalForm: 'ag' }],
+    ['register number', { registerNumber: 'HRB 9999' }],
+  ])('a change of the company %s makes the decision stale', (_n, change) => {
+    const r = rel(kM, kE, 'Nachbar');
+    const d = value(decide(r, 'relevant', 'gesellschafter', TODAY, undefined, pid()));
+    expect(resolveRelations([r], pid(), [d], []).accepted).toHaveLength(1);
+    const changed = { ...pid(), [kM]: { ...muster, ...change } as PartyIdentity };
+    const res = resolveRelations([r], changed, [d], []);
+    expect(res.open).toEqual([{ relation: r, reason: 'veraltet' }]);
+    expect(staleDecisions([d], changed)).toEqual([
+      { decision: d, why: 'geaendert', persons: [kM] },
+    ]);
+    // a different case or spacing is no change
+    const same = {
+      ...pid(),
+      [kM]: { ...muster, name: 'MUSTER holding  GmbH', registerNumber: 'hrb1001' },
+    };
+    expect(staleDecisions([d], same)).toEqual([]);
+  });
+
+  it('naturalPersonsBehind: company shareholder of a company, path usable as dependsOn', () => {
+    const a = [acc(kV, kM), acc(kE, kV)];
+    const r = naturalPersonsBehind(kM, a, pid());
+    expect(r.persons).toEqual([{ key: kE, identity: erika, path: [kM, kV, kE] }]);
+    expect(r.truncated).toEqual([]);
+    expect(r.cycles).toEqual([]);
+    const rn = rel(kE, kM, 'Nachbar');
+    const d = value(
+      decide(rn, 'relevant', 'gesellschafter', TODAY, undefined, pid(), r.persons[0]?.path),
+    );
+    expect(d.dependsOn).toEqual([kM, kV, kE]);
+    // another role does not count
+    expect(naturalPersonsBehind(kM, [acc(kE, kM, 'betriebsinhaber')], pid()).persons).toHaveLength(
+      1,
+    );
+    expect(
+      naturalPersonsBehind(kM, [{ ...acc(kE, kM), role: 'gesetzlicher-vertreter' }], pid()).persons,
+    ).toEqual([]);
+    expect(naturalPersonsBehind(kE, [], pid()).persons[0]?.path).toEqual([kE]);
+    expect(naturalPersonsBehind('datev:x', [], pid()).unknown).toEqual(['datev:x']);
+  });
+
+  it('naturalPersonsBehind: cycle (A holds B holds A) terminates and is reported', () => {
+    const r = naturalPersonsBehind(kM, [acc(kV, kM), acc(kM, kV), acc(kE, kV)], pid());
+    expect(r.cycles).toEqual([[kM, kV, kM]]);
+    expect(r.persons.map((p) => p.key)).toEqual([kE]);
+    expect(naturalPersonsBehind(kM, [acc(kV, kM), acc(kM, kV)], pid()).persons).toEqual([]);
+  });
+
+  it('naturalPersonsBehind: depth limit is reported, never cut silently', () => {
+    expect(MAX_CHAIN_DEPTH).toBe(10);
+    const n = 14;
+    const idn: Record<PartyKey, PartyIdentity> = { [kE]: erika };
+    const keys = Array.from({ length: n }, (_, i) => `datev:c${i}`);
+    keys.forEach((k, i) => (idn[k] = { ...muster, name: `Firma ${i} GmbH` }));
+    const a = keys.slice(1).map((k, i) => acc(k, keys[i] as string));
+    a.push(acc(kE, keys[n - 1] as string));
+    const full = naturalPersonsBehind(keys[0] as string, a, idn, { maxDepth: 20 });
+    expect(full.persons).toHaveLength(1);
+    expect(full.truncated).toEqual([]);
+    const cut = naturalPersonsBehind(keys[0] as string, a, idn);
+    expect(cut.persons).toEqual([]);
+    expect(cut.truncated).toHaveLength(1);
+    expect(cut.truncated[0]).toHaveLength(MAX_CHAIN_DEPTH + 2);
+    // exactly at the limit still works; an invalid limit counts as 0 (everything reported)
+    expect(naturalPersonsBehind(keys[0] as string, a, idn, { maxDepth: n }).persons).toHaveLength(
+      1,
+    );
+    expect(
+      naturalPersonsBehind(keys[0] as string, a, idn, { maxDepth: n - 1 }).truncated,
+    ).toHaveLength(1);
+    expect(
+      naturalPersonsBehind(keys[0] as string, a, idn, { maxDepth: NaN }).truncated,
+    ).toHaveLength(1);
+  });
+
+  it('screeningTargets: persons and companies, no duplicates, company without birth date', () => {
+    const a = [acc(kV, kM), acc(kE, kV), acc(kE, kM)];
+    const t = screeningTargets(a, pid());
+    expect(t.unknown).toEqual([]);
+    expect(t.targets.map((x) => x.key).sort()).toEqual([kE, kM, kV].sort());
+    const m = t.targets.find((x) => x.key === kM);
+    expect(m).toMatchObject({
+      kind: 'gesellschaft',
+      name: 'Muster Holding GmbH',
+      birth: null,
+      paths: [[kM]],
+    });
+    const e = t.targets.find((x) => x.key === kE);
+    expect(e).toMatchObject({ kind: 'person', name: 'Erika Beispiel', birth: '1975-05-05' });
+    expect(e?.paths).toEqual([[kE, kM]]);
+    expect(t.targets.find((x) => x.key === kV)?.paths).toEqual([[kV, kM]]);
+    expect(screeningTargets([acc(kE, 'datev:zz')], pid()).unknown).toEqual(['datev:zz']);
+    // a loop has no sink: the target keeps at least its own path
+    expect(
+      screeningTargets([acc(kM, kV), acc(kV, kM)], pid()).targets.every((x) => x.paths.length > 0),
+    ).toBe(true);
+  });
+
+  it('a company without birth date is never green by date (yellow at name >= 0.85)', () => {
+    const s = nameSimilarity('Muster Holding GmbH', 'Muster Holding GmbH');
+    expect(s).toBeGreaterThanOrEqual(0.85);
+    expect(classifyMatch(s, null, null)).toBe('gelb');
+    expect(classifyMatch(s, null, '1960-01-01')).toBe('gelb');
+    expect(classifyMatchAny(s, null, ['1960-01-01', '1970'])).toBe('gelb');
+    const close = nameSimilarity('Muster Holdingg GmbH', 'Muster Holding GmbH');
+    expect(close).toBeGreaterThanOrEqual(0.85);
+    expect(classifyMatch(close, null, null)).toBe('gelb');
+  });
+
+  it('fuzz (5000 cases): every relation lands in exactly one list with mixed parties', () => {
+    let seed = 987;
+    const rnd = (n: number) => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed % n;
+    };
+    const kinds = ['Gesellschafter', 'Nachbar', 'Prokurist', 'WB', '', 'Beirat', 'Betriebsinhaber'];
+    const keys = [kM, kV, kE, kH, 'datev:404'];
+    for (let round = 0; round < 5000; round++) {
+      const i: Record<PartyKey, PartyIdentity> = { ...pid(), [kH]: { ...husband } };
+      if (rnd(3) === 0) i[kM] = { ...muster, registerNumber: `HRB ${rnd(5)}` };
+      const relations = Array.from({ length: rnd(12) }, () =>
+        rel(keys[rnd(5)] ?? kM, keys[rnd(5)] ?? kM, kinds[rnd(kinds.length)] ?? ''),
+      );
+      const decisions: RelevanceDecision[] = [];
+      const rules: KindRule[] = [];
+      for (const r of relations) {
+        if (rnd(3) === 0) {
+          const d = decide(
+            r,
+            rnd(2) ? 'relevant' : 'nicht-relevant',
+            rnd(2) ? 'gesellschafter' : undefined,
+            TODAY,
+            undefined,
+            pid(),
+            undefined,
+            rnd(2) === 0,
+          );
+          if (d.ok) decisions.push(d.value);
+        }
+        if (rnd(4) === 0) {
+          const k = makeRule(r.kind, TODAY, undefined, rnd(2) === 0);
+          if (k.ok) rules.push(k.value);
+        }
+      }
+      const amb = new Set<PartyKey>(rnd(4) === 0 ? [keys[rnd(5)] as string] : []);
+      const res = resolveRelations(relations, i, decisions, rules, amb);
+      expect(res.accepted.length + res.ignored.length + res.open.length).toBe(relations.length);
+      for (const x of res.ignored) expect(x.relation.role).toBeNull();
+      const chain = naturalPersonsBehind(kM, res.accepted, i, { maxDepth: rnd(4) });
+      for (const p of chain.persons) expect(p.path[0]).toBe(kM);
+      const st = screeningTargets(res.accepted, i);
+      expect(new Set(st.targets.map((x) => x.key)).size).toBe(st.targets.length);
+    }
   });
 });

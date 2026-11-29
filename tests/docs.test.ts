@@ -6,6 +6,7 @@ import {
   LEGAL_FORMS,
   MAX_DECISION_FILE_CHARS,
   MAX_DECISIONS,
+  MAX_CHAIN_DEPTH,
   MAX_DEPENDS_ON,
   MAX_FIELD_LENGTH,
   MAX_FINGERPRINT_LENGTH,
@@ -81,13 +82,22 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_DEPENDS_ON', MAX_DEPENDS_ON],
       ['MAX_PERSON_KEY_LENGTH', MAX_PERSON_KEY_LENGTH],
       ['MAX_FINGERPRINT_LENGTH', MAX_FINGERPRINT_LENGTH],
+      ['MAX_CHAIN_DEPTH', MAX_CHAIN_DEPTH],
     ];
     for (const [name, value] of rows) {
       expect(html).toContain(`<td>${name}</td><td>${value}</td>`);
     }
   });
   it('documents the relation functions and the record id rule', () => {
-    for (const f of ['withdrawDecision', 'decide', 'resolveRelations', 'buildPersonKeys'])
+    for (const f of [
+      'withdrawDecision',
+      'decide',
+      'resolveRelations',
+      'buildPersonKeys',
+      'buildPartyKeys',
+      'naturalPersonsBehind',
+      'screeningTargets',
+    ])
       expect(html).toContain(`<td>${f}</td>`);
     expect(html).toContain('recordId je Person (nicht je Rollenzeile)');
   });
