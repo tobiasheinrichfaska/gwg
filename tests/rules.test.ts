@@ -131,6 +131,21 @@ describe('checkMandate', () => {
   });
 });
 
+describe('checkMandate flags', () => {
+  it('rejects non-boolean active / isPep with bad-status', () => {
+    for (const v of [undefined, null, 0, 1, 'false', 'true']) {
+      expect(checkMandate(mandate({ active: v as never }))).toEqual({
+        ok: false,
+        reason: 'bad-status',
+      });
+      expect(checkMandate(mandate({ isPep: v as never }))).toEqual({
+        ok: false,
+        reason: 'bad-status',
+      });
+    }
+  });
+});
+
 describe('yearly audit exceptions', () => {
   const today = '2026-11-30';
   it('lists the four exception kinds, active mandates only', () => {
@@ -159,6 +174,30 @@ describe('yearly audit exceptions', () => {
     const e = auditExceptions(broken, today);
     expect(e.invalid.map((m) => m.id)).toEqual(['a', 'b', 'c']);
     expect(auditIsClean(e)).toBe(false);
+  });
+  it('looks at every mandate whose active flag is not exactly false; foreign values are invalid', () => {
+    const odd = [undefined, null, 0, 'false', 'true', 1].map((a, i) =>
+      mandate({ id: `x${i}`, active: a as never, idStatus: 'leer' }),
+    );
+    const e = auditExceptions(
+      [...odd, mandate({ id: 'off', active: false, idStatus: 'leer' })],
+      today,
+    );
+    expect(e.invalid.map((m) => m.id)).toEqual(['x0', 'x1', 'x2', 'x3', 'x4', 'x5']);
+    expect(e.unidentified).toEqual([]);
+    expect(auditIsClean(e)).toBe(false);
+  });
+  it('calls checkMandate once per mandate', () => {
+    const m = mandate();
+    let reads = 0;
+    const counted = new Proxy(m, {
+      get(t, k, r) {
+        if (k === 'legalForm') reads++;
+        return Reflect.get(t, k, r) as unknown;
+      },
+    });
+    auditExceptions([counted], today);
+    expect(reads).toBe(1);
   });
   it('is clean when nothing is overdue — on the due day itself still in time', () => {
     const onDueDay = mandate({ riskGroupId: 'H-01', lastCheckOn: '2025-11-30' });

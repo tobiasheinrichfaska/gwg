@@ -89,6 +89,7 @@ export function checkMandate(
   if (m.riskReason.length > MAX_REASON_LENGTH || /[\u0000-\u001f]/.test(m.riskReason)) {
     return fail('bad-risk-reason');
   }
+  if (typeof m.active !== 'boolean' || typeof m.isPep !== 'boolean') return fail('bad-status');
   if (!ID_STATUSES.includes(m.idStatus)) return fail('bad-status');
   if (m.idStatus === 'vollstaendig' && m.lastCheckOn === null) return fail('bad-status');
   if (m.idStatus === 'gekuendigt' && m.active) return fail('bad-status');
@@ -115,9 +116,13 @@ export function auditExceptions(
   today: DateKey,
   groups: readonly RiskGroup[] = DEFAULT_RISK_GROUPS,
 ): AuditExceptions {
-  const active = mandates.filter((m) => m.active);
-  const invalid = active.filter((m) => !checkMandate(m, groups).ok);
-  const valid = active.filter((m) => checkMandate(m, groups).ok);
+  // Fail closed: only an explicit `false` is exempt; undefined/null/0/'false' are looked at and land in `invalid`.
+  const valid: Mandate[] = [];
+  const invalid: Mandate[] = [];
+  for (const m of mandates) {
+    if (m.active === false) continue;
+    (checkMandate(m, groups).ok ? valid : invalid).push(m);
+  }
   return {
     invalid,
     unclassified: valid.filter((m) => m.riskGroupId === null),

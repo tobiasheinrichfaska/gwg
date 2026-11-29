@@ -12,6 +12,21 @@ describe('name normalization', () => {
     expect(normalizeName('Straße')).toBe('strasse');
     expect(normalizeName('José  Álvarez')).toBe('jose alvarez');
   });
+  it('removes apostrophes and invisible joiners without a gap, keeps hyphens as gaps', () => {
+    expect(normalizeName("O'Brien")).toBe('obrien');
+    expect(normalizeName('O\u2019Brien')).toBe('obrien');
+    expect(normalizeName('Mo\u200Dha\u200Cmed')).toBe('mohamed');
+    expect(nameSimilarity('Mo\u200Dhamed', 'Mohamed')).toBe(1);
+    expect(normalizeName('Anna-Lena')).toBe('anna lena');
+  });
+  it('makes voweled and unvoweled Arabic and Hebrew equal and keeps combining marks of other scripts', () => {
+    expect(normalizeName('مُحَمَّد')).toBe('محمد');
+    expect(normalizeName('מֹשֶׁה')).toBe('משה');
+    expect(normalizeName('राम')).toBe('राम');
+    expect(normalizeName('ราม')).toBe('ราม');
+    expect(nameSimilarity('राम कुमार', 'रमा कुमार')).toBeLessThan(1);
+    expect(nameSimilarity('राम', 'राम')).toBe(1);
+  });
 });
 
 describe('similarity', () => {
@@ -44,6 +59,27 @@ describe('similarity', () => {
     expect(nameSimilarity('Prof. Dr. Hans Müller', 'Hans Müller')).toBe(1);
     expect(nameSimilarity('Vladimir Putin', 'Putin')).toBeGreaterThanOrEqual(0.85);
     expect(nameSimilarity('Hans Müller', 'Müller')).toBeGreaterThanOrEqual(0.85);
+  });
+  it('flags short and fuzzy partial names for a human', () => {
+    expect(nameSimilarity('Kim Jong', 'Kim Jong Un')).toBeGreaterThanOrEqual(0.85);
+    expect(nameSimilarity('Ali Omar', 'Ali Omar Khan')).toBeGreaterThanOrEqual(0.85);
+    expect(nameSimilarity('Wang Wei', 'Wang Wei Ming')).toBeGreaterThanOrEqual(0.85);
+    expect(nameSimilarity('Putn', 'Wladimir Putin')).toBeGreaterThanOrEqual(0.85);
+    expect(nameSimilarity('Smith', 'John Smyth Jones')).toBeGreaterThanOrEqual(0.85);
+  });
+  it('does not flood: unrelated names stay green', () => {
+    for (const [a, b] of [
+      ['Thomas Weber', 'Sergej Iwanow'],
+      ['Anna Schmidt', 'Kim Jong Un'],
+      ['Hans Meier', 'Wladimir Putin'],
+      ['Li', 'Lisa Berger'],
+    ] as const) {
+      expect(classifyMatch(nameSimilarity(a, b), null, null)).toBe('gruen');
+    }
+  });
+  it('gives names without spaces (Han) a human look at 60 % similarity', () => {
+    expect(nameSimilarity('王小明', '王小民')).toBeGreaterThanOrEqual(0.85);
+    expect(nameSimilarity('王小明', '李大伟')).toBeLessThan(0.85);
   });
   it('catches known spelling variants', () => {
     expect(nameSimilarity('Mohamed Ali', 'Muhammad Ali')).toBeGreaterThanOrEqual(0.85);

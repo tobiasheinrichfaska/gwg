@@ -91,7 +91,8 @@ session the model changes.
   between scripts is **not** done (Cyrillic/Arabic names compare only as written), the letter and variant
   tables are incomplete, and a name below 0.85 is green whatever the birth date. Full matching over the
   26 MB list is untuned (minutes in the UI thread, needs an index and a worker). A list entry with several
-  birth dates must go through `classifyMatchAny`.
+  birth dates must go through `classifyMatchAny`. Partial names (also with typos) and CJK names without
+  spaces are held at yellow by rule, not by proof; a human reads those hits.
 - **Open rule:** the mandatory reason when a risk group deviates from the suggestion (`riskReason`) is not
   enforced: the data has no "suggestion" yet. An inactive mandate without end date has no retention date and
   is not flagged.

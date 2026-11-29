@@ -49,8 +49,11 @@ const TITLES = new Set([
 ]);
 
 /**
- * Lower-case, umlauts and ß expanded, diacritics removed, punctuation removed, whitespace collapsed.
- * Letters of other scripts (Cyrillic, Arabic, …) are KEPT, never dropped: they compare as written.
+ * Lower-case, umlauts and ß expanded, Latin diacritics, Arabic harakat and Hebrew niqqud removed (voweled
+ * and unvoweled spelling compare equal), apostrophes and invisible format characters (ZWJ, ZWNJ, …)
+ * removed without a gap (O'Brien = OBrien), other punctuation (hyphen, comma, …) turned into a space,
+ * whitespace collapsed. Letters AND combining marks of other scripts (Cyrillic, Devanagari, Thai, kana, …)
+ * are KEPT, never dropped or split: they compare as written.
  */
 export function normalizeName(name: string): string {
   return name
@@ -62,8 +65,9 @@ export function normalizeName(name: string): string {
     .replace(/ß/g, 'ss')
     .replace(/[øłđæœþıð]/g, (c) => FOLD[c] ?? c)
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/[\u0300-\u036F\u064B-\u065F\u0670\u05B0-\u05C7]/g, '')
+    .replace(/[\p{Cf}'`´\u2018\u2019\u02BC\u02BB]/gu, '')
+    .replace(/[^\p{L}\p{N}\p{M}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -108,11 +112,21 @@ function tokenwise(a: string[], b: string[]): number {
   return Math.min(side(a, b), side(b, a));
 }
 
+/** True when more than half of the letters are Han, Hiragana, Katakana or Hangul. */
+function isCjk(tokens: string[]): boolean {
+  const letters = [...tokens.join('')];
+  const cjk = letters.filter((c) =>
+    /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(c),
+  );
+  return letters.length > 0 && cjk.length * 2 > letters.length;
+}
+
 /**
  * 1 = identical after normalization, 0 = nothing in common, NaN = not comparable (a name is empty after
  * normalization: never treat that as "no match"). Word order is ignored; titles are ignored; when every
- * word of the shorter name (at least one of 5+ letters) is contained in the longer one, the result is at
- * least the "possible" threshold, so a partial name always gets a human look.
+ * word of the shorter name (3+ letters in total) is contained in the longer one, or has a partner of 80 %
+ * similarity (word of 4+ letters), the result is at least the "possible" threshold, so a partial name
+ * always gets a human look. Mostly-CJK names: 60 % similarity is enough for that.
  */
 export function nameSimilarity(a: string, b: string): number {
   const [ta, tb] = [tokensOf(a), tokensOf(b)];
@@ -120,11 +134,18 @@ export function nameSimilarity(a: string, b: string): number {
   const whole = ratio([...ta].sort().join(' '), [...tb].sort().join(' '));
   let best = Math.max(whole, tokenwise(ta, tb));
   const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
+  const contained = (t: string) => long.includes(t);
+  const fuzzyContained = (t: string) => t.length >= 4 && long.some((u) => ratio(t, u) >= 0.8);
   if (
     short.length < long.length &&
-    short.some((t) => t.length >= 5) &&
-    short.every((t) => long.includes(t))
+    short.join('').length >= 3 &&
+    (short.every(contained) || short.every((t) => contained(t) || fuzzyContained(t)))
   ) {
+    best = Math.max(best, SANCTION_THRESHOLDS.possible);
+  }
+  // Names without spaces (Han, kana, Hangul) have one token: the threshold does not fit, so a clearly
+  // similar spelling already gets a human look.
+  if (isCjk(ta) && isCjk(tb) && ratio(ta.join(''), tb.join('')) >= 0.6) {
     best = Math.max(best, SANCTION_THRESHOLDS.possible);
   }
   return best;
