@@ -9,6 +9,13 @@ import {
   DUNNING_STEPS,
   LEGAL_FORMS,
   MAX_ACKNOWLEDGED,
+  EDIT_REASON_MIN_ALNUM,
+  MAX_AUDIT_AFFECTED_SAMPLE,
+  MAX_RISK_GROUP_ID_LENGTH,
+  MAX_RISK_GROUP_NAME_LENGTH,
+  ID_STATUS_TRANSITIONS,
+  ID_STATUS_REGRESSIONS,
+  EDIT_NOTE_CODES,
   MAX_ISSUES,
   MAX_ISSUE_TEXT,
   MERGE_ISSUE_KINDS,
@@ -90,6 +97,11 @@ const REASONS: Record<Reason, true> = {
   'storage-failed': true,
   'storage-full': true,
   'bad-checksum': true,
+  'field-not-editable': true,
+  'bad-transition': true,
+  'bad-edit-reason': true,
+  'bad-risk-group': true,
+  'group-in-use': true,
 };
 
 describe('docs/data-model.html against the code', () => {
@@ -135,6 +147,10 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_STORE_KEY_LENGTH', MAX_STORE_KEY_LENGTH],
       ['MAX_STATE_MANDATES', MAX_STATE_MANDATES],
       ['MAX_RISK_GROUPS', MAX_RISK_GROUPS],
+      ['EDIT_REASON_MIN_ALNUM', EDIT_REASON_MIN_ALNUM],
+      ['MAX_RISK_GROUP_NAME_LENGTH', MAX_RISK_GROUP_NAME_LENGTH],
+      ['MAX_RISK_GROUP_ID_LENGTH', MAX_RISK_GROUP_ID_LENGTH],
+      ['MAX_AUDIT_AFFECTED_SAMPLE', MAX_AUDIT_AFFECTED_SAMPLE],
       ['MAX_AUDIT_LOG', MAX_AUDIT_LOG],
       ['MAX_AUDIT_LOG_TEXT', MAX_AUDIT_LOG_TEXT],
       ['MAX_AUDIT_LOG_DATA_KEYS', MAX_AUDIT_LOG_DATA_KEYS],
@@ -391,6 +407,38 @@ describe('docs/data-model.html against the code', () => {
       '<code>issues</code> (JSON',
       'MERGE_SCOPES, DEFAULT_MERGE_SCOPE, MERGE_ISSUE_KINDS, MAX_ISSUES, MAX_ISSUE_TEXT',
       "scope: 'vollstaendig'",
+    ])
+      expect(html).toContain(t);
+  });
+  it('documents round 27: editing functions, transition table, notes, codes', () => {
+    for (const f of [
+      'editMandate',
+      'previewEdit',
+      'markIdentified',
+      'recordFirstRequest',
+      'markReviewed',
+      'editRiskGroups',
+      'previewRiskGroups',
+      'riskGroupUsage',
+      'mandateDunningStage',
+    ])
+      expect(html).toContain(f);
+    for (const [from, to] of Object.entries(ID_STATUS_TRANSITIONS)) {
+      const back = ID_STATUS_REGRESSIONS.filter(([a]) => a === from)
+        .map(([, b]) => b)
+        .join(', ');
+      expect(html).toContain(
+        `<tr><td>${from}</td><td>${to.join(', ')}</td><td>${back || '–'}</td></tr>`,
+      );
+    }
+    for (const n of EDIT_NOTE_CODES) expect(html).toContain(`<tr><td>${n}</td>`);
+    for (const t of [
+      'mandate-edit',
+      'risk-groups-edit',
+      'GroupsEditResult',
+      'affectedMandates',
+      'inUse',
+      'RISK_GROUP_ID_PATTERN',
     ])
       expect(html).toContain(t);
   });

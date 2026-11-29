@@ -120,6 +120,7 @@ export const NAV_TEXTS = {
     offene: 'Offene Fälle',
     aufgaben: 'Aufgaben',
     audit: 'Jahresaudit',
+    risikogruppen: 'Risikogruppen',
     sicherung: 'Sicherung',
     protokoll: 'Protokoll',
     info: 'Einstellungen / Info',
@@ -127,7 +128,7 @@ export const NAV_TEXTS = {
 } as const;
 
 /** Pages that are built (everything else shows a placeholder). */
-export const BUILT_PAGES = ['info', 'liste', 'import'] as const;
+export const BUILT_PAGES = ['info', 'liste', 'import', 'risikogruppen'] as const;
 
 export type PlaceholderPageId = Exclude<keyof typeof NAV_TEXTS.pages, (typeof BUILT_PAGES)[number]>;
 
@@ -304,6 +305,11 @@ export const REASON_TEXTS: Readonly<Record<Reason, string>> = {
   'alias-collision': 'Das gespeicherte Rechtsformbuch enthält eine doppelt belegte Schreibweise.',
   'builtin-form': 'Das gespeicherte Rechtsformbuch ändert eine eingebaute Rechtsform.',
   'form-in-use': 'Das gespeicherte Rechtsformbuch entfernt eine noch benutzte Form.',
+  'field-not-editable': 'Gespeicherte Daten enthalten ein Feld, das sich nicht ändern lässt.',
+  'bad-transition': 'Ein gespeicherter Statuswechsel ist nicht erlaubt.',
+  'bad-edit-reason': 'Eine gespeicherte Begründung einer Änderung ist ungültig.',
+  'bad-risk-group': 'Eine gespeicherte Risikogruppe ist ungültig.',
+  'group-in-use': 'Gespeicherte Daten entfernen eine noch benutzte Risikogruppe.',
 };
 
 const STORAGE_ACTION =
@@ -375,6 +381,11 @@ export const IMPORT_REASON_TEXTS: Readonly<Record<Reason, string>> = {
   'alias-collision': 'Die Schreibweise gehört schon zu einer anderen Rechtsform.',
   'builtin-form': 'Eine eingebaute Rechtsform lässt sich nicht ändern.',
   'form-in-use': 'Die Rechtsform wird noch benutzt.',
+  'field-not-editable': 'Dieses Feld lässt sich nicht ändern.',
+  'bad-transition': 'Dieser Statuswechsel ist nicht vorgesehen.',
+  'bad-edit-reason': 'Die Begründung fehlt oder ist ungültig.',
+  'bad-risk-group': 'Die Risikogruppe ist ungültig.',
+  'group-in-use': 'Die Risikogruppe wird noch benutzt.',
   'stale-state':
     'Der gespeicherte Stand hat sich seit der Vorschau geändert. Nichts wurde gespeichert. Bitte die Datei erneut einlesen.',
   'storage-failed': 'Der Speicher dieses Geräts antwortet nicht. Nichts wurde gespeichert.',
@@ -388,6 +399,29 @@ export const APPLY_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
     'Zu groß: Das Protokoll (oder die Liste der offenen Fälle) ist voll. Es wurde nichts gespeichert. Das Archivieren des Protokolls hat noch keinen Bildschirm: Den Import in kleineren Teilen einspielen oder den Betreuer der Anwendung fragen.',
   'duplicate-id':
     'Eine Nummer steht mehrfach vor (im gespeicherten Stand oder im Import). Der Import wird nicht übernommen; die Befunde lassen sich speichern.',
+};
+
+/** Why an edit of the gwg fields or of the risk groups was refused or not saved (falls back to `IMPORT_REASON_TEXTS`, which covers every code). */
+export const EDIT_REASON_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
+  'field-not-editable': 'Dieses Feld kommt aus DATEV und lässt sich hier nicht ändern.',
+  'bad-transition':
+    'Dieser Wechsel der Identifizierung ist nicht vorgesehen. Erlaubt sind nur die Schritte, die die Auswahl anbietet.',
+  'bad-edit-reason':
+    'Die Begründung fehlt oder ist ungültig (mindestens 3 Buchstaben oder Ziffern, höchstens 500 Zeichen, keine Steuerzeichen).',
+  'bad-risk-group':
+    'Die Risikogruppe ist ungültig: Kennung wie „X-01“ (ein bis drei Großbuchstaben, Bindestrich, ein bis vier Ziffern), Name nicht leer und höchstens 200 Zeichen, Klasse niedrig, normal oder hoch.',
+  'group-in-use': 'Die Risikogruppe wird noch von Mandaten benutzt und lässt sich nicht entfernen.',
+  'duplicate-id': 'Diese Kennung gibt es schon, oder die Mandantennummer steht mehrfach im Stand.',
+  'unknown-risk-group': 'Die gewählte Risikogruppe gibt es nicht.',
+  'bad-status':
+    'Der Status passt nicht zu den Daten: „unvollständig“ und „eskaliert“ brauchen das Datum der ersten Anforderung, „identifiziert“ das Datum der letzten Prüfung; die Schnellaktion passt nicht zum jetzigen Status.',
+  'bad-date': 'Ein Datum ist ungültig oder liegt nach dem heutigen Tag.',
+  'bad-risk-reason': 'Die Begründung zur Risikogruppe ist zu lang oder enthält Steuerzeichen.',
+  'unknown-mandate': 'Dieses Mandat gibt es nicht (mehr).',
+  'too-large':
+    'Zu groß: Das Protokoll ist voll (oder die Liste zu lang). Es wurde nichts gespeichert. Das Archivieren des Protokolls hat noch keinen Bildschirm.',
+  'stale-state':
+    'Der Stand hat sich geändert, seit das Formular geöffnet wurde. Nichts wurde gespeichert. Bitte das Formular neu öffnen.',
 };
 
 export const IMPORT_UI = {
@@ -477,7 +511,7 @@ export const IMPORT_UI = {
   previewButton: 'Abgleich berechnen',
   firstImportTitle: 'Erster Import in einen leeren Stand',
   firstImportText:
-    'Alle Mandate sind neu. Identifizierung steht auf „leer“, Risikogruppen sind noch nicht gesetzt: Die Liste zeigt sie als „nicht eingestuft“. Risikogruppe, PEP und Identifizierung müssen noch gesetzt werden (Bearbeiten folgt).',
+    'Alle Mandate sind neu. Identifizierung steht auf „leer“, Risikogruppen sind noch nicht gesetzt: Die Liste zeigt sie als „nicht eingestuft“. Risikogruppe, PEP und Identifizierung setzen Sie in der Einzelansicht eines Mandats mit „Bearbeiten“.',
   previewTitle: 'Vorschau: Das würde passieren',
   previewNote: 'Es wurde noch nichts gespeichert.',
   unchangedLine: (n: number) => `Unverändert: ${n}`,
@@ -602,7 +636,7 @@ export const LIST_UI = {
     due ? `LÖSCHFÄLLIG seit ${date}` : `Löschen ab ${date}`,
   openRow: (id: string, name: string) => `Mandat ${id} ${name}: Einzelheiten öffnen`,
   editHint:
-    'Bearbeiten folgt: Risikogruppe, PEP und Identifizierung lassen sich hier noch nicht ändern.',
+    'Name, Rechtsform, Status und Mandatsende kommen aus DATEV und lassen sich hier nicht ändern. Die Felder, die gwg selbst pflegt, ändert „Bearbeiten“.',
   back: 'Zurück zur Liste',
   detailTitle: (id: string) => `Mandat ${id}`,
   detailDuplicate:
@@ -651,4 +685,157 @@ export const LIST_UI = {
   logTitle: 'Protokolleinträge zu dieser Nummer',
   logNone: 'Keine.',
   logChange: (field: string, before: string, after: string) => `${field}: ${before} → ${after}`,
+} as const;
+
+/** Edit form, quick actions and the saved message of the mandate detail (round 27). */
+export const EDIT_UI = {
+  button: 'Bearbeiten',
+  title: (id: string) => `Mandat ${id} bearbeiten`,
+  intro:
+    'Hier ändern Sie nur, was gwg selbst pflegt. Name, Rechtsform, Status und Mandatsende kommen aus DATEV und lassen sich hier nicht ändern. Jede Änderung braucht eine Begründung und steht im Protokoll.',
+  groupLabel: 'Risikogruppe',
+  groupNone: '– nicht eingestuft –',
+  groupOption: (id: string, name: string, cls: string) => `${id} – ${name} (${cls})`,
+  groupMissing: (id: string) => `${id} – Gruppe gibt es nicht mehr`,
+  riskReasonLabel: 'Begründung zur Risikogruppe (freiwillig)',
+  pepLabel: 'Politisch exponierte Person (PEP)',
+  pepHint:
+    'Eine PEP gilt immer als „hoch“, egal welche Gruppe gewählt ist: Der Prüftermin richtet sich dann nach „hoch“.',
+  idStatusLabel: 'Identifizierung',
+  idStatusHint:
+    'Angeboten werden nur Wechsel, die vorgesehen sind. Ein Schritt zurück ist erlaubt, wird aber hervorgehoben.',
+  firstRequestLabel: 'Erste Anforderung am',
+  lastCheckLabel: 'Letzte Prüfung am',
+  dateHint:
+    'Datum tippen oder aus dem Kalender wählen (die Schreibweise folgt der Sprache des Browsers); nicht nach heute.',
+  reasonLabel: 'Begründung der Änderung (Pflicht)',
+  reasonHint: 'Mindestens 3 Buchstaben oder Ziffern, zum Beispiel „Ausweis am Schalter geprüft“.',
+  reasonMissing: 'Es fehlt noch eine Begründung (mindestens 3 Buchstaben oder Ziffern).',
+  previewTitle: 'Wirkung (Vorschau)',
+  nothingChanged: 'Noch nichts geändert.',
+  changesTitle: 'Geändert wird',
+  changeLine: (field: string, before: string, after: string) => `${field}: ${before} → ${after}`,
+  effectsTitle: 'Folgen für die Fristen',
+  effectRiskClass: 'Risikoklasse',
+  effectNextReview: 'Nächster Prüftermin',
+  effectDunning: 'Mahnstufe',
+  effectLine: (before: string, after: string) =>
+    before === after ? `${after} (unverändert)` : `${before} → ${after}`,
+  noValue: 'keiner',
+  notClassified: 'nicht eingestuft',
+  previewError: 'Das lässt sich so nicht speichern',
+  save: 'Speichern',
+  saving: 'Wird gespeichert …',
+  cancel: 'Abbrechen',
+  saveFailed: 'Nicht gespeichert',
+  savedTitle: 'Änderung gespeichert',
+  savedText: (generation: number) =>
+    `Änderung gespeichert (Generation ${generation}). Sie steht im Protokoll.`,
+  savedNothing: 'Es gab nichts zu ändern; nichts wurde gespeichert.',
+  backToDetail: 'Weiter zu den Einzelheiten',
+  fieldLabels: {
+    idStatus: 'Identifizierung',
+    riskGroupId: 'Risikogruppe',
+    riskReason: 'Begründung zur Risikogruppe',
+    isPep: 'PEP',
+    firstRequestOn: 'Erste Anforderung',
+    lastCheckOn: 'Letzte Prüfung',
+  } as Record<string, string>,
+  valueNone: 'leer',
+  valueYes: 'ja',
+  valueNo: 'nein',
+  notes: {
+    'pep-gesetzt':
+      'PEP gesetzt: Das Mandat gilt jetzt immer als „hoch“, der Prüftermin richtet sich nach 12 Monaten (Startvorschlag).',
+    'pep-entfernt':
+      'PEP entfernt: Die Risikoklasse richtet sich wieder nach der Risikogruppe. Das ist eine fachliche Entscheidung und steht mit der Begründung im Protokoll.',
+    'pep-ueberschreibt-gruppe':
+      'Die Risikogruppe sagt weniger als „hoch“, aber die PEP-Kennzeichnung gilt vor ihr: Das Mandat bleibt „hoch“.',
+    'gruppe-gewechselt':
+      'Risikogruppe gewechselt: Risikoklasse und Prüftermin können sich ändern, der Wechsel steht im Protokoll.',
+    rueckschritt:
+      'Schritt zurück bei der Identifizierung: erlaubt, aber hervorgehoben und im Protokoll vermerkt.',
+    'ohne-gruppe-kein-termin':
+      'Ohne Risikogruppe (und ohne PEP) gibt es keine Risikoklasse und damit keinen Prüftermin.',
+  } as Record<string, string>,
+  noteTitle: 'Bitte beachten',
+  quickTitle: 'Schnellaktionen',
+  quickIntro:
+    'Jede Schnellaktion braucht eine Begründung; sie ist vorbelegt und lässt sich ändern.',
+  quick: {
+    identified: {
+      label: 'Als identifiziert eintragen (heute)',
+      reason: 'Identifizierung abgeschlossen, Unterlagen liegen vor',
+    },
+    firstRequest: {
+      label: 'Erste Anforderung heute',
+      reason: 'Erste Anforderung der Unterlagen heute versendet',
+    },
+    reviewed: {
+      label: 'Periodische Prüfung heute erledigt',
+      reason: 'Periodische Prüfung durchgeführt',
+    },
+  } as Record<string, { label: string; reason: string }>,
+  quickAlready: 'Schon erledigt: Das ergäbe keine Änderung.',
+  quickWhy: (text: string) => `Jetzt nicht möglich: ${text}`,
+  quickReasonLabel: 'Begründung (vorbelegt, bitte prüfen)',
+  quickConfirm: 'Eintragen',
+  logReason: (reason: string) => `Begründung: ${reason}`,
+  groupsLogLine: (id: string, kind: string) => `${kind} ${id}`,
+} as const;
+
+/** Page "Pflege > Risikogruppen" (round 27). */
+export const RISK_UI = {
+  title: 'Risikogruppen',
+  intro:
+    'Die Gruppen sind ein Startvorschlag, keine gesetzliche Vorgabe: Jede Kanzlei legt in ihrer Risikoanalyse fest, welche Gruppen sie führt und welche Klasse sie jeweils hat. Hier legen Sie Gruppen an, benennen sie um, ändern die Klasse oder entfernen ungenutzte. Jede Änderung braucht eine Begründung und steht im Protokoll.',
+  classHint:
+    'Die Klasse bestimmt den Prüfrhythmus (Startvorschlag: niedrig 36, normal 24, hoch 12 Monate). Eine Klassenänderung verschiebt die Prüftermine aller aktiven Mandate dieser Gruppe.',
+  listTitle: 'Gruppen',
+  count: (n: number) => (n === 1 ? '1 Gruppe' : `${n} Gruppen`),
+  usedBy: (n: number) => (n === 0 ? 'kein Mandat' : n === 1 ? '1 Mandat' : `${n} Mandate`),
+  classNames: { niedrig: 'niedrig', normal: 'normal', hoch: 'hoch' } as Record<string, string>,
+  classLine: (cls: string) => `Klasse: ${cls}`,
+  edit: 'Bearbeiten',
+  editFor: (id: string) => `Gruppe ${id} bearbeiten`,
+  remove: 'Entfernen',
+  removeFor: (id: string) => `Gruppe ${id} entfernen`,
+  removeBlocked: (n: number, sample: string) =>
+    `Wird noch von ${n} ${n === 1 ? 'Mandat' : 'Mandaten'} benutzt (${sample}) und lässt sich nicht entfernen.`,
+  newGroup: 'Neue Gruppe',
+  idLabel: 'Kennung (zum Beispiel X-01)',
+  idHint:
+    'Ein bis drei Großbuchstaben, Bindestrich, ein bis vier Ziffern. Sie lässt sich später nicht mehr ändern.',
+  nameLabel: 'Name',
+  classLabel: 'Risikoklasse',
+  reasonLabel: 'Begründung der Änderung (Pflicht)',
+  reasonHint: 'Mindestens 3 Buchstaben oder Ziffern.',
+  reasonMissing: 'Es fehlt noch eine Begründung (mindestens 3 Buchstaben oder Ziffern).',
+  previewTitle: 'Wirkung (Vorschau)',
+  nothingChanged: 'Noch nichts geändert.',
+  changeAdded: (id: string, name: string, cls: string) => `Neu: ${id} – ${name} (Klasse ${cls})`,
+  changeRemoved: (id: string, name: string) => `Entfernt: ${id} – ${name}`,
+  changeChanged: (id: string, before: string, after: string) =>
+    `Geändert: ${id}: ${before} → ${after}`,
+  groupSummary: (name: string, cls: string) => `${name} (Klasse ${cls})`,
+  affectedTitle: (n: number) =>
+    n === 0
+      ? 'Betroffene Mandate: keine'
+      : `Betroffene Mandate: ${n} (aktive Mandate, deren Klasse oder Prüftermin sich ändert)`,
+  affectedWarn:
+    'Achtung: Die Klassenänderung verschiebt Prüftermine. Das ist eine fachliche Entscheidung der Kanzlei und steht mit der Begründung im Protokoll.',
+  affectedLine: (id: string, cls: string, before: string, after: string) =>
+    `${id}: ${cls}, Prüftermin ${before} → ${after}`,
+  affectedMore: (n: number) => `… und ${n} weitere`,
+  noDate: 'keiner',
+  save: 'Speichern',
+  saving: 'Wird gespeichert …',
+  cancel: 'Abbrechen',
+  savedTitle: 'Risikogruppen gespeichert',
+  savedText: (generation: number) =>
+    `Risikogruppen gespeichert (Generation ${generation}). Die Änderung steht im Protokoll.`,
+  back: 'Zurück zur Liste der Gruppen',
+  saveFailed: 'Nicht gespeichert',
+  previewError: 'Das lässt sich so nicht speichern',
+  inUseLine: (id: string, sample: string) => `${id}: ${sample}`,
 } as const;

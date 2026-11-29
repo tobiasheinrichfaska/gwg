@@ -6,12 +6,16 @@ import {
   type AppState,
   type DateKey,
   type DatevMandateField,
+  type EditChange,
   type LegalForm,
   type MergeValue,
+  type RiskGroup,
 } from '../logic/index.ts';
+import { ChangeLines, EditMandateView, QuickActions, SavedView } from './EditPage.tsx';
 import { useApp } from './state/context.ts';
 import { useToday } from './state/useToday.ts';
-import { IMPORT_UI as I, LIST_UI as L, NAV_TEXTS, formatDateDe } from './texts.ts';
+import { EDIT_UI as E, IMPORT_UI as I, LIST_UI as L, NAV_TEXTS, formatDateDe } from './texts.ts';
+import type { Saved } from './viewmodel/editFlow.ts';
 import { fieldValueText } from './viewmodel/importFlow.ts';
 import {
   DEFAULT_QUERY,
@@ -156,11 +160,15 @@ function Detail({
   id,
   today,
   onBack,
+  onEdit,
+  onSaved,
 }: {
   state: AppState;
   id: string;
   today: DateKey;
   onBack: () => void;
+  onEdit: () => void;
+  onSaved: (s: Saved) => void;
 }) {
   const d = useMemo(() => mandateDetail(state, id, today), [state, id, today]);
   const forms = useMemo(() => effectiveLegalForms(state.legalFormBook), [state.legalFormBook]);
@@ -204,6 +212,10 @@ function Detail({
       <h2>{L.detailTitle(m.id)}</h2>
       {d.duplicate && <p className="box box-warn">{L.detailDuplicate}</p>}
       <p className="box box-info">{L.editHint}</p>
+      <button type="button" className="btn btn-primary" onClick={onEdit} data-testid="edit-open">
+        {E.button}
+      </button>
+      <QuickActions state={state} mandate={m} today={today} onSaved={onSaved} />
       <dl className="facts">
         {rows.map(([k, v]) => (
           <div key={k}>
@@ -257,12 +269,25 @@ function Detail({
           {d.log.map((e, i) => (
             <li key={i}>
               {formatDateDe(e.at)}: {e.text}
-              {logFields(e.record, forms)}
+              {e.kind === 'mandate-edit'
+                ? editLogFields(e.record, state.riskGroups)
+                : logFields(e.record, forms)}
             </li>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+function editLogFields(record: unknown, groups: readonly RiskGroup[]) {
+  const r = record as { fields?: EditChange[]; reason?: unknown } | null;
+  if (!r || !Array.isArray(r.fields)) return null;
+  return (
+    <>
+      <ChangeLines changes={r.fields} groups={groups} />
+      {typeof r.reason === 'string' && <p>{E.logReason(r.reason)}</p>}
+    </>
   );
 }
 
@@ -296,23 +321,60 @@ function logFields(record: unknown, forms: readonly LegalForm[]) {
   );
 }
 
+type View =
+  | { kind: 'list' }
+  | { kind: 'detail'; id: string }
+  | { kind: 'edit'; id: string }
+  | { kind: 'saved'; id: string; saved: Saved };
+
 export function MandateListPage() {
   const { controller, snapshot } = useApp();
   const state = snapshot.state;
   const today = useToday(controller.todayKey);
   const [query, setQuery] = useState<ListQuery>(DEFAULT_QUERY);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [view, setView] = useState<View>({ kind: 'list' });
   const rows = useMemo(() => (state ? mandateRows(state, today) : []), [state, today]);
   const counts = useMemo(() => filterCounts(rows), [rows]);
   const shown = useMemo(() => queryRows(rows, query), [rows, query]);
   if (!state) return null;
-  if (openId !== null)
+  // one live region that is always there: the result of a save is read out from here (the heading of the result gets the focus)
+  const live = (
+    <p role="status" aria-live="polite" data-testid="edit-live" className="live">
+      {view.kind === 'saved' ? `${E.savedTitle}. ${E.savedText(view.saved.info.generation)}` : ''}
+    </p>
+  );
+  if (view.kind !== 'list') {
+    const toDetail = () => setView({ kind: 'detail', id: view.id });
+    const toSaved = (saved: Saved) => setView({ kind: 'saved', id: view.id, saved });
     return (
       <article className="page">
         <h1>{NAV_TEXTS.pages.liste}</h1>
-        <Detail state={state} id={openId} today={today} onBack={() => setOpenId(null)} />
+        {live}
+        {view.kind === 'detail' && (
+          <Detail
+            state={state}
+            id={view.id}
+            today={today}
+            onBack={() => setView({ kind: 'list' })}
+            onEdit={() => setView({ kind: 'edit', id: view.id })}
+            onSaved={toSaved}
+          />
+        )}
+        {view.kind === 'edit' && (
+          <EditMandateView
+            state={state}
+            id={view.id}
+            today={today}
+            onCancel={toDetail}
+            onSaved={toSaved}
+          />
+        )}
+        {view.kind === 'saved' && (
+          <SavedView saved={view.saved} groups={state.riskGroups} onContinue={toDetail} />
+        )}
       </article>
     );
+  }
   return (
     <article className="page">
       <h1>{L.title}</h1>
@@ -385,7 +447,7 @@ export function MandateListPage() {
             <WindowedList
               key={`${query.filter}|${query.search}|${query.sort}|${query.descending}`}
               rows={shown}
-              onOpen={(r) => setOpenId(r.id)}
+              onOpen={(r) => setView({ kind: 'detail', id: r.id })}
             />
           )}
         </>

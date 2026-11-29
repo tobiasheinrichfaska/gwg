@@ -1,4 +1,12 @@
-import type { LegalForm, Mandate, Person, PersonRole, RiskClass, RiskGroup } from './model.ts';
+import type {
+  IdStatus,
+  LegalForm,
+  Mandate,
+  Person,
+  PersonRole,
+  RiskClass,
+  RiskGroup,
+} from './model.ts';
 
 /**
  * Every number and table the rules read. Adding a case = adding data here.
@@ -75,7 +83,10 @@ export const LEGAL_FORMS: readonly LegalForm[] = [
   },
 ];
 
-/** Starting risk groups (a firm edits these). */
+/**
+ * Starting risk groups. A PROPOSAL, not law and not a statement of what a risk group of a firm must be: the firm edits, renames,
+ * re-classes and removes them (`editRiskGroups`, `edit.ts`); a stored state carries its own list.
+ */
 export const DEFAULT_RISK_GROUPS: readonly RiskGroup[] = [
   { id: 'N-01', name: 'Arbeitnehmer und Rentner ohne weitere Einkünfte', riskClass: 'niedrig' },
   { id: 'N-02', name: 'Private Vermietung und Verpachtung im Inland', riskClass: 'niedrig' },
@@ -472,3 +483,51 @@ export const GWG_MANDATE_FIELDS = [
   'lastCheckOn',
 ] as const satisfies readonly (keyof Mandate)[];
 export type GwgMandateField = (typeof GWG_MANDATE_FIELDS)[number];
+
+/* ---------------------------------------------------------------- editing the gwg fields (edit.ts, round 27), starting proposals */
+
+/**
+ * Allowed changes of the identification status (`editMandate`). A change that is not listed is refused with 'bad-transition'.
+ * STARTING PROPOSAL of the firm's process, not law: leer -> unvollstaendig (first request sent) -> vollstaendig (identified);
+ * 'eskalation' after the dunning ladder; 'gekuendigt' only for an INACTIVE mandate (`ID_STATUS_NEEDS_INACTIVE`). A direct
+ * leer -> vollstaendig is allowed (identified on the spot, no request needed). Every change needs a reason anyway; the
+ * steps back (`ID_STATUS_REGRESSIONS`) are only highlighted in the result.
+ */
+export const ID_STATUS_TRANSITIONS: Readonly<Record<IdStatus, readonly IdStatus[]>> = {
+  leer: ['unvollstaendig', 'vollstaendig'],
+  unvollstaendig: ['leer', 'vollstaendig', 'eskalation', 'gekuendigt'],
+  vollstaendig: ['unvollstaendig', 'leer'],
+  eskalation: ['leer', 'unvollstaendig', 'vollstaendig', 'gekuendigt'],
+  gekuendigt: ['leer', 'unvollstaendig'],
+};
+
+/** The steps BACK in the table above (from, to): allowed, highlighted in the result and in the log entry. */
+export const ID_STATUS_REGRESSIONS: readonly (readonly [IdStatus, IdStatus])[] = [
+  ['vollstaendig', 'unvollstaendig'],
+  ['vollstaendig', 'leer'],
+  ['unvollstaendig', 'leer'],
+  ['eskalation', 'leer'],
+  ['gekuendigt', 'leer'],
+  ['gekuendigt', 'unvollstaendig'],
+];
+
+/** Status values that only an INACTIVE mandate may have. */
+export const ID_STATUS_NEEDS_INACTIVE: readonly IdStatus[] = ['gekuendigt'];
+/** Status values that need `firstRequestOn` (the dunning clock runs from it). */
+export const ID_STATUS_NEEDS_FIRST_REQUEST: readonly IdStatus[] = ['unvollstaendig', 'eskalation'];
+/** Status values that need `lastCheckOn` (also enforced by `checkMandate`). */
+export const ID_STATUS_NEEDS_LAST_CHECK: readonly IdStatus[] = ['vollstaendig'];
+/** Status values in which the dunning ladder is shown and a first request can be recorded (a identified or cancelled mandate has nothing to remind). */
+export const DUNNING_ID_STATUSES: readonly IdStatus[] = ['leer', 'unvollstaendig', 'eskalation'];
+
+/** A reason for a change of the gwg fields or the risk groups needs at least this many letters or digits (the longest allowed is `MAX_REASON_LENGTH`). */
+export const EDIT_REASON_MIN_ALNUM = 3;
+
+/** Longest name of a risk group (characters). */
+export const MAX_RISK_GROUP_NAME_LENGTH = 200;
+/** Longest id of a risk group (characters; the same limit the stored state reads). */
+export const MAX_RISK_GROUP_ID_LENGTH = 40;
+/** Syntax of the id of a NEW risk group: one to three capital letters, a hyphen, one to four digits ('X-01', 'HR-120'). An id already stored stays as it is. */
+export const RISK_GROUP_ID_PATTERN = /^[A-Z]{1,3}-[0-9]{1,4}$/;
+/** Most mandate numbers a log entry of a risk group edit lists as a sample (the whole list is in the result). */
+export const MAX_AUDIT_AFFECTED_SAMPLE = 30;

@@ -6,7 +6,7 @@ import {
   auditRecordOf,
   checkMandate,
   daysBetween,
-  dunningStage,
+  mandateDunningStage,
   effectiveLegalForms,
   effectiveRiskClass,
   nextReviewDate,
@@ -98,8 +98,7 @@ export function mandateRows(state: AppState, today: DateKey): MandateRow[] {
     let retentionFrom: DateKey | null = null;
     if (valid) {
       nextReview = status === 'aktiv' ? nextReviewDate(m, groups) : null;
-      dunning =
-        m.active && m.firstRequestOn !== null ? dunningStage(m.firstRequestOn, today) : 'keine';
+      dunning = mandateDunningStage(m, today);
       retentionFrom = !m.active ? retentionDueFrom(m.endedOn) : null;
     }
     const due = dueFlagOf(nextReview, today);
@@ -308,7 +307,7 @@ export function mandateDetail(state: AppState, id: string, today: DateKey): Mand
   if (!row) return null;
   const log: DetailLogEntry[] = [];
   for (const e of state.logs) {
-    if (!e.kind.startsWith('import-merge-')) continue;
+    if (!e.kind.startsWith('import-merge-') && e.kind !== 'mandate-edit') continue;
     const rec = recordMentions(e, id);
     if (rec !== undefined) log.push({ at: e.at, kind: e.kind, text: e.text, record: rec });
   }

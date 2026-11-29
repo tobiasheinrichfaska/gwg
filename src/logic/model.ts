@@ -102,7 +102,12 @@ export type Reason =
   | 'stale-state'
   | 'storage-failed'
   | 'storage-full'
-  | 'bad-checksum';
+  | 'bad-checksum'
+  | 'field-not-editable'
+  | 'bad-transition'
+  | 'bad-edit-reason'
+  | 'bad-risk-group'
+  | 'group-in-use';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
 

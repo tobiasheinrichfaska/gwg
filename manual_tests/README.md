@@ -11,7 +11,7 @@ nur, was eine Person sehen muss.
 
 ## Stand
 
-Das Gerüst der Oberfläche steht (Tresor, Navigation, Infoseite); dazu seit Runde 25 „Mandanten › Import“ und „Mandanten › Liste“; alle anderen Seiten sind Platzhalter. Neue Fälle
+Das Gerüst der Oberfläche steht (Tresor, Navigation, Infoseite); dazu seit Runde 25 „Mandanten › Import“ und „Mandanten › Liste“, seit Runde 27 das Bearbeiten der gwg-Felder und „Pflege › Risikogruppen“; alle anderen Seiten sind Platzhalter. Neue Fälle
 kommen mit den Bildschirmen (Mandantenliste, Aufgaben, Audit, Sicherung). Der Browsertest `node tests/e2e/smoke.mjs`
 prüft vieles davon automatisch (Chromium); die Tests hier prüfen, was nur ein Mensch am Gerät sieht (Gesten, Handy).
 
@@ -22,3 +22,4 @@ prüft vieles davon automatisch (Chromium); die Tests hier prüfen, was nur ein 
 | `01_start.md`                 | Start der Anwendung                                            |
 | `02_tresor_und_navigation.md` | Tresor, Sperre, Neustart, zweiter Tab, Seitenwechsel per Geste |
 | `03_import_und_liste.md`      | CSV einlesen, Abgleich mit Vorschau, Mandantenliste, Handy     |
+| `04_bearbeiten.md`            | gwg-Felder bearbeiten, Schnellaktionen, Risikogruppen, Fristen |

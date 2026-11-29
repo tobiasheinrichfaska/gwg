@@ -1,5 +1,6 @@
 import {
   DEFAULT_RISK_GROUPS,
+  DUNNING_ID_STATUSES,
   DUNNING_STEPS,
   LEGAL_FORMS,
   RETENTION_YEARS,
@@ -75,6 +76,19 @@ export function dunningStage(firstRequestOn: DateKey | null, today: DateKey): Du
   let stage: DunningStage = 'keine';
   for (const step of DUNNING_STEPS) if (elapsed >= step.day) stage = step.stage;
   return stage;
+}
+
+/**
+ * Dunning stage of a MANDATE (round 27): only an ACTIVE mandate whose identification is still open (`DUNNING_ID_STATUSES`: leer,
+ * unvollstaendig, eskalation) is reminded. An identified ('vollstaendig') or cancelled ('gekuendigt') mandate has nothing left
+ * to remind, even though `firstRequestOn` stays as a record. Throws like `dunningStage` for an invalid date.
+ */
+export function mandateDunningStage(
+  m: Pick<Mandate, 'active' | 'idStatus' | 'firstRequestOn'>,
+  today: DateKey,
+): DunningStage {
+  if (!m.active || !DUNNING_ID_STATUSES.includes(m.idStatus)) return 'keine';
+  return dunningStage(m.firstRequestOn, today);
 }
 
 /** First day the records may (must) be deleted: 5 years after the END OF THE CALENDAR YEAR of the end. */

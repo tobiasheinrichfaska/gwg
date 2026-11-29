@@ -61,7 +61,7 @@ Die Datei aufs Handy übertragen (Cloud-Ordner, Kabel, Mail an sich selbst).
 
 - Jede Zeile ist eine Karte mit Nummer, Name, Rechtsform, Status, Risiko („nicht eingestuft“), Identifizierung und Prüftermin; beendete Mandate zeigen „Löschen ab …“ oder „LÖSCHFÄLLIG seit …“ als Text.
 - Die Tastatur verdeckt beim Tippen das Suchfeld nicht; die Zahl „x von y Mandaten“ ändert sich.
-- Die Einzelheiten zeigen alle Felder, Fristen, offene Fälle und Protokolleinträge dieser Nummer und den Hinweis „Bearbeiten folgt“.
+- Die Einzelheiten zeigen alle Felder, Fristen, offene Fälle und Protokolleinträge dieser Nummer und die Schaltfläche „Bearbeiten“ (siehe `04_bearbeiten.md`).
 - Nach dem Neuladen sind die Mandate noch da.
 - Das schwebende Rad verdeckt nur den Rand; am Seitenende lässt sich bis unter das Rad scrollen.
 

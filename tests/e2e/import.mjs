@@ -305,9 +305,9 @@ try {
   await page.getByTestId('mandate-detail').waitFor();
   const detail = await text(page, 'mandate-detail');
   check(
-    'detail: all fields, "Bearbeiten folgt", no issues',
+    'detail: all fields, "Bearbeiten" offered, no issues',
     /Natürliche Person/.test(detail) &&
-      /Bearbeiten folgt/.test(detail) &&
+      /kommen aus DATEV/.test(detail) &&
       /nicht eingestuft/.test(detail),
   );
   await shot(page, 'detail-360');
