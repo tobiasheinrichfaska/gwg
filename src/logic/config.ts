@@ -76,3 +76,28 @@ export const DEFAULT_RISK_GROUPS: readonly RiskGroup[] = [
   { id: 'H-04', name: 'Politisch exponierte Person (PEP)', riskClass: 'hoch' },
   { id: 'H-05', name: 'Bau- und Immobilienbranche', riskClass: 'hoch' },
 ];
+
+/**
+ * Where the person fetches the sanctions list by hand (guided download; decision 2026-11-28: no relay for now).
+ * UNVERIFIED address — check it once by hand; the app never requests it itself, it only shows a link.
+ */
+export const SANCTION_LIST_SOURCE = {
+  label: 'Finanzsanktionsdateien der EU-Kommission (Financial Sanctions Files)',
+  url: 'https://webgate.ec.europa.eu/fsd/fsf',
+} as const;
+
+/**
+ * Checklist a person ticks in the yearly audit before it can be closed (data, so a firm can adapt it later).
+ * Starting proposal from the requirements text; the legal basis of each item is not verified.
+ */
+export const AUDIT_CHECKLIST = [
+  {
+    id: 'regelwerk',
+    text: 'Regelwerk (Risikogruppen, Fristen, Schwellen) für das Jahr geprüft und bestätigt',
+  },
+  { id: 'risikoanalyse', text: 'Risikoanalyse der Kanzlei geprüft und bei Bedarf aktualisiert' },
+  { id: 'hochrisiko', text: 'Hochrisikoländer abgeglichen (Mandanten mit Auslandsbezug)' },
+  { id: 'export', text: 'Stichtags-Export erstellt und sicher abgelegt' },
+] as const;
+
+export const AUDIT_CHECKLIST_IDS: readonly string[] = AUDIT_CHECKLIST.map((i) => i.id);

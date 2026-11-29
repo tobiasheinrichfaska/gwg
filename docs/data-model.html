@@ -20,17 +20,20 @@
   <body>
     <h1>GwG-Pflege – Datenmodell</h1>
     <p class="note">
-      Quelle: <code>src/logic/</code> (Stand 2026-11-23). Bei jeder Änderung des Modells in derselben Sitzung
+      Quelle: <code>src/logic/</code> (Stand 2026-11-28). Bei jeder Änderung des Modells in derselben Sitzung
       neu abgleichen; <code>tests/docs.test.ts</code> prüft, dass jeder Fehlercode und jede Zahl der
       Konfiguration hier steht. Die Datei ist eigenständig (kein Netz, kein Build).
     </p>
 
     <h2>1 Gespeicherte Form (Wurzel)</h2>
     <p>
-      Noch nicht festgelegt: Die Speicherung (Browser-Speicher und Sicherungsdatei, ohne Verschlüsselung durch
-      eine Tresor-Bibliothek) ist offen und kommt mit den Bildschirmen. Bis dahin besteht das Modell aus der
-      Mandantenliste (<code>Mandate[]</code>) und der Konfiguration (Abschnitt 3), die als Daten in
-      <code>src/logic/config.ts</code> liegt.
+      Wurzel ist <code>AppData</code> (Version 1): <code>mandates</code>, <code>persons</code>, <code>groups</code>
+      (Risikogruppen), <code>sanctionChecks</code>, <code>log</code> (Änderungsprotokoll, nur anhängend) und
+      <code>auditsClosed</code> (Jahr → Tag des Abschlusses) und optional <code>auditTicks</code> (Jahr → abgehakte Prüfpunkte der Audit-Checkliste). Gespeichert wird sie verschlüsselt (PBKDF2-SHA-256,
+      600000 Runden, AES-GCM) im Browserspeicher dieses Geräts und im selben Format in der Sicherungsdatei
+      (<code>*.gwg.json</code>). Beim Einlesen gilt eine strenge Prüfung (<code>validateAppData</code>): unbekannte oder
+      fehlende Felder, doppelte Nummern und verwaiste Verweise lehnen die ganze Datei ab (<code>bad-backup</code>).
+      Die Sanktionsliste (öffentlich) liegt getrennt als kompakter Index.
     </p>
 
     <h2>2 Entitäten</h2>
@@ -49,6 +52,29 @@
       <tr><td>firstRequestOn</td><td>Datum oder null</td><td>ja</td><td>Erste Anforderung der Unterlagen; startet die Mahnleiter</td></tr>
       <tr><td>lastCheckOn</td><td>Datum oder null</td><td>ja</td><td>Letzte abgeschlossene Prüfung; Grundlage des nächsten Termins</td></tr>
       <tr><td>endedOn</td><td>Datum oder null</td><td>ja</td><td>Ende des Mandats; nur bei inaktiven Mandaten; startet die Aufbewahrungsfrist</td></tr>
+    </table>
+    <h3>Person (Person zu einem Mandanten)</h3>
+    <table>
+      <tr><th>Feld</th><th>Typ</th><th>Pflicht</th><th>Bedeutung</th></tr>
+      <tr><td>id</td><td>Text</td><td>ja</td><td>Eindeutig, z. B. 10001-1</td></tr>
+      <tr><td>mandateId</td><td>Text</td><td>ja</td><td>Mandant, zu dem die Person gehört; muss existieren</td></tr>
+      <tr><td>role</td><td>PersonRole</td><td>ja</td><td>wirtschaftlich-berechtigter, gesellschafter, gesetzlicher-vertreter, inhaber, sonstige</td></tr>
+      <tr><td>lastName, firstName</td><td>Text</td><td>mind. eines</td><td>Name; Grundlage des Sanktionsabgleichs</td></tr>
+      <tr><td>birth</td><td>JJJJ, JJJJ-MM, JJJJ-MM-TT oder null</td><td>ja</td><td>Geburtsdatum, soweit bekannt</td></tr>
+      <tr><td>birthPlace, nationality</td><td>Text</td><td>ja (leer erlaubt)</td><td>Ergänzende Angaben</td></tr>
+    </table>
+    <h3>SanctionCheck (Abgleichsergebnis)</h3>
+    <table>
+      <tr><th>Feld</th><th>Typ</th><th>Pflicht</th><th>Bedeutung</th></tr>
+      <tr><td>personId, checkedOn, listDate</td><td>Text, Datum, Datum oder null</td><td>ja</td><td>Wer, wann, mit welcher Liste</td></tr>
+      <tr><td>entryId, entryName, similarity</td><td>Text oder null, Text, 0–1</td><td>ja</td><td>Treffer in der Liste; bei „grün“ kein Eintrag</td></tr>
+      <tr><td>result</td><td>gruen | gelb | rot</td><td>ja</td><td>Ampel</td></tr>
+      <tr><td>decision, reason</td><td>offen | ausgeschlossen | bestaetigt, Text</td><td>ja</td><td>Entscheidung eines Menschen; „ausgeschlossen“ bei gelb/rot nur mit Begründung</td></tr>
+    </table>
+    <h3>LogEntry (Protokollzeile)</h3>
+    <table>
+      <tr><th>Feld</th><th>Typ</th><th>Pflicht</th><th>Bedeutung</th></tr>
+      <tr><td>at, mandateId, kind, text</td><td>Zeitstempel, Text oder null, Text, Text</td><td>ja</td><td>Was wann geändert wurde; ohne personenbezogene Namen; bleibt auch nach dem Löschen eines Mandanten</td></tr>
     </table>
     <h3>RiskGroup (Risikogruppe)</h3>
     <table>
@@ -101,6 +127,17 @@
       <tr><td>normalizeName</td><td>(name) =&gt; string</td><td>Kleinschreibung, Umlaute und ß aufgelöst, Satzzeichen entfernt</td></tr>
       <tr><td>nameSimilarity</td><td>(a, b) =&gt; number</td><td>0 bis 1, Wortreihenfolge egal (Levenshtein)</td></tr>
       <tr><td>classifyMatch</td><td>(similarity, clientBirth, listBirth) =&gt; SanctionClass</td><td>Ampel gruen, gelb, rot; nur ein eindeutig anderes Geburtsjahr entlastet automatisch</td></tr>
+      <tr><td>parseCsv, toCsv</td><td>Text &lt;=&gt; Zeilen</td><td>Strenger Leser; Schreiber entschärft Formelzeichen (= + - @)</td></tr>
+      <tr><td>parseMandatesCsv, parsePersonsCsv, previewImport, applyImport</td><td>Import</td><td>Fehlerzeilen mit Grund, Vorschau, Fehlendes nur markiert; selbst gepflegte Felder werden nicht überschrieben</td></tr>
+      <tr><td>parseSanctionList, serializeIndex, deserializeIndex</td><td>Liste</td><td>EU-XML (Format ungeprüft) in kompakten Index</td></tr>
+      <tr><td>screenPerson, screenAll, decideCheck, openChecks, listIsStale</td><td>Abgleich</td><td>Ampel je Person, Entscheidung mit Pflichtbegründung, Alter der Liste</td></tr>
+      <tr><td>emptyAppData, validateAppData, checkPerson</td><td>Daten</td><td>Strenge Prüfung unbekannter Daten</td></tr>
+      <tr><td>sealData, openSealed, sealedFilename</td><td>Sicherung</td><td>Verschlüsseln und Entschlüsseln (WebCrypto)</td></tr>
+      <tr><td>upsertMandate, setIdStatus, recordFirstRequest, recordCheck, classify, setPep, endMandate, reactivate, terminateRelationship, upsertPerson, removePerson, deleteDueMandate, closeAudit, setAuditTick</td><td>(data, …, nowIso) =&gt; Result&lt;AppData&gt;</td><td>Alle Änderungen; jede schreibt eine Protokollzeile</td></tr>
+      <tr><td>mapDatev, previewDatev, applyDatevImport</td><td>DATEV-Abruf =&gt; Mandate, Personen, Probleme</td><td>Zuordnung der DATEV-Objekte (Tabellen <code>DATEV_LEGAL_FORM_MAP</code>, <code>DATEV_ROLE_MAP</code>); Vorschau wie beim CSV-Import</td></tr>
+      <tr><td>fetchAll, fetchOne</td><td>Worker-Schnittstelle v1 (Entwurf)</td><td>Abruf in der festgelegten Reihenfolge, höchstens 4 Anfragen gleichzeitig, Wiederholung bei 406; Testdouble <code>createFakeWorker</code></td></tr>
+      <tr><td>buildTasks</td><td>(data, today, horizonDays?) =&gt; Task[]</td><td>Aufgabenliste mit Dringlichkeit 1–3</td></tr>
+      <tr><td>auditReportRows, auditSummary</td><td>(data, today)</td><td>Stichtags-Export und Kennzahlen samt verwendeten Fristen</td></tr>
       <tr><td>addDays, addMonths, daysBetween, isDateKey</td><td>Kalenderrechnung</td><td>Ohne Zeitzone; „heute“ ist immer ein Parameter</td></tr>
     </table>
 
@@ -114,6 +151,11 @@
       <tr><td>bad-risk-reason</td><td>Begründung zu lang oder mit Steuerzeichen</td></tr>
       <tr><td>bad-status</td><td>„vollstaendig“ ohne Datum der letzten Prüfung</td></tr>
       <tr><td>bad-end</td><td>Ende eingetragen, aber Mandat noch aktiv</td></tr>
+      <tr><td>bad-person</td><td>Person ungültig (Nummer, Name, Rolle oder Geburtsdatum)</td></tr>
+      <tr><td>bad-csv</td><td>Tabellendatei nicht lesbar (Kopfzeile, Trennzeichen, Zeilenform)</td></tr>
+      <tr><td>bad-backup</td><td>Sicherungsdatei beschädigt oder von einer unbekannten Version</td></tr>
+      <tr><td>wrong-password</td><td>Passwort falsch (Entschlüsselung schlug fehl)</td></tr>
+      <tr><td>bad-list</td><td>Sanktionslisten-Datei nicht lesbar</td></tr>
     </table>
 
     <h2>5 Beziehungen</h2>

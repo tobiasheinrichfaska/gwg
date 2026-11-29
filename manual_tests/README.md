@@ -1,7 +1,6 @@
 # Manuelle Tests — GwG-Pflege
 
 Für Menschen am Bildschirm, ohne Programmierkenntnisse. Sie ergänzen die automatischen Tests und prüfen
-nur, was eine Person sehen muss.
 
 ## Vorbereitung
 
@@ -11,11 +10,11 @@ nur, was eine Person sehen muss.
 
 ## Stand
 
-Die Bildschirme sind noch nicht gebaut. Bis dahin gibt es nur den Test MT-01. Neue Fälle kommen mit den
-Bildschirmen (Mandantenliste, Aufgaben, Audit, Sicherung).
+Die Bildschirme stehen seit 2026-11-28; Fälle in `01_start.md` und `02_bedienung.md`.
 
 ## Dateien
 
-| Datei         | Inhalt              |
-| ------------- | ------------------- |
-| `01_start.md` | Start der Anwendung |
+| Datei             | Inhalt                                                         |
+| ----------------- | -------------------------------------------------------------- |
+| `01_start.md`     | Start und Tresor                                               |
+| `02_bedienung.md` | Import, Aufgaben, Mandant, Audit, Sicherung, Sanktionen, Hilfe |
