@@ -40,9 +40,17 @@ import {
   type DocumentStore,
 } from '../src/logic/index.ts';
 import { MAX_STATE_PART_CHARS } from '../src/logic/index.ts';
-import { FailingStore, TODAY, randomMandate, randomState, rng, value } from './storeHelpers.ts';
+import {
+  FailingStore,
+  TODAY,
+  saveNow,
+  randomMandate,
+  randomState,
+  rng,
+  value,
+} from './storeHelpers.ts';
 
-/** The state as the five stored texts: equal texts = equal states, whatever the key order of the objects. */
+/** The state as the six stored texts: equal texts = equal states, whatever the key order of the objects. */
 const texts = (s: AppState) => value(serializeParts(s));
 const sameState = (a: AppState, b: AppState) => expect(texts(a)).toEqual(texts(b));
 
@@ -80,7 +88,7 @@ describe('saveState / loadState', () => {
   it('round trip, generation counts up, only the previous generation is kept', async () => {
     const store = new MemoryStore();
     const a = stateOf(1);
-    const r1 = value(await saveState(store, a));
+    const r1 = value(await saveNow(store, a));
     expect(r1).toEqual({ generation: 1, leftovers: 0 });
     const l1 = await loaded(store);
     expect(l1.recoveredFrom).toBeNull();
@@ -101,7 +109,7 @@ describe('saveState / loadState', () => {
   });
   it('every stored key is a valid blob name', async () => {
     const store = new MemoryStore();
-    value(await saveState(store, stateOf(4)));
+    value(await saveNow(store, stateOf(4)));
     for (const k of store.data.keys()) expect(isStoreKey(k)).toBe(true);
   });
   it('refuses a state that could not be read back, and writes nothing', async () => {
@@ -109,7 +117,7 @@ describe('saveState / loadState', () => {
       const store = new MemoryStore();
       const s = stateOf(5, 3);
       edit(s);
-      expect(await saveState(store, s)).toEqual({ ok: false, reason });
+      expect(await saveNow(store, s)).toEqual({ ok: false, reason });
       expect(store.data.size).toBe(0);
     };
     await bad((s) => void (s.mandates[0]!.riskGroupId = 'X-99'), 'unknown-risk-group');
@@ -130,7 +138,7 @@ describe('saveState / loadState', () => {
     const s = stateOf(6, 0);
     s.legalFormBook = emptyLegalFormBook();
     s.mandates = [{ ...randomMandate(rng(1), 0), legalForm: 'eigene-form' }];
-    expect(await saveState(new MemoryStore(), s)).toEqual({
+    expect(await saveNow(new MemoryStore(), s)).toEqual({
       ok: false,
       reason: 'unknown-legal-form',
     });
@@ -142,7 +150,7 @@ describe('saveState / loadState', () => {
     for (const mode of ['before', 'after'] as const) {
       for (let k = 0; k <= PART_NAMES.length; k++) {
         const store = new FailingStore();
-        value(await saveState(store, A));
+        value(await saveNow(store, A));
         store.puts = 0;
         store.failPutAt = k;
         store.mode = mode;
@@ -163,10 +171,11 @@ describe('saveState / loadState', () => {
   });
   it('an error at any write of the FIRST save: nothing stored, the next save works', async () => {
     const A = stateOf(12);
-    for (let k = 0; k <= PART_NAMES.length; k++) {
+    // writes of a first save: marker, six parts, pointer (positions 0..7); position 8 (marker 'committed') is in storeFirstSave.test.ts
+    for (let k = 0; k <= PART_NAMES.length + 1; k++) {
       const store = new FailingStore();
       store.failPutAt = k;
-      expect((await saveState(store, A)).ok).toBe(false);
+      expect((await saveNow(store, A)).ok).toBe(false);
       expect(value(await loadState(store))).toBeNull();
       store.failPutAt = -1;
       value(await saveState(store, A, { expectedGeneration: 0 }));
@@ -175,23 +184,23 @@ describe('saveState / loadState', () => {
   });
   it('a failing clean-up does not fail the save: leftovers are counted and removed by the next one', async () => {
     const store = new FailingStore();
-    value(await saveState(store, stateOf(13)));
-    value(await saveState(store, stateOf(14)));
+    value(await saveNow(store, stateOf(13)));
+    value(await saveNow(store, stateOf(14)));
     store.failDeleteAt = 0;
-    const r = value(await saveState(store, stateOf(15)));
+    const r = value(await saveNow(store, stateOf(15)));
     expect(r.generation).toBe(3);
     expect(r.leftovers).toBe(1);
     expect([...store.data.keys()].some((k) => k.startsWith('state/g1/'))).toBe(true);
-    const again = value(await saveState(store, stateOf(16)));
+    const again = value(await saveNow(store, stateOf(16)));
     expect(again.leftovers).toBe(0);
     expect([...store.data.keys()].some((k) => k.startsWith('state/g1/'))).toBe(false);
   });
   it('a failing read is a code, never a throw', async () => {
     const store = new MemoryStore();
-    value(await saveState(store, stateOf(17)));
+    value(await saveNow(store, stateOf(17)));
     store.get = () => Promise.reject(new StoreError('storage-failed', 'closed'));
     expect(await loadState(store)).toEqual({ ok: false, reason: 'storage-failed' });
-    expect(await saveState(store, stateOf(18))).toEqual({ ok: false, reason: 'storage-failed' });
+    expect(await saveNow(store, stateOf(18))).toEqual({ ok: false, reason: 'storage-failed' });
     store.get = () => Promise.reject(new Error('anything'));
     expect(await loadState(store)).toEqual({ ok: false, reason: 'storage-failed' });
   });
@@ -201,7 +210,7 @@ describe('saveState / loadState', () => {
         return Promise.reject(new StoreError('storage-full', 'quota'));
       }
     }
-    expect(await saveState(new Full(), stateOf(19))).toEqual({ ok: false, reason: 'storage-full' });
+    expect(await saveNow(new Full(), stateOf(19))).toEqual({ ok: false, reason: 'storage-full' });
   });
 
   describe('damage', () => {
@@ -209,8 +218,8 @@ describe('saveState / loadState', () => {
       const store = new MemoryStore();
       const A = stateOf(20);
       const B = stateOf(21);
-      value(await saveState(store, A));
-      value(await saveState(store, B));
+      value(await saveNow(store, A));
+      value(await saveNow(store, B));
       return { store, A, B };
     };
     const repoint = async (store: MemoryStore, index: number, key: string, text: string) => {
@@ -274,7 +283,7 @@ describe('saveState / loadState', () => {
     });
     it('a damaged first generation without a fallback is an error', async () => {
       const store = new MemoryStore();
-      value(await saveState(store, stateOf(22)));
+      value(await saveNow(store, stateOf(22)));
       store.data.set('state/g1/mandates', 'kaputt');
       expect(await loadState(store)).toEqual({ ok: false, reason: 'bad-checksum' });
     });
@@ -289,10 +298,10 @@ describe('saveState / loadState', () => {
       ]) {
         store.data.set('state/current', bad);
         expect(await loadState(store)).toEqual({ ok: false, reason: 'bad-response' });
-        expect(await saveState(store, stateOf(23))).toEqual({ ok: false, reason: 'bad-response' });
+        expect(await saveNow(store, stateOf(23))).toEqual({ ok: false, reason: 'bad-response' });
       }
       const C = stateOf(24);
-      const r = value(await saveState(store, C, { replaceBroken: true }));
+      const r = value(await saveState(store, C, { expectedGeneration: 0, replaceBroken: true }));
       expect(r.generation).toBe(3); // above every leftover generation
       sameState((await loaded(store)).state, C);
     });
@@ -318,11 +327,18 @@ describe('saveState / loadState', () => {
       const { store } = await twoGenerations();
       store.data.delete('state/current');
       expect(await loadState(store)).toEqual({ ok: false, reason: 'bad-response' });
-      expect(await saveState(store, stateOf(25))).toEqual({ ok: false, reason: 'bad-response' });
+      expect(await saveNow(store, stateOf(25))).toEqual({ ok: false, reason: 'bad-response' });
       const fresh = new MemoryStore();
-      value(await saveState(fresh, stateOf(26)));
+      value(await saveNow(fresh, stateOf(26)));
       fresh.data.delete('state/current');
+      // since round 23 a CONFIRMED first save (marker 'committed') that lost its pointer is no longer "empty"
+      expect(await loadState(fresh)).toEqual({ ok: false, reason: 'bad-response' });
+      expect(await saveNow(fresh, stateOf(26))).toEqual({ ok: false, reason: 'bad-response' });
+      // a store of an older version has no marker: leftovers of generation 1 stay tolerated (compatibility)
+      fresh.data.delete('state/started');
       expect(value(await loadState(fresh))).toBeNull();
+      value(await saveState(fresh, stateOf(26), { expectedGeneration: 'none' }));
+      expect(value(await loadState(fresh))).not.toBeNull();
     });
     it('saving after a recovery drops the broken generation and keeps the good one as fallback', async () => {
       const { store, A } = await twoGenerations();
@@ -348,7 +364,7 @@ describe('saveState / loadState', () => {
   describe('two tabs', () => {
     it('the second writer is stale and nothing is overwritten', async () => {
       const store = new MemoryStore();
-      value(await saveState(store, stateOf(30)));
+      value(await saveNow(store, stateOf(30)));
       const tab1 = await loaded(store);
       const tab2 = await loaded(store);
       const mine = stateOf(31);
@@ -388,7 +404,7 @@ describe('saveState / loadState', () => {
       const rnd = rng(4242);
       for (let run = 0; run < 200; run++) {
         const store = new MemoryStore();
-        value(await saveState(store, stateOf(100 + run)));
+        value(await saveNow(store, stateOf(100 + run)));
         const a = (await loaded(store)).state;
         const b = (await loaded(store)).state;
         const A = { ...stateOf(300 + run), generation: a.generation };
@@ -410,7 +426,7 @@ describe('saveState / loadState', () => {
 
     it('B1 scenario: tab B read g1, tab A saves g2 and g3, B then saves: stale, the generation never runs backwards, g3 survives', async () => {
       const store = new MemoryStore();
-      value(await saveState(store, stateOf(60)));
+      value(await saveNow(store, stateOf(60)));
       const bState = (await loaded(store)).state; // generation 1
       const A2 = stateOf(61);
       const A3 = stateOf(62);
@@ -426,7 +442,7 @@ describe('saveState / loadState', () => {
 
     it('both tabs save five times with reload and retry: every save lands, generations only grow', async () => {
       const store = new MemoryStore();
-      value(await saveState(store, stateOf(70)));
+      value(await saveNow(store, stateOf(70)));
       const seen: number[] = [];
       const worker = async (seed: number) => {
         let done = 0;
@@ -449,7 +465,7 @@ describe('saveState / loadState', () => {
 
     it('the pointer is read again directly before it is written: a change in between is stale', async () => {
       const store = new MemoryStore();
-      value(await saveState(store, stateOf(80)));
+      value(await saveNow(store, stateOf(80)));
       const other = stateOf(81);
       const racing = new MemoryStore();
       for (const [k, v] of store.data) racing.data.set(k, v);
@@ -488,7 +504,7 @@ describe('saveState / loadState', () => {
         }
       }
       const store = new NoLockStore();
-      value(await saveState(store, stateOf(90)));
+      value(await saveNow(store, stateOf(90)));
       const a = (await loaded(store)).state;
       const rs = await Promise.all([
         saveState(store, stateOf(91), { expectedGeneration: a.generation }),
@@ -505,7 +521,7 @@ describe('saveState / loadState', () => {
       }
       const store = new NoLockStore();
       const s = stateOf(95);
-      value(await saveState(store, s));
+      value(await saveNow(store, s));
       sameState((await loaded(store)).state, s);
     });
   });
@@ -529,8 +545,8 @@ describe('saveState / loadState', () => {
         const store = new MemoryStore();
         const A = stateOf(110);
         const B = stateOf(111);
-        value(await saveState(store, A));
-        value(await saveState(store, B));
+        value(await saveNow(store, A));
+        value(await saveNow(store, B));
         const before = new Map(store.data);
         flaky(store, 'state/g2/logs', reason);
         expect(await loadState(store)).toEqual({ ok: false, reason });
@@ -541,8 +557,8 @@ describe('saveState / loadState', () => {
 
     it('a read error while saving is an error and writes nothing', async () => {
       const store = new MemoryStore();
-      value(await saveState(store, stateOf(112)));
-      value(await saveState(store, stateOf(113)));
+      value(await saveNow(store, stateOf(112)));
+      value(await saveNow(store, stateOf(113)));
       const before = new Map(store.data);
       flaky(store, 'state/g2/mandates', 'storage-failed');
       expect(await saveState(store, stateOf(114), { expectedGeneration: 2 })).toEqual({
@@ -555,8 +571,8 @@ describe('saveState / loadState', () => {
     it('the caller forgets `recovered`: the good older generation is still kept as the fallback', async () => {
       const store = new MemoryStore();
       const A = stateOf(115);
-      value(await saveState(store, A));
-      value(await saveState(store, stateOf(116)));
+      value(await saveNow(store, A));
+      value(await saveNow(store, stateOf(116)));
       store.data.set('state/g2/logs', 'kaputt');
       const l = await loaded(store);
       expect(l.recoveredFrom?.reason).toBe('bad-checksum');
@@ -571,9 +587,9 @@ describe('saveState / loadState', () => {
 
     it('the caller sets `recovered` although the current generation is good (after a one-time read error): the good one stays', async () => {
       const store = new MemoryStore();
-      value(await saveState(store, stateOf(118)));
+      value(await saveNow(store, stateOf(118)));
       const B = stateOf(119);
-      value(await saveState(store, B));
+      value(await saveNow(store, B));
       value(await saveState(store, stateOf(120), { expectedGeneration: 2, recovered: true }));
       expect([...store.data.keys()].some((k) => k.startsWith('state/g2/'))).toBe(true);
       store.data.set('state/g3/logs', 'kaputt');
@@ -584,7 +600,7 @@ describe('saveState / loadState', () => {
 
     it('current damaged and no good fallback: saving keeps the damaged generation as it is (nothing readable is deleted)', async () => {
       const store = new MemoryStore();
-      value(await saveState(store, stateOf(121)));
+      value(await saveNow(store, stateOf(121)));
       store.data.set('state/g1/logs', 'kaputt');
       value(await saveState(store, stateOf(122), { expectedGeneration: 1 }));
       expect([...store.data.keys()].some((k) => k.startsWith('state/g1/'))).toBe(true);
@@ -658,7 +674,7 @@ describe('audit log: size and rotation (B3)', () => {
     // the full log does not block the save of the state
     const s = { ...stateOf(130), logs };
     const store = new MemoryStore();
-    value(await saveState(store, s));
+    value(await saveNow(store, s));
     sameState((await loaded(store)).state, s);
     // rotation: the oldest go to the archive, nothing is lost, appending works again
     const r = value(rotateAuditLog(logs, 100));
@@ -765,7 +781,7 @@ describe('records of the other modules as log entries (B4)', () => {
     ]);
     const store = new MemoryStore();
     const s = { ...stateOf(150), logs };
-    value(await saveState(store, s));
+    value(await saveNow(store, s));
     const back = (await loaded(store)).state.logs;
     expect(back).toEqual(logs);
     expect(auditRecordOf(back[0]!)).toEqual({
@@ -965,7 +981,7 @@ describe('emptyAppState', () => {
     const s = emptyAppState(TODAY);
     expect(s.riskGroups).toHaveLength(10);
     const store = new MemoryStore();
-    value(await saveState(store, s));
+    value(await saveNow(store, s));
     sameState((await loaded(store)).state, s);
   });
 });
@@ -978,8 +994,8 @@ describe('fuzz: 2000 states', () => {
     for (let i = 0; i < 2000; i++) {
       const s = randomState(rnd);
       const store = new MemoryStore();
-      if (rnd() < 0.7) value(await saveState(store, randomState(rnd)));
-      value(await saveState(store, s));
+      if (rnd() < 0.7) value(await saveNow(store, randomState(rnd)));
+      value(await saveNow(store, s));
       const l = await loaded(store);
       sameState(l.state, s);
       expect(l.state.mandates).toEqual(s.mandates);
@@ -1039,7 +1055,7 @@ describe('part "issues" (round 22)', () => {
     expect(PART_NAMES).toContain('issues');
     const s = withIssues(3);
     const store = new MemoryStore();
-    value(await saveState(store, s));
+    value(await saveNow(store, s));
     expect([...store.data.keys()].filter((k) => k.startsWith('state/g1/'))).toHaveLength(6);
     expect((await loaded(store)).state.issues).toEqual(s.issues);
     const back = value(await importBackup(value(await exportBackup(s))));
@@ -1085,7 +1101,7 @@ describe('part "issues" (round 22)', () => {
     s.issues = [...s.issues, { ...s.issues[0]!, kind: 'verschwunden' }, { ...s.issues[0]! }];
     expect(serializeParts(s)).toEqual({ ok: false, reason: 'duplicate-id' });
     const store = new MemoryStore();
-    expect(await saveState(store, s)).toEqual({ ok: false, reason: 'duplicate-id' });
+    expect(await saveNow(store, s)).toEqual({ ok: false, reason: 'duplicate-id' });
     expect(store.data.size).toBe(0);
     const legacyShape = { ...stateOf(61, 1) } as Partial<AppState>;
     delete legacyShape.issues; // a caller that forgot the list
@@ -1096,7 +1112,7 @@ describe('part "issues" (round 22)', () => {
     const s = withIssues(2);
     // generation of the first layout: five parts and a pointer that names five
     const store = new MemoryStore();
-    value(await saveState(store, s));
+    value(await saveNow(store, s));
     const p = JSON.parse(store.data.get('state/current')!);
     store.data.delete('state/g1/issues');
     p.current.parts = p.current.parts.slice(0, 5);

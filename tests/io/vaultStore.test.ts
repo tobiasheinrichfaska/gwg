@@ -10,7 +10,7 @@ import {
   type AppState,
   type DocumentStore,
 } from '../../src/logic/index.ts';
-import { randomMandate, randomState, rng, value } from '../storeHelpers.ts';
+import { saveNow, randomMandate, randomState, rng, value } from '../storeHelpers.ts';
 
 async function openVault(env: VaultEnvironment = memoryEnvironment()): Promise<Vault> {
   const vault = createVault(GWG_VAULT_CONFIG, env);
@@ -66,7 +66,7 @@ describe('vaultDocumentStore', () => {
     await expect(store.get('a')).rejects.toMatchObject({ reason: 'storage-failed' });
     await expect(store.put('a', 'x')).rejects.toMatchObject({ reason: 'storage-failed' });
     expect(await loadState(store)).toEqual({ ok: false, reason: 'storage-failed' });
-    expect(await saveState(store, randomState(rng(1), 2))).toEqual({
+    expect(await saveNow(store, randomState(rng(1), 2))).toEqual({
       ok: false,
       reason: 'storage-failed',
     });
@@ -117,11 +117,11 @@ describe('vaultDocumentStore', () => {
     };
     const store = vaultDocumentStore(await openVault(flaky));
     const A = randomState(rng(7), 20);
-    value(await saveState(store, A));
+    value(await saveNow(store, A));
     for (let k = 0; k <= PART_NAMES.length; k++) {
       writes = 0;
       failAfter = k; // the (k+1)-th blob write of the save runs into the quota
-      const r = await saveState(store, randomState(rng(8), 20));
+      const r = await saveNow(store, randomState(rng(8), 20));
       expect(r).toEqual({ ok: false, reason: 'storage-full' });
       const l = value(await loadState(store));
       expect(l?.recoveredFrom).toBeNull();
@@ -154,7 +154,7 @@ describe('state over the vault (end to end)', () => {
     const s: AppState = randomState(rnd, 0);
     s.mandates = Array.from({ length: 2000 }, (_, i) => randomMandate(rnd, i, ['gmbh', 'ug']));
     s.legalFormBook = { version: 1, forms: [], aliasAdditions: [] };
-    const saved = value(await saveState(store, s));
+    const saved = value(await saveNow(store, s));
     expect(saved.generation).toBe(1);
     // the stored keys are valid blob names and the blobs are encrypted (no plain mandate text in the storage)
     for (const k of await store.keys()) expect(isStoreKey(k)).toBe(true);
@@ -181,7 +181,7 @@ describe('state over the vault (end to end)', () => {
     const store = vaultDocumentStore(await openVault(flaky));
     const A = randomState(rng(80), 30);
     const B = randomState(rng(81), 30);
-    value(await saveState(store, A));
+    value(await saveNow(store, A));
     for (let k = 0; k < (PART_NAMES.length + 1) * 3; k++) {
       writes = 0;
       failAt = k;
@@ -204,8 +204,8 @@ describe('state over the vault (end to end)', () => {
     const store: DocumentStore = vaultDocumentStore(vault);
     const A = randomState(rng(90), 10);
     const B = randomState(rng(91), 10);
-    value(await saveState(store, A));
-    value(await saveState(store, B));
+    value(await saveNow(store, A));
+    value(await saveNow(store, B));
     // remove one part of the newest generation behind the vault's back
     await vault.removeBytes('state/g2/mandates');
     const l = value(await loadState(store));
@@ -237,7 +237,7 @@ describe('exclusive lock of the store (B1)', () => {
     vi.stubGlobal('navigator', { locks });
     const vault = await openVault();
     const { store } = value(await startStore(vault));
-    value(await saveState(store, randomState(rng(200), 3)));
+    value(await saveNow(store, randomState(rng(200), 3)));
     expect(names).toEqual(['gwg-store:exclusive', 'gwg-store:exclusive']);
   });
 
@@ -249,7 +249,7 @@ describe('exclusive lock of the store (B1)', () => {
       const env = memoryEnvironment();
       const t1 = vaultDocumentStore(await openVault(env));
       const t2 = vaultDocumentStore(await openVault(env));
-      value(await saveState(t1, randomState(rng(run), 3)));
+      value(await saveNow(t1, randomState(rng(run), 3)));
       const g = value(await loadState(t1))!.state.generation;
       const A = randomState(rng(1000 + run), 3);
       const B = randomState(rng(2000 + run), 3);

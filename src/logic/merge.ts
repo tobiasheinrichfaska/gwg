@@ -105,6 +105,13 @@ export interface MergeOptions {
    * 'vollstaendig' only when the user declared it.
    */
   scope?: MergeScope;
+  /**
+   * `AppState.generation` of the state the stored mandates come from. When given, `applyMerge`/`recordMergeIssues` also refuse a
+   * state of ANOTHER generation ('stale-state'): a merge computed from one load is not applied to a state that was reloaded
+   * meanwhile (decisions or other parts may have changed, the mandates fingerprint alone does not see that). Without it the
+   * merge only checks the mandates; `saveState` still refuses a stale save through its required `expectedGeneration`.
+   */
+  generation?: number;
 }
 
 export interface MergeNote {
@@ -154,6 +161,8 @@ export interface MergeResult {
   notes: MergeNote[];
   /** Fingerprint of the stored stand this merge was computed from; `applyMerge` refuses a different one ('stale-state'). */
   basedOn: string;
+  /** The `generation` option of `mergeImport` (null when none was given); checked by `applyMerge` against `state.generation`. */
+  basedOnGeneration: number | null;
 }
 
 /* ---------------------------------------------------------------- helpers */
@@ -470,6 +479,9 @@ export function mergeImport(
     conflicts: [...conflicts].sort(),
     notes,
     basedOn: mandatesFingerprint(stored),
+    basedOnGeneration: Number.isSafeInteger(options.generation)
+      ? (options.generation as number)
+      : null,
   };
 }
 
@@ -649,7 +661,7 @@ function issuesAfter(
  * change (number, old/new form and duties) and one entry of kind 'import-merge-change' per mandate with a changed DATEV
  * field (number, every field before/after, effects, retention date before/after when the end date or active state
  * changed). Refuses without partial application: 'stale-state' when the stored mandates are not the ones the merge was
- * computed from (`basedOn`); 'duplicate-id' for conflicts or repeated numbers; 'too-large' when the log, the issue list or the
+ * computed from (`basedOn`) or, when `mergeImport` was given the generation, the state is of another generation; 'duplicate-id' for conflicts or repeated numbers; 'too-large' when the log, the issue list or the
  * mandate list is full; the reason of `checkMandate` for a mandate of the result that fails against the state's own groups and
  * legal forms. The generation is NOT raised (`saveState` does that). Decisions, rules and the other parts stay untouched.
  */
@@ -658,6 +670,8 @@ export function applyMerge(state: AppState, merge: MergeResult, today: DateKey):
     return fail('bad-response');
   if (!Array.isArray(state.issues) || !Array.isArray(merge.seenValid)) return fail('bad-response');
   if (merge.basedOn !== mandatesFingerprint(state.mandates)) return fail('stale-state');
+  if (merge.basedOnGeneration != null && merge.basedOnGeneration !== state.generation)
+    return fail('stale-state');
   if (merge.conflicts.length > 0) return fail('duplicate-id');
   if (merge.mandates.length > MAX_STATE_MANDATES) return fail('too-large');
   const ids = new Set<string>();
@@ -700,6 +714,8 @@ export function recordMergeIssues(
   )
     return fail('bad-response');
   if (merge.basedOn !== mandatesFingerprint(state.mandates)) return fail('stale-state');
+  if (merge.basedOnGeneration != null && merge.basedOnGeneration !== state.generation)
+    return fail('stale-state');
   if (!isDateKey(today)) return fail('bad-date');
   const next = issuesAfter(merge, state.issues, today);
   if (next.issues.length > MAX_ISSUES) return fail('too-large');

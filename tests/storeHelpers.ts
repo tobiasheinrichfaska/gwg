@@ -20,6 +20,9 @@ import {
   type Relation,
   type RelevanceDecision,
   type Result,
+  type SaveOptions,
+  type DocumentStore,
+  saveState,
 } from '../src/logic/index.ts';
 
 export const TODAY = '2026-11-29';
@@ -204,4 +207,31 @@ export function randomState(rnd: () => number, nMandates = Math.floor(rnd() * 8)
     };
   });
   return s;
+}
+
+/** The generation the stored pointer names (0 when there is none or it cannot be read): what a caller that loaded just now would pass. */
+export async function currentGeneration(store: DocumentStore): Promise<number> {
+  try {
+    const t = await store.get('state/current');
+    if (t === null) return 0;
+    const g = (JSON.parse(t) as { current?: { generation?: unknown } }).current?.generation;
+    return typeof g === 'number' ? g : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * `saveState` for tests that are not about concurrency: the caller "just loaded", so `expectedGeneration` is the stored one.
+ * (Production code passes `state.generation` of its own load; there is no default any more.)
+ */
+export async function saveNow(
+  store: DocumentStore,
+  state: AppState,
+  options: Partial<SaveOptions> = {},
+) {
+  return saveState(store, state, {
+    expectedGeneration: await currentGeneration(store),
+    ...options,
+  });
 }

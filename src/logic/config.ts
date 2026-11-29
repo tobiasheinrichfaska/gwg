@@ -418,6 +418,8 @@ export const STORE_LOCK_NAME = 'store';
 export const MAX_STATE_PART_CHARS = 100_000_000;
 /** Longest backup text `importBackup` reads (characters); more = `too-large`. */
 export const MAX_BACKUP_CHARS = 250_000_000;
+/** Longest audit archive text (`exportAuditArchive`/`importAuditArchive`, characters): a full log (`MAX_AUDIT_LOG_CHARS`) plus the frame. */
+export const MAX_AUDIT_ARCHIVE_CHARS = 21_000_000;
 
 /**
  * Who owns which field of a `Mandate` when a new import is merged with the stored stand (`mergeImport`, `merge.ts`).

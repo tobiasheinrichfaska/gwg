@@ -27,7 +27,7 @@ import {
   type WorkerResponse,
 } from '../src/logic/index.ts';
 import { mandate } from './helpers.ts';
-import { TODAY, randomMandate, randomState, rng, value } from './storeHelpers.ts';
+import { TODAY, saveNow, randomMandate, randomState, rng, value } from './storeHelpers.ts';
 
 const G = DEFAULT_RISK_GROUPS;
 const HEADER = 'Mandantennummer;Name;Rechtsform;Status;Mandatsende';
@@ -456,7 +456,7 @@ describe('applyMerge', () => {
       ...m,
       legalForm: i % 2 === 0 ? 'gmbh' : m.legalForm,
     }));
-    const saved = value(await saveState(store, s0));
+    const saved = value(await saveNow(store, s0));
     const loaded = value(await loadState(store))!.state;
     const rows: Row[] = loaded.mandates.map((m, i): Row => {
       const ended = m.endedOn ?? undefined;

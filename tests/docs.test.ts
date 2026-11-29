@@ -254,6 +254,8 @@ describe('docs/data-model.html against the code', () => {
       'vaultDocumentStore',
       'startStore',
       'GWG_VAULT_CONFIG',
+      'auditArchiveFileName',
+      'MAX_AUDIT_ARCHIVE_CHARS',
     ])
       expect(html).toContain(`<td>${f}</td>`);
     for (const t of [
@@ -261,6 +263,7 @@ describe('docs/data-model.html against the code', () => {
       'exportBackup, importBackup',
       'isStoreKey, isStorePrefix',
       'logFormChange, logQuestion, logWithdraw, logFormRemoval',
+      'exportAuditArchive, importAuditArchive',
     ])
       expect(html).toContain(`<td>${t}</td>`);
     for (const t of [
@@ -274,6 +277,10 @@ describe('docs/data-model.html against the code', () => {
       'gwg-store',
       'STORE_LOCK_NAME',
       'Rückfall-Regel',
+      'state/started',
+      'gwg-audit-archive',
+      'basedOnGeneration',
+      'sehr großer Abgleich',
       'WEITERHIN ein Tab je App',
     ])
       expect(html).toContain(t);

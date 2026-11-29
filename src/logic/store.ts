@@ -1,5 +1,6 @@
 import {
   DEFAULT_RISK_GROUPS,
+  MAX_AUDIT_ARCHIVE_CHARS,
   MAX_AUDIT_LOG,
   MAX_AUDIT_LOG_CHARS,
   MAX_AUDIT_LOG_DATA_KEYS,
@@ -53,7 +54,7 @@ import { isDateKey } from './time.ts';
 
 /*
  * Storage layer without any I/O of its own: the logic only knows the interface `DocumentStore`. An adapter (src/io)
- * puts it on `local-vault` blobs. The state is cut into five parts; a save writes all parts of a NEW generation under
+ * puts it on `local-vault` blobs. The state is cut into six parts; a save writes all parts of a NEW generation under
  * their own keys first and only then the small pointer `state/current`, so a crash or an error at any write leaves the
  * old state readable. Every read goes through the strict parsers; there is no silent partial load.
  *
@@ -688,6 +689,15 @@ export function serializeParts(state: AppState): Result<StateParts> {
 /* ---------------------------------------------------------------- pointer (manifest) */
 
 const POINTER_KEY = 'state/current';
+/**
+ * Marker of the FIRST save (audit round 23): written BEFORE the first part of a first save with the text 'pending' and
+ * set to 'committed' after the pointer exists. 'pending' without a pointer = the leftovers are of a first save that never
+ * committed (nothing was ever confirmed: an empty store that needs cleaning). 'committed' without a pointer = the pointer was
+ * lost (suspected data loss: 'bad-response'). No marker = a store of an older version (see `loadState`).
+ */
+const MARKER_KEY = 'state/started';
+const MARKER_PENDING = 'pending';
+const MARKER_COMMITTED = 'committed';
 const partKey = (generation: number, name: PartName) => `state/g${generation}/${name}`;
 const GEN_KEY = /^state\/g(\d+)\//;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -805,16 +815,23 @@ async function loadGeneration(store: DocumentStore, manifest: Manifest): Promise
  * the pointer's checksum and the strict parsers; a current generation with damaged CONTENT (checksum, missing or invalid
  * part) falls back to the previous one and says so in `recoveredFrom`; a failing read ('storage-failed', 'storage-full')
  * is returned as that error and never leads to a fallback. If neither is usable the code of the current one comes back: no partial state, ever.
- * A missing pointer is only "nothing stored" when at most generation 1 left parts behind (a first save that never
- * finished); newer parts without a pointer are 'bad-response' (the pointer was lost, the data may still be there).
+ * A missing pointer is "nothing stored" only when no generation was ever confirmed: the marker `state/started` says
+ * 'pending' (a first save began and never committed; any number of failed first attempts), or, for a store of an older
+ * version without a marker, at most generation 1 left parts behind. A marker 'committed' without a pointer, or
+ * newer parts without a marker, are 'bad-response' (the pointer was lost, the data may still be there).
  * The returned state carries the stored pointer's generation: pass it as `expectedGeneration` when saving.
  */
 export async function loadState(store: DocumentStore): Promise<Result<LoadedState | null>> {
   const p = await safeGet(store, POINTER_KEY);
   if (!p.ok) return p;
   if (p.value === null) {
+    const mk = await safeGet(store, MARKER_KEY);
+    if (!mk.ok) return mk;
+    if (mk.value === MARKER_PENDING) return ok(null); // leftovers of a first save that never committed
+    if (mk.value !== null) return fail('bad-response'); // 'committed' (pointer lost) or an unknown marker
     const keys = await safeKeys(store, 'state/');
     if (!keys.ok) return keys;
+    // no marker (store of an older version): only leftovers of generation 1 are tolerated
     return Math.max(0, ...generationsOf(keys.value)) <= 1 ? ok(null) : fail('bad-response');
   }
   const pointer = parsePointer(p.value);
@@ -839,8 +856,12 @@ export async function loadState(store: DocumentStore): Promise<Result<LoadedStat
 /* ---------------------------------------------------------------- save */
 
 export interface SaveOptions {
-  /** The generation the caller based its state on (0 = nothing stored). Another value = 'stale-state', nothing written. */
-  expectedGeneration?: number;
+  /**
+   * REQUIRED: the generation the caller based its state on (`state.generation` of what `loadState` returned), or 'none' for
+   * the very first save into an EMPTY store (same as 0). Another value, a missing or an invalid one (a JS caller that
+   * forgets it) = 'stale-state', nothing written: there is no "last writer wins" any more.
+   */
+  expectedGeneration: number | 'none';
   /**
    * Advisory only, kept for callers: `saveState` does NOT rely on it. It reads and checks the stored current generation
    * itself and keeps the good one as the fallback (a forgotten flag after a recovery, or a flag set after a one-time read
@@ -872,18 +893,30 @@ export interface SaveInfo {
  * the pointer write and lose a state: ONE TAB PER APP. The stored current generation is read and verified before it
  * becomes the fallback: a good one is kept as `previous`; a content-damaged one is replaced by the stored previous (if
  * that is good); a failing read is an error ('storage-failed'/'storage-full'), nothing is written.
- * Codes: 'stale-state', 'storage-full', 'storage-failed', 'bad-response' (pointer unreadable, no `replaceBroken`), and every
- * code of `serializeParts` for a state that could not be loaded again.
+ * Codes: 'stale-state' (also a missing or invalid `expectedGeneration`), 'storage-full', 'storage-failed', 'bad-response' (pointer
+ * unreadable or lost, no `replaceBroken`), and every code of `serializeParts` for a state that could not be loaded again.
+ *
+ * First saves (audit round 23): without any pointer the leftovers of earlier failed first saves were NEVER confirmed. A first
+ * save removes them (a failing delete is an error, nothing is written), writes the marker `state/started` ('pending') before the
+ * first part, starts again at generation 1 and sets the marker to 'committed' after the pointer. So two failed first saves in a
+ * row leave an empty store that `loadState` reads as `null` and the next save completes. A lost pointer is told apart by that
+ * marker ('committed' = was confirmed = 'bad-response'). Limit: a store written before the marker existed has none, and there
+ * a lost pointer with generation 1 only is still read as empty (as before); and if setting 'committed' fails (`leftovers`) a
+ * later pointer loss before the next save looks like a failed first save.
  */
 export async function saveState(
   store: DocumentStore,
   state: AppState,
-  options: SaveOptions = {},
+  options: SaveOptions,
 ): Promise<Result<SaveInfo>> {
   if (!isRecord(state) || typeof state.savedOn !== 'string' || !isDateKey(state.savedOn))
     return fail('bad-date');
   const parts = serializeParts(state);
   if (!parts.ok) return parts;
+  // a missing or invalid declaration never means "overwrite whatever is stored"
+  const eg = options?.expectedGeneration;
+  if (eg !== 'none' && !(typeof eg === 'number' && Number.isSafeInteger(eg) && eg >= 0))
+    return fail('stale-state');
   if (typeof store.withExclusive !== 'function')
     return saveLocked(store, state, parts.value, options);
   try {
@@ -906,6 +939,8 @@ async function saveLocked(
   let pointer: Pointer | null = null;
   let storedGeneration = 0;
   let base: number;
+  /** A first save without any confirmed generation: leftovers are removed and the numbering starts at 1. */
+  let fresh = false;
   const all = await safeKeys(store, 'state/');
   if (!all.ok) return all;
   const found = generationsOf(all.value);
@@ -919,13 +954,19 @@ async function saveLocked(
       base = Math.max(0, ...found);
     } else return parsed;
   } else {
-    // no pointer: only the leftovers of a first save that never finished are tolerated (see loadState)
+    // no pointer: only leftovers of a first save that was never confirmed are tolerated (see loadState)
+    const mk = await safeGet(store, MARKER_KEY);
+    if (!mk.ok) return mk;
     const top = Math.max(0, ...found);
-    if (top > 1 && options.replaceBroken !== true) return fail('bad-response');
-    base = top;
+    const unconfirmed = mk.value === MARKER_PENDING || (mk.value === null && top <= 1);
+    if (unconfirmed) {
+      fresh = true;
+      base = 0;
+    } else if (options.replaceBroken === true) base = top;
+    else return fail('bad-response');
   }
-  if (options.expectedGeneration !== undefined && options.expectedGeneration !== storedGeneration)
-    return fail('stale-state');
+  const eg = options.expectedGeneration === 'none' ? 0 : options.expectedGeneration;
+  if (eg !== storedGeneration) return fail('stale-state');
 
   // which stored generation becomes the fallback: decided by reading, not by what the caller says
   let previous: Manifest | null = null;
@@ -944,6 +985,11 @@ async function saveLocked(
   const generation = base + 1;
   const infos: PartInfo[] = [];
   try {
+    if (fresh) {
+      // never confirmed leftovers (failed first saves) are removed; the marker goes first, before any part
+      for (const k of all.value.filter((x) => GEN_KEY.test(x))) await store.delete(k);
+      await store.put(MARKER_KEY, MARKER_PENDING);
+    }
     for (const name of PART_NAMES) {
       const text = parts[name];
       infos.push({ name, chars: text.length, sha256: await sha256Hex(text) });
@@ -959,6 +1005,12 @@ async function saveLocked(
     await store.put(POINTER_KEY, JSON.stringify({ format: 'gwg-state', version: 1, ...next }));
     // from here the new generation is the state: failures below only leave garbage behind
     let leftovers = 0;
+    try {
+      if ((await store.get(MARKER_KEY)) !== MARKER_COMMITTED)
+        await store.put(MARKER_KEY, MARKER_COMMITTED);
+    } catch {
+      leftovers++; // a later save sets it again
+    }
     const keepPrevious = previous ? previous.generation : -1;
     let stale: string[] = [];
     try {
@@ -1004,7 +1056,7 @@ export function backupFileName(createdOn: DateKey): Result<string> {
 }
 
 /**
- * One JSON document {format, version, createdOn, notice, parts, checksum}: the five part texts as strings plus a SHA-256
+ * One JSON document {format, version, createdOn, notice, parts, checksum}: the six part texts as strings plus a SHA-256
  * over their lengths and hashes. UNENCRYPTED by decision; the checksum detects damage, not manipulation. The state is
  * validated first (as for a save): a state that could not be read back is refused. Never throws.
  */
@@ -1076,6 +1128,94 @@ export async function importBackup(text: string): Promise<Result<AppState>> {
   const parsed = parseParts(parts);
   if (!parsed.ok) return parsed;
   return ok({ ...parsed.value, savedOn: d.createdOn, generation: 0 });
+}
+
+/* ---------------------------------------------------------------- audit archive file */
+
+export const AUDIT_ARCHIVE_FORMAT = 'gwg-audit-archive';
+export const AUDIT_ARCHIVE_NOTICE =
+  'UNVERSCHLUESSELTES Archiv alter Pruefprotokoll-Eintraege (kann Mandantennummern und Namen enthalten). Das Tool verschluesselt diese Datei nicht; Ablage, Zugriff und Loeschung sind Aufgabe des nachgelagerten Prozesses.';
+
+async function archiveChecksum(createdOn: string, entriesText: string): Promise<string> {
+  return sha256Hex(
+    [
+      AUDIT_ARCHIVE_FORMAT,
+      '1',
+      createdOn,
+      `${entriesText.length}:${await sha256Hex(entriesText)}`,
+    ].join('\n'),
+  );
+}
+
+/** `gwg-audit-archive-<date>.gwg.json`; `*.gwg.json` is blocked in .gitignore. */
+export function auditArchiveFileName(createdOn: DateKey): Result<string> {
+  return isDateKey(createdOn) ? ok(`gwg-audit-archive-${createdOn}.gwg.json`) : fail('bad-date');
+}
+
+/**
+ * The `archived` entries of `rotateAuditLog` as one file text {format, version, createdOn, notice, entries, checksum} (SHA-256
+ * over the entries text; detects damage, not manipulation). UNENCRYPTED by decision (Tobias), like the backup. Every entry is
+ * checked like on appending; more than `MAX_AUDIT_LOG` entries or `MAX_AUDIT_LOG_CHARS` characters is 'too-large'. The CALLER
+ * must put this file away BEFORE it saves the rotated state: after that save the archived entries exist nowhere else. Never throws.
+ */
+export async function exportAuditArchive(
+  archived: readonly AuditLogEntry[],
+  createdOn: DateKey,
+): Promise<Result<string>> {
+  if (!isDateKey(createdOn)) return fail('bad-date');
+  if (!Array.isArray(archived)) return fail('bad-response');
+  const checked = appendAuditLogs([], archived);
+  if (!checked.ok) return checked;
+  try {
+    const entriesText = JSON.stringify(checked.value);
+    const checksum = await archiveChecksum(createdOn, entriesText);
+    const text = `{"format":${JSON.stringify(AUDIT_ARCHIVE_FORMAT)},"version":1,"createdOn":${JSON.stringify(createdOn)},"notice":${JSON.stringify(AUDIT_ARCHIVE_NOTICE)},"entries":${entriesText},"checksum":"${checksum}"}`;
+    return text.length > MAX_AUDIT_ARCHIVE_CHARS ? fail('too-large') : ok(text);
+  } catch (e) {
+    return fail(reasonOf(e));
+  }
+}
+
+/**
+ * Strict reader of an audit archive: size ('too-large'), JSON, exactly the known keys (`__proto__` and any extra key is
+ * 'bad-response'), version 1, date, checksum ('bad-checksum'), every entry through the entry check. Changes nothing: the entries
+ * can be shown or appended again with `appendAuditLogs` (if the log has room).
+ */
+export async function importAuditArchive(
+  text: string,
+): Promise<Result<{ createdOn: DateKey; entries: AuditLogEntry[] }>> {
+  if (typeof text === 'string' && text.length > MAX_AUDIT_ARCHIVE_CHARS) return fail('too-large');
+  const j = parseJson(text, MAX_AUDIT_ARCHIVE_CHARS);
+  if (!j.ok) return j;
+  const d = j.value;
+  if (
+    !isRecord(d) ||
+    !exactKeys(d, ['format', 'version', 'createdOn', 'notice', 'entries', 'checksum'])
+  )
+    return fail('bad-response');
+  if (d.format !== AUDIT_ARCHIVE_FORMAT || d.version !== 1) return fail('bad-response');
+  if (typeof d.createdOn !== 'string' || !isDateKey(d.createdOn)) return fail('bad-date');
+  if (typeof d.notice !== 'string' || d.notice.length > 2000) return fail('bad-response');
+  if (typeof d.checksum !== 'string' || !HEX64.test(d.checksum)) return fail('bad-checksum');
+  if (!Array.isArray(d.entries)) return fail('bad-response');
+  if (d.entries.length > MAX_AUDIT_LOG) return fail('too-large');
+  let sum: string;
+  try {
+    sum = await archiveChecksum(d.createdOn, JSON.stringify(d.entries));
+  } catch (e) {
+    return fail(reasonOf(e));
+  }
+  if (sum !== d.checksum) return fail('bad-checksum');
+  const entries: AuditLogEntry[] = [];
+  let chars = 0;
+  for (const e of d.entries as unknown[]) {
+    const r = checkLogEntry(e);
+    if (!r.ok) return r;
+    chars += entryChars(r.value);
+    if (chars > MAX_AUDIT_LOG_CHARS) return fail('too-large');
+    entries.push(r.value);
+  }
+  return ok({ createdOn: d.createdOn, entries });
 }
 
 /* ---------------------------------------------------------------- comparison */
