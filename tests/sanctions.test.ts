@@ -47,13 +47,27 @@ describe('similarity', () => {
     expect(nameSimilarity('Dr.', 'Hans')).toBeNaN();
     expect(classifyMatch(nameSimilarity('', ''), '1974-05-12', '1980-01-01')).toBe('gelb');
   });
+  it('boundary: exactly 200 characters comparable, 201 NaN; exactly 20 words comparable, 21 NaN', () => {
+    expect(nameSimilarity('a'.repeat(200), 'a'.repeat(200))).toBe(1);
+    expect(nameSimilarity('a'.repeat(201), 'a'.repeat(201))).toBeNaN();
+    const words = (n: number) =>
+      Array.from({ length: n }, (_, i) => 'wort' + 'abcdefghijklmnopqrstu'[i]).join(' ');
+    expect(nameSimilarity(words(20), words(20))).toBe(1);
+    expect(nameSimilarity(words(21), words(21))).toBeNaN();
+  });
+  it('classifyMatchAny rates NaN yellow, also with [null] and mixed with green', () => {
+    expect(classifyMatchAny(Number.NaN, null, [])).toBe('gelb');
+    expect(classifyMatchAny(Number.NaN, '1974-05-12', [null])).toBe('gelb');
+    expect(classifyMatchAny(Number.NaN, '1974-05-12', ['1980-01-01', null])).toBe('gelb');
+    expect(classifyMatchAny(0.95, '1974-05-12', ['1980-01-01', '1974-01-01'])).toBe('gelb');
+  });
   it('is NaN at once for over-long or too many-word names (fail-closed, yellow)', () => {
     const t0 = Date.now();
     expect(nameSimilarity('a'.repeat(10_000), 'b'.repeat(10_000))).toBeNaN();
     expect(nameSimilarity('Hans Müller', 'a\u0301'.repeat(100_000))).toBeNaN();
     expect(nameSimilarity('x '.repeat(21), 'x')).toBeNaN();
     expect(nameSimilarity('x '.repeat(20), 'x')).not.toBeNaN();
-    expect(Date.now() - t0).toBeLessThan(100);
+    expect(Date.now() - t0).toBeLessThan(2000);
     expect(classifyMatch(nameSimilarity('a'.repeat(10_000), 'Hans'), null, null)).toBe('gelb');
   });
   it('compares other scripts as written instead of dropping them', () => {

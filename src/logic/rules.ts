@@ -114,7 +114,11 @@ export interface AuditExceptions {
   stalled: Mandate[];
   /** Active, identified, periodic review overdue `today`. */
   overdue: Mandate[];
-  /** Active, but the record itself fails `checkMandate` (unknown group, bad status, …): never silently clean. */
+  /**
+   * Active, but the record itself fails `checkMandate` (unknown group, bad status, …), has `lastCheckOn` or
+   * `firstRequestOn` after `today` (data error), or is classified and identified but has no computable next review date
+   * (e.g. `lastCheckOn` ≥ 2199): never silently clean.
+   */
   invalid: Mandate[];
 }
 
@@ -129,7 +133,15 @@ export function auditExceptions(
   const invalid: Mandate[] = [];
   for (const m of mandates) {
     if (m.active === false) continue;
-    (checkMandate(m, groups).ok ? valid : invalid).push(m);
+    if (!checkMandate(m, groups).ok) {
+      invalid.push(m);
+      continue;
+    }
+    // Dates after `today` are typos (e.g. 2052 for 2025); `checkMandate` has no `today` and accepts them.
+    const future = (d: DateKey | null) => d !== null && d > today;
+    const noReviewDate =
+      m.idStatus === 'vollstaendig' && m.riskGroupId !== null && nextReviewDate(m, groups) === null;
+    (future(m.lastCheckOn) || future(m.firstRequestOn) || noReviewDate ? invalid : valid).push(m);
   }
   return {
     invalid,

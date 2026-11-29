@@ -139,9 +139,10 @@ function isCjk(tokens: string[]): boolean {
  * word of the shorter name (2+ letters in total) is contained in the longer one, or has a partner of 66 %
  * similarity (word of 3+ letters), the result is at least the "possible" threshold, so a partial name
  * always gets a human look. Mostly-CJK names: 60 % similarity is enough for that.
- * A raw name longer than MAX_NAME_LENGTH or with more than MAX_NAME_TOKENS words is also NaN (checked
- * before anything is normalized or compared; fail-closed: yellow, never green). normalizeName itself does
- * not truncate.
+ * Also NaN (fail-closed: yellow, never green): a raw name longer than MAX_NAME_LENGTH characters (checked
+ * BEFORE normalization, on the raw string) or with more than MAX_NAME_TOKENS words (checked AFTER
+ * normalization, on the tokens). Callers must never compare the result directly with >= or <; only
+ * classifyMatch/classifyMatchAny, which rate NaN as yellow. normalizeName itself does not truncate.
  */
 export function nameSimilarity(a: string, b: string): number {
   if (a.length > MAX_NAME_LENGTH || b.length > MAX_NAME_LENGTH) return Number.NaN;

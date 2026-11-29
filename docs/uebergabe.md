@@ -16,7 +16,8 @@ Stufe 1: **nur Listen und Fristen**, keine Schreiben/PDF. Rein lokal: **kein `de
   Rechtsform → Prüftyp A/B/C und `registerLookup`, Risikoklasse (PEP immer hoch), rollierender Prüftermin
   (`addMonths` begrenzt Monatsenden), Mahnleiter 14/28/42 Tage, Löschfälligkeit (1. Januar des
   Beendigungsjahres + 6), fünf Ausnahmelisten des Jahresaudits (unklassifiziert, unidentifiziert, hängend, überfällig und `invalid` für Mandate, die `checkMandate` nicht besteht; fail-closed), Sanktions-Ampel.
-  Die Logik wurde in den Audit-Runden 1-4 gehärtet (u. a. Sanktions-Normalisierung, Fehlerfälle, ungültige Gruppenkonfiguration).
+  Die Logik wurde in den Audit-Runden 1-6 gehärtet (u. a. Sanktions-Normalisierung, Fehlerfälle, ungültige Gruppenkonfiguration).
+  Stand Runde 6: `auditExceptions` meldet Zukunftsdaten und nicht berechenbare Prüftermine als `invalid`; `nameSimilarity`-NaN-Vertrag dokumentiert und getestet.
 - Alle Zahlen und Tabellen als Daten in `src/logic/config.ts`. **Startvorschlag, kein Gesetz.**
 - `docs/data-model.html` (Test `tests/docs.test.ts` bindet Fehlercodes und Zahlen an den Code),
   `FEATURES_REQUIRED.md`, `manual_tests/`, `CLAUDE.md`, Workspace-Eintrag in beiden `CLAUDE.md`.

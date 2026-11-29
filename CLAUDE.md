@@ -117,7 +117,10 @@ session the model changes.
   vorher `checkMandate`); `nextReviewDate`/`retentionDueFrom` liefern `null`, wenn das ERGEBNIS kein gültiger
   Key ist, `retentionDueFrom` auch bei ungültigem Eingabedatum. Mandate mit `lastCheckOn` ab ca. 2199 haben
   daher kein Prüfdatum. `nameSimilarity` liefert NaN (gelb) bei Namen über `MAX_NAME_LENGTH` Zeichen oder mit
-  mehr als `MAX_NAME_TOKENS` Wörtern; `normalizeName` kappt nicht. `lastCheckOn`/`firstRequestOn` in der Zukunft werden akzeptiert, ebenso `endedOn` vor
-  `lastCheckOn`. `DISCREPANCY_RECHECK_DAYS` hat noch keine Regel. `LEGAL_FORMS` kennt nur 13 Formen (eG, SE,
+  mehr als `MAX_NAME_TOKENS` Wörtern (Länge vor, Wortzahl nach der Normalisierung); Aufrufer dürfen das Ergebnis
+  NIE direkt mit `>=`/`<` vergleichen, nur über `classifyMatch`/`classifyMatchAny` (NaN = gelb); `normalizeName`
+  kappt nicht. `checkMandate` (ohne `today`) akzeptiert `lastCheckOn`/`firstRequestOn` in der Zukunft, ebenso `endedOn` vor
+  `lastCheckOn`; `auditExceptions` legt Mandate mit solchen Zukunftsdaten (nach `today`) sowie identifizierte Mandate
+  ohne berechenbaren Prüftermin in `invalid`. `DISCREPANCY_RECHECK_DAYS` hat noch keine Regel. `LEGAL_FORMS` kennt nur 13 Formen (eG, SE,
   GmbH & Co. KG fehlen: rechtliche Einordnung offen, Entscheidung Tobias). PEP/H-04-Redundanz ungeprüft; nicht
   eingetragener Verein ungeklärt.

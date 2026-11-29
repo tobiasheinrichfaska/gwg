@@ -201,6 +201,26 @@ describe('yearly audit exceptions', () => {
     expect(e.invalid.map((m) => m.id)).toEqual(['a', 'b', 'c']);
     expect(auditIsClean(e)).toBe(false);
   });
+  it('puts identified mandates without computable review date (lastCheckOn 2199-12-31) into invalid', () => {
+    const m = mandate({ id: 'far', lastCheckOn: '2199-12-31' });
+    const e = auditExceptions([m], today);
+    expect(e.invalid).toEqual([m]);
+    expect(e.overdue).toEqual([]);
+    expect(auditIsClean(e)).toBe(false);
+  });
+  it('puts lastCheckOn / firstRequestOn after today into invalid (typo 2052 for 2025)', () => {
+    const a = mandate({ id: 'a', lastCheckOn: '2052-01-15' });
+    const b = mandate({
+      id: 'b',
+      idStatus: 'leer',
+      lastCheckOn: null,
+      firstRequestOn: '2052-01-15',
+    });
+    const c = mandate({ id: 'c', lastCheckOn: today });
+    const e = auditExceptions([a, b, c], today);
+    expect(e.invalid.map((m) => m.id)).toEqual(['a', 'b']);
+    expect(e.unidentified).toEqual([]);
+  });
   it('looks at every mandate whose active flag is not exactly false; foreign values are invalid', () => {
     const odd = [undefined, null, 0, 'false', 'true', 1].map((a, i) =>
       mandate({ id: `x${i}`, active: a as never, idStatus: 'leer' }),
