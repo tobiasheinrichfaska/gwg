@@ -3,6 +3,7 @@ import {
   DEFAULT_MERGE_SCOPE,
   MAX_ISSUES,
   MAX_ISSUE_TEXT,
+  MERGE_ISSUE_KINDS,
   type MergeIssueKind,
   type MergeScope,
   GWG_MANDATE_FIELDS,
@@ -24,6 +25,7 @@ import {
   type RiskGroup,
 } from './model.ts';
 import type { ImportResult } from './import.ts';
+import { checkEditReason } from './edit.ts';
 import { checkMandate, retentionDueFrom } from './rules.ts';
 import {
   appendAuditLogs,
@@ -734,4 +736,52 @@ export function recordMergeIssues(
   ]);
   if (!logs.ok) return logs;
   return ok({ ...state, logs: logs.value, issues: next.issues });
+}
+
+/* ---------------------------------------------------------------- dismissing an issue (round 31) */
+
+/** What `dismissIssue` did. */
+export interface IssueDismissal {
+  state: AppState;
+  entry: AuditLogEntry;
+  /** The removed issue, complete. */
+  issue: MergeIssue;
+}
+
+/**
+ * "Zur Kenntnis genommen und erledigt": removes ONE open issue (`AppState.issues`, found by mandate number and kind) from the list, ONLY with a
+ * mandatory reason (`checkEditReason`) and with exactly ONE log entry 'issue-dismissed' (the issue complete, the day, the reason; whole record
+ * canonical in `data.json`). It does NOT suppress anything: the mandates stay as they are and a later merge that finds the same fact opens the
+ * issue AGAIN (as a new one, `since` = that day); only a merge that no longer finds it keeps it away. Refusals without any change: 'bad-date',
+ * 'bad-response' (state or kind of the wrong shape), 'bad-edit-reason', 'bad-id' (no open issue with this number and kind), 'too-large' (the log is full).
+ */
+export function dismissIssue(
+  state: AppState,
+  number: string,
+  kind: MergeIssueKind,
+  today: DateKey,
+  reason: string,
+): Result<IssueDismissal> {
+  if (!Array.isArray(state?.issues) || !Array.isArray(state.logs)) return fail('bad-response');
+  if (typeof number !== 'string' || !(MERGE_ISSUE_KINDS as readonly string[]).includes(kind))
+    return fail('bad-response');
+  if (!isDateKey(today)) return fail('bad-date');
+  const why = checkEditReason(reason);
+  if (!why.ok) return why;
+  const issue = state.issues.find((i) => i.id === number && i.kind === kind);
+  if (!issue) return fail('bad-id');
+  const entry = recordEntry(
+    today,
+    'issue-dismissed',
+    `Offener Fall ${kind} zu Mandat ${number} als erledigt vermerkt`,
+    { issue, dismissedOn: today, reason: why.value },
+  );
+  if (!entry.ok) return entry;
+  const logs = appendAuditLogs(state.logs, [entry.value]);
+  if (!logs.ok) return logs;
+  return ok({
+    state: { ...state, issues: state.issues.filter((i) => i !== issue), logs: logs.value },
+    entry: logs.value[logs.value.length - 1] as AuditLogEntry,
+    issue,
+  });
 }

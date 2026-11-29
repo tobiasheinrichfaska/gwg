@@ -299,7 +299,7 @@ describe('file size before reading', () => {
 
 describe('honest texts (round 26)', () => {
   it('no page that does not exist is named, no function without a screen is advised', () => {
-    expect(IMPORT_REASON_TEXTS['unknown-legal-form']).toContain('Rechtsformen-Verwaltung folgt');
+    expect(IMPORT_REASON_TEXTS['unknown-legal-form']).toContain('Klären › Rechtsformen');
     expect(IMPORT_REASON_TEXTS['unknown-legal-form']).not.toContain('Rechtsformen-Fragen');
     const big = APPLY_ERROR_TEXTS['too-large'] ?? '';
     expect(big).toContain('hat noch keinen Bildschirm');

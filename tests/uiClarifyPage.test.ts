@@ -51,10 +51,11 @@ describe('page "Klären › Beziehungen"', () => {
     expect(out).toContain(C.noise);
   });
 
-  it('the navigation page is built, not planned; the other two of the area stay planned', () => {
+  it('the navigation pages of the area are built, not planned', () => {
     expect(PAGES.beziehungen).toEqual({ name: NAV_TEXTS.pages.beziehungen });
-    expect(PAGES.rechtsformen).toMatchObject({ planned: true });
-    expect(PAGES.offene).toMatchObject({ planned: true });
+    expect(PAGES.rechtsformen).toEqual({ name: NAV_TEXTS.pages.rechtsformen });
+    expect(PAGES.offene).toEqual({ name: NAV_TEXTS.pages.offene });
+    expect(PAGES.pruefziele).toEqual({ name: NAV_TEXTS.pages.pruefziele });
     expect(NAV_TREE).toBeTruthy();
   });
 

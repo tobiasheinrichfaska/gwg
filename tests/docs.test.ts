@@ -26,6 +26,9 @@ import {
   ID_STATUS_REGRESSIONS,
   EDIT_NOTE_CODES,
   MAX_ISSUES,
+  MAX_SCREENING_FILE_CHARS,
+  SCREENING_ORIGIN_SAMPLE,
+  FORM_ENTRY_KINDS,
   MAX_ISSUE_TEXT,
   MERGE_ISSUE_KINDS,
   MERGE_SCOPES,
@@ -520,5 +523,36 @@ describe('docs/data-model.html against the code', () => {
       'notScreenedAnymore',
     ])
       expect(html).toContain(f);
+  });
+
+  it('documents round 31: forms, open issues, targets file, removing a rule', () => {
+    const num = (n: number) => n.toLocaleString('de-DE').replace(/\u202f|\u00a0/g, ' ');
+    for (const [name, value] of Object.entries({
+      MAX_SCREENING_FILE_CHARS,
+      SCREENING_ORIGIN_SAMPLE,
+    }))
+      expect(html).toMatch(
+        new RegExp(`<td>${name}</td><td>${num(value).replace(/ /g, '[ \\u202f\\u00a0]?')}</td>`),
+      );
+    for (const f of [
+      'applyFormAction, previewFormAction',
+      'usedFormKeys',
+      'removeRule',
+      'dismissIssue',
+      'screeningTargetsReport, screeningFileName',
+      'originLookup, identityName',
+    ])
+      expect(html).toContain(`<td>${f}</td>`);
+    for (const k of [...FORM_ENTRY_KINDS, 'issue-dismissed'])
+      expect(html).toContain(`<tr><td>${k}</td>`);
+    for (const t of [
+      'gwg-screening-targets',
+      'gwg-pruefziele-',
+      'UNVERSCHLÜSSELT',
+      'notScreened',
+      'onlyIgnored',
+      'Vorschlag, Bestätigung durch die Kanzlei offen',
+    ])
+      expect(html).toContain(t);
   });
 });

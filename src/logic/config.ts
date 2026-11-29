@@ -574,3 +574,8 @@ export const AUDIT_PERIOD = { fromMonth: 11, fromDay: 1, toMonth: 11, toDay: 30 
 
 /** Longest text of a reference-date export (`auditReport`, characters): 50 million, above that `too-large` instead of an unusable file. */
 export const MAX_AUDIT_REPORT_CHARS = 50_000_000;
+
+/** Largest file of the screening targets export (`screeningTargetsReport`, characters); above it the export is refused 'too-large'. */
+export const MAX_SCREENING_FILE_CHARS = 100_000_000;
+/** How many mandate numbers a screening target carries as its origin in the export and in the page. */
+export const SCREENING_ORIGIN_SAMPLE = 20;

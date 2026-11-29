@@ -118,6 +118,7 @@ export const NAV_TEXTS = {
     beziehungen: 'Beziehungen',
     rechtsformen: 'Rechtsformen',
     offene: 'Offene Fälle',
+    pruefziele: 'Prüfziele',
     aufgaben: 'Aufgaben',
     audit: 'Jahresaudit',
     risikogruppen: 'Risikogruppen',
@@ -136,6 +137,9 @@ export const BUILT_PAGES = [
   'aufgaben',
   'audit',
   'beziehungen',
+  'rechtsformen',
+  'offene',
+  'pruefziele',
 ] as const;
 
 export type PlaceholderPageId = Exclude<keyof typeof NAV_TEXTS.pages, (typeof BUILT_PAGES)[number]>;
@@ -149,16 +153,6 @@ export interface PlaceholderText {
 
 /** The honest text of a page that does not exist yet: what it will be and what is already there behind it. */
 export const PLACEHOLDER_TEXTS: Readonly<Record<PlaceholderPageId, PlaceholderText>> = {
-  rechtsformen: {
-    what: 'Hier entsteht die Verwaltung eigener Rechtsformen und zusätzlicher Schreibweisen sowie die Beantwortung offener Rechtsform-Fragen des Imports.',
-    leadsTo:
-      'Dahinter liegt die getestete Logik für Rechtsformen. Das Rechtsformbuch wird noch nicht gespeichert; der Bildschirm fehlt.',
-  },
-  offene: {
-    what: 'Hier entsteht die Liste der offenen Fälle: Befunde aus Importabgleichen, unklare Beziehungen, ungeprüfte Treffer.',
-    leadsTo:
-      'Dahinter liegen die gespeicherten Befunde (Teil „issues“ des Zustands). Kein Bildschirm zeigt sie bisher.',
-  },
   sicherung: {
     what: 'Hier entstehen Sicherungsdatei schreiben, Sicherungsdatei lesen, Unterschiede zeigen und übernehmen.',
     leadsTo:
@@ -348,7 +342,7 @@ export const IMPORT_REASON_TEXTS: Readonly<Record<Reason, string>> = {
     'Ein Datum ist ungültig (erlaubt: TT.MM.JJJJ oder JJJJ-MM-TT, nur echte Kalendertage).',
   'bad-id': 'Nummer oder Name fehlt oder ist unbrauchbar.',
   'unknown-legal-form':
-    'Die Rechtsform ist unbekannt. Die Rechtsformen-Verwaltung folgt; bis dahin bleibt die Zeile abgelehnt.',
+    'Die Rechtsform ist unbekannt. Ordnen Sie sie unter „Klären › Rechtsformen“ zu; bis dahin bleibt die Zeile abgelehnt.',
   'unknown-risk-group': 'Die Risikogruppe ist unbekannt.',
   'bad-risk-reason': 'Die Begründung der Risikogruppe ist ungültig.',
   'bad-status': 'Der Status (aktiv/inaktiv) ist nicht lesbar.',
@@ -491,7 +485,7 @@ export const IMPORT_UI = {
   duplicateLine: (id: string, lines: number[]) => `${id}: Zeilen ${lines.join(', ')}`,
   questionsTitle: 'Rechtsformen-Fragen',
   questionsText:
-    'Diese Schreibweisen von Rechtsformen sind unbekannt. Die Zeilen sind abgelehnt, bis die Schreibweise zugeordnet ist. Rechtsformen-Verwaltung folgt.',
+    'Diese Schreibweisen von Rechtsformen sind unbekannt. Die Zeilen sind abgelehnt, bis die Schreibweise zugeordnet ist (Klären › Rechtsformen) und neu importiert wurde.',
   questionLine: (text: string, count: number, examples: string[]) =>
     `„${text === '' ? '(leer)' : text}“: ${count}×, z. B. Mandat ${examples.join(', ')}`,
   unscreenedTitle: 'Beteiligte ohne Sanktionsprüfung',
@@ -592,9 +586,7 @@ export const LIST_UI = {
   emptyTitle: 'Noch keine Mandate',
   emptyText: 'Der Stand enthält noch keine Mandate. Sie kommen über „Mandanten › Import“.',
   issuesHint: (n: number) =>
-    n === 0
-      ? 'Keine offenen Fälle.'
-      : `Offene Fälle: ${n} (Anzeige unter „Klären › Offene Fälle“ folgt)`,
+    n === 0 ? 'Keine offenen Fälle.' : `Offene Fälle: ${n} (siehe „Klären › Offene Fälle“)`,
   searchLabel: 'Suche (Nummer oder Name)',
   filterLabel: 'Anzeigen',
   sortLabel: 'Sortieren nach',
@@ -1218,6 +1210,7 @@ export const CLARIFY_UI = {
     rule: 'Regel für den Beziehungstext anlegen',
     acknowledge: 'Regeltreffer quittieren',
     withdraw: 'Entscheidung zurückziehen',
+    'remove-rule': 'Regel entfernen',
   } as Record<string, string>,
   panelText: {
     relevant:
@@ -1227,6 +1220,8 @@ export const CLARIFY_UI = {
     rule: 'Alle Beziehungen mit diesem Text gelten als nicht relevant. Jeder Treffer wird jetzt einmal für sein heutiges Umfeld quittiert (Sammelprotokoll).',
     acknowledge:
       'Sie bestätigen: Der Treffer der Regel ist im heutigen Umfeld beider Beteiligten weiterhin nicht relevant.',
+    'remove-rule':
+      'Die Regel und die Quittungen ihrer Treffer werden entfernt und im Protokoll festgehalten. Die betroffenen Beziehungen sind danach wieder offen.',
     withdraw:
       'Die Entscheidung wird aus dem Bestand genommen und im Protokoll festgehalten. Die Beziehung ist danach wieder offen (oder von einer Regel erfasst).',
   } as Record<string, string>,
@@ -1267,6 +1262,7 @@ export const CLARIFY_UI = {
     rule: 'Regel gespeichert.',
     acknowledge: 'Regeltreffer quittiert.',
     withdraw: 'Entscheidung zurückgezogen.',
+    'remove-rule': 'Regel entfernt.',
   } as Record<string, string>,
   savedAcks: (n: number) => `${n} Regeltreffer quittiert (Sammelprotokoll).`,
   dismiss: 'Meldung schließen',
@@ -1296,7 +1292,24 @@ export const CLARIFY_UI = {
   noise:
     'Hinweis: Das Umfeld zählt JEDE Beziehung einer Person. Bei Personen mit vielen Beziehungen (z. B. eine Holding) öffnet jede neue Beziehung alle ihre „nicht relevant“-Einträge wieder; das ist gewollt, kann die Liste aber füllen.',
   ruleNoRemove:
-    'Eine Regel lässt sich in dieser Version nicht entfernen. Einzelne Treffer lassen sich über „Relevant …“ gesondert entscheiden.',
+    'Eine Regel lässt sich unten im Bereich „Regeln“ entfernen. Einzelne Treffer lassen sich auch über „Relevant …“ gesondert entscheiden.',
+  rulesTitle: 'Regeln',
+  rulesText:
+    'Jede Regel erklärt alle Beziehungen mit einem Text für nicht relevant. Entfernen Sie eine Regel, sind ihre Treffer wieder offen („Unbekannter Beziehungstext“) und die Beteiligten, die nur noch durch diese Regel ausgeblendet waren, werden wieder geprüft. Einzelentscheidungen bleiben.',
+  rulesEmpty: 'Es gibt keine Regeln.',
+  ruleLine: (kind: string, hits: number) =>
+    `„${kind}“: ${hits} ${hits === 1 ? 'Treffer' : 'Treffer'} (quittiert)`,
+  ruleSince: (on: string) => `angelegt am ${on}`,
+  ruleReason: 'Begründung',
+  ruleRemove: 'Regel entfernen …',
+  rulesShowMore: (n: number) => `Weitere ${n} Regeln anzeigen`,
+  panelTitleRemoveRule: 'Regel entfernen',
+  panelTextRemoveRule:
+    'Die Regel und die Quittungen ihrer Treffer werden entfernt und im Protokoll festgehalten. Die betroffenen Beziehungen sind danach wieder offen.',
+  removeRuleReopened: (n: number) =>
+    `${n} ${n === 1 ? 'Beziehung wird' : 'Beziehungen werden'} wieder offen.`,
+  removeRuleAcks: (n: number) => `${n} Quittungen werden entfernt.`,
+  savedRuleRemoved: 'Regel entfernt.',
   staleBannerLead: 'Der gespeicherte Stand hat sich geändert, seit die Maske geöffnet wurde.',
 } as const;
 
@@ -1312,3 +1325,330 @@ export const CLARIFY_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
   'too-large':
     'Zu groß: Das Protokoll oder eine Liste (Entscheidungen, Regeln, Quittungen) ist voll. Es wurde nichts gespeichert.',
 };
+
+/** "Klären > Rechtsformen" (round 31). The legal classification of an own form is the firm's responsibility; gwg checks none of it. */
+export const FORMS_UI = {
+  title: 'Rechtsformen verwalten',
+  intro:
+    'Hier stehen alle Rechtsformen, die gwg kennt: die eingebauten und Ihre eigenen. Rechtsformen, die der Import nicht erkennt, beantworten Sie unten. Eine abgelehnte Zeile kommt erst durch einen neuen Import ins System.',
+  responsibility: 'Die rechtliche Einordnung liegt bei Ihnen; gwg prüft sie nicht.',
+  typesTitle: 'Was die Prüfart bedeutet',
+  typesText:
+    'Die Prüfart sagt, welche Art Prüfung ein Mandat dieser Form braucht, und wird in der Mandatsliste und im Abgleich mit angezeigt. gwg führt die Prüfung nicht selbst durch und wertet nichts neu aus; ändern Sie die Prüfart einer Form, müssen Sie die betroffenen Mandate selbst neu prüfen.',
+  checkTypes: {
+    A: 'Prüfart A: natürliche Person oder nicht eingetragener Einzelunternehmer',
+    B: 'Prüfart B: eingetragener Einzelkaufmann',
+    C: 'Prüfart C: Gesellschaft oder Verein (mit wirtschaftlich Berechtigten)',
+  } as Record<string, string>,
+  checkTypeShort: { A: 'A', B: 'B', C: 'C' } as Record<string, string>,
+  checkTypeConsequence: {
+    A: 'Folge: Das Mandat gilt als Einzelperson; es gibt keine Gesellschafter oder wirtschaftlich Berechtigten zu klären.',
+    B: 'Folge: Das Mandat gilt als eingetragener Einzelkaufmann; der Registerabruf gehört je nach Einstellung dazu.',
+    C: 'Folge: Das Mandat gilt als Gesellschaft; Gesellschafter und wirtschaftlich Berechtigte gehören zur Prüfung.',
+  } as Record<string, string>,
+  registerLabel: 'Registerabruf gehört zur Prüfung',
+  registerYes: 'Registerabruf: ja',
+  registerNo: 'Registerabruf: nein',
+  registerHelp:
+    'Ja heißt: zur Prüfung gehört der Abruf aus dem Handels- oder Transparenzregister. Im Zweifel „ja“ wählen (gwg rechnet bei unbekannten Formen auch so).',
+  listTitle: 'Alle Rechtsformen',
+  searchLabel: 'Suche (Name, Schreibweise)',
+  count: (shown: number, total: number) =>
+    shown === total
+      ? `${total} ${total === 1 ? 'Rechtsform' : 'Rechtsformen'}`
+      : `${shown} von ${total} Rechtsformen`,
+  builtin: 'eingebaut',
+  own: 'eigene Form',
+  proposal: 'Vorschlag, Bestätigung durch die Kanzlei offen',
+  proposalNote:
+    'Diese eingebaute Einordnung ist ein Vorschlag; die Bestätigung durch die Kanzlei steht noch aus.',
+  mandates: (n: number) => `${n} ${n === 1 ? 'Mandat' : 'Mandate'}`,
+  spellings: 'Schreibweisen',
+  moreSpellings: (n: number) => `… und ${n} weitere`,
+  createdLine: (on: string, reason: string) => `Angelegt am ${on}: ${reason}`,
+  none: 'keine',
+  actionAlias: 'Schreibweise ergänzen …',
+  actionChange: 'Ändern …',
+  actionRemove: 'Entfernen …',
+  actionLabel: (action: string, name: string) => `${action} (${name})`,
+  removeBlocked: (n: number) =>
+    n > 0
+      ? `Kann nicht entfernt werden: ${n} ${n === 1 ? 'Mandat nutzt' : 'Mandate nutzen'} die Form.`
+      : 'Kann nicht entfernt werden: ein gespeicherter Beteiligter nutzt die Form.',
+  builtinNote: 'Eingebaute Formen lassen sich nicht ändern; Schreibweisen können Sie ergänzen.',
+  newFormButton: 'Neue Rechtsform anlegen …',
+  more: (n: number) => `Weitere ${n} anzeigen`,
+  page: (p: number, n: number) => `Seite ${p} von ${n}`,
+  prev: 'Zurück',
+  next: 'Weiter',
+  questionsTitle: 'Fragen aus dem Import',
+  questionsText:
+    'Diese Rechtsformen hat der Import nicht erkannt. Die zugehörigen Mandatszeilen wurden abgelehnt. Ordnen Sie den Text einer vorhandenen Form als Schreibweise zu oder legen Sie eine neue Form an.',
+  questionsNote:
+    'Die Fragen werden mit den Beziehungen gespeichert, also nur, wenn beim Import eine Personen-Datei gewählt war. Fehlt hier eine Frage, ergänzen Sie die Schreibweise von Hand (Knopf „Schreibweise ergänzen“ bei der passenden Form), den Text sehen Sie auf der Import-Seite.',
+  questionsEmpty: 'Der letzte Import mit Personen-Datei hatte keine unbekannten Rechtsformen.',
+  questionsNone: 'Es sind noch keine Beziehungen gespeichert, daher gibt es keine Fragen.',
+  questionLine: (text: string, count: number) =>
+    `„${text === '' ? '(keine Angabe)' : text}“: ${count} ${count === 1 ? 'Datensatz' : 'Datensätze'}`,
+  questionExamples: (ids: readonly string[]) => `Mandate, zum Beispiel: ${ids.join(', ')}`,
+  questionNotAnswerable:
+    'Dazu lässt sich keine Schreibweise anlegen (keine Angabe in der Quelle oder eine Kennung ohne Namen im Katalog): die Quelle muss ergänzt werden.',
+  questionAnswered: (label: string) =>
+    `Beantwortet: zählt als „${label}“. Die abgelehnten Zeilen werden erst nach einem neuen Import aufgenommen.`,
+  questionAssign: 'Als Schreibweise einer vorhandenen Form zuordnen …',
+  questionNew: 'Neue Form anlegen …',
+  panelTitle: {
+    'question-assign': 'Als Schreibweise zuordnen',
+    'question-new': 'Neue Rechtsform anlegen',
+    alias: 'Schreibweise ergänzen',
+    change: 'Eigene Rechtsform ändern',
+    remove: 'Eigene Rechtsform entfernen',
+    create: 'Neue Rechtsform anlegen',
+  } as Record<string, string>,
+  panelText: {
+    'question-assign':
+      'Der Text wird als zusätzliche Schreibweise der gewählten Form gespeichert. Die Form selbst und ihre Pflichten ändern sich nicht. Bestehende Mandate behalten ihre Form.',
+    'question-new':
+      'Der Text wird die erste Schreibweise der neuen Form. Mandate dieser Form werden mit der gewählten Prüfart geprüft.',
+    alias:
+      'Die Schreibweise bestimmt nur, wie künftige Importzeilen gelesen werden. Bestehende Mandate behalten ihre Form, ihre Pflichten ändern sich nicht.',
+    change:
+      'Sie ändern die Bezeichnung und/oder die Einordnung. Ändert sich die Prüfart oder der Registerabruf, ändern sich die Prüfpflichten aller Mandate dieser Form: Sie müssen sie danach selbst neu prüfen.',
+    remove:
+      'Die Form und die ihr ergänzten Schreibweisen werden entfernt. Das geht nur, wenn kein Mandat und kein gespeicherter Beteiligter sie nutzt.',
+    create:
+      'Legen Sie eine eigene Form an, wenn keine vorhandene passt. Der Schlüssel wird aus dem Namen gebildet (a bis z, Ziffern, Bindestriche) und lässt sich später nicht ändern.',
+  } as Record<string, string>,
+  formPickLabel: 'Zu welcher Form gehört der Text?',
+  formPickNone: 'Bitte wählen …',
+  nameLabel: 'Name der neuen Form',
+  keyLabel: 'Schlüssel (a bis z, Ziffern, Bindestriche; später nicht änderbar)',
+  checkTypeLabel: 'Prüfart',
+  aliasesLabel: 'Weitere Schreibweisen (eine je Zeile, freiwillig)',
+  aliasLabel: 'Neue Schreibweise',
+  labelLabel: 'Bezeichnung',
+  reasonInputLabel: 'Begründung (Pflicht, mindestens 3 Buchstaben oder Ziffern)',
+  reasonInvalid: 'Die Begründung fehlt oder ist ungültig.',
+  draftNote: 'Entwurf: geht beim Neuladen verloren',
+  previewTitle: 'Wirkung',
+  previewNone: 'Die Wirkung wird berechnet, sobald die Eingaben vollständig sind.',
+  previewFailed: 'Das ist so nicht möglich',
+  previewAssign: (text: string, label: string) =>
+    `Der Text „${text}“ wird eine Schreibweise von „${label}“.`,
+  previewAssignNoop:
+    'Der Text ist dieser Form schon als Schreibweise zugeordnet: nur ein Protokolleintrag, das Buch bleibt gleich.',
+  previewNewForm: (label: string, type: string, reg: boolean) =>
+    `Neue Form „${label}“ mit Prüfart ${type}, Registerabruf ${reg ? 'ja' : 'nein'}.`,
+  previewAlias: (alias: string, label: string) =>
+    `Die Schreibweise „${alias}“ wird bei „${label}“ ergänzt.`,
+  previewLater: 'Abgelehnte Zeilen werden erst nach einem neuen Import aufgenommen.',
+  previewChangeLines: {
+    label: (a: string, b: string) =>
+      `Bezeichnung: „${a}“ → „${b}“ (die alte bleibt als Schreibweise reserviert)`,
+    checkType: (a: string, b: string) => `Prüfart: ${a} → ${b}`,
+    registerLookup: (a: boolean, b: boolean) =>
+      `Registerabruf: ${a ? 'ja' : 'nein'} → ${b ? 'ja' : 'nein'}`,
+  },
+  affectedTitle: (n: number) =>
+    n === 0
+      ? 'Kein gespeichertes Mandat nutzt diese Form: keine Prüfpflichten ändern sich.'
+      : `Betroffene Mandate: ${n}. Ihre Prüfpflichten ändern sich, Sie müssen sie neu prüfen.`,
+  affectedDuties: (oldT: string, oldR: boolean, newT: string, newR: boolean) =>
+    `Alte Prüfpflicht: Prüfart ${oldT}, Registerabruf ${oldR ? 'ja' : 'nein'}. Neue Prüfpflicht: Prüfart ${newT}, Registerabruf ${newR ? 'ja' : 'nein'}.`,
+  affectedLine: (id: string, name: string, active: boolean) =>
+    `${id} · ${name}${active ? '' : ' (inaktiv)'}`,
+  affectedMore: (n: number) => `… und ${n} weitere Mandate`,
+  previewRemove: (label: string, freed: number) =>
+    `Die Form „${label}“ wird entfernt; ${freed} Schreibweisen werden wieder frei.`,
+  save: 'Speichern',
+  saving: 'Wird gespeichert …',
+  cancel: 'Abbrechen',
+  failed: 'Nicht gespeichert',
+  savedTitle: 'Gespeichert',
+  savedText: (generation: number) =>
+    `Gespeichert (Generation ${generation}). Die Aktion steht im Protokoll.`,
+  savedKinds: {
+    'question-assign': 'Die Schreibweise wurde der Form zugeordnet.',
+    'question-new': 'Die neue Rechtsform wurde angelegt.',
+    create: 'Die neue Rechtsform wurde angelegt.',
+    alias: 'Die Schreibweise wurde ergänzt.',
+    change: 'Die Rechtsform wurde geändert.',
+    remove: 'Die Rechtsform wurde entfernt.',
+  } as Record<string, string>,
+  savedNextImport:
+    'Die abgelehnten Zeilen werden erst nach einem neuen Import aufgenommen. Gehen Sie dazu zur Seite Mandanten › Import und lesen Sie die Dateien noch einmal ein.',
+  savedAffected: (n: number) =>
+    `${n} ${n === 1 ? 'Mandat muss' : 'Mandate müssen'} neu geprüft werden (Prüfpflichten geändert).`,
+  dismiss: 'Meldung schließen',
+  discardDrafts: 'Entwürfe verwerfen',
+} as const;
+
+/** Why a legal-form action was refused (falls back to the edit texts and `IMPORT_REASON_TEXTS`). */
+export const FORMS_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
+  'bad-form':
+    'Die Angabe ist ungültig: Name, Schlüssel (a bis z, Ziffern, Bindestriche), Prüfart oder Schreibweise fehlt oder ist unbrauchbar, oder es hat sich nichts geändert.',
+  'bad-form-reason': 'Die Begründung fehlt oder ist ungültig.',
+  'duplicate-form': 'Es gibt schon eine eigene Form mit diesem Schlüssel.',
+  'alias-collision':
+    'Der Name oder eine Schreibweise gehört schon zu einer anderen Rechtsform (auch eingebaute und frühere Bezeichnungen zählen). Wählen Sie einen anderen Text.',
+  'builtin-form': 'Eine eingebaute Rechtsform lässt sich nicht ändern oder entfernen.',
+  'form-in-use':
+    'Die Form wird noch von einem Mandat oder einem gespeicherten Beteiligten benutzt und lässt sich nicht entfernen.',
+  'unknown-legal-form': 'Diese Rechtsform gibt es nicht (mehr).',
+  'too-large':
+    'Zu groß: Das Protokoll oder die Liste der Formen oder Schreibweisen ist voll. Es wurde nichts gespeichert.',
+};
+
+/** "Klären > Offene Fälle" (round 31): the stored findings of the import comparisons. */
+export const ISSUES_UI = {
+  title: 'Offene Fälle',
+  intro:
+    'Hier stehen die Befunde der Importabgleiche, die noch offen sind. Ein Befund löst sich von selbst, sobald ein späterer Abgleich ihn nicht mehr findet. gwg löscht und ändert dabei keine Mandate.',
+  openHeader: (n: number) => `Offen: ${n}`,
+  empty: 'Keine offenen Fälle.',
+  emptyFiltered: 'Kein offener Fall passt zu Filter und Suche.',
+  countsTitle: 'Zahlen',
+  kindLabel: 'Art',
+  kindAll: 'Alle Arten',
+  searchLabel: 'Suche (Nummer, Name, Text)',
+  count: (shown: number, total: number) =>
+    shown === total
+      ? `${total} ${total === 1 ? 'offener Fall' : 'offene Fälle'}`
+      : `${shown} von ${total} offenen Fällen`,
+  kinds: {
+    ungueltig: 'Ungültig nach Abgleich',
+    verschwunden: 'Verschwunden',
+    doppelt: 'Nummer doppelt',
+    'nicht-gelesen': 'Nicht gelesen',
+  } as Record<string, string>,
+  explain: {
+    ungueltig:
+      'Der Abgleich hätte das Mandat ungültig gemacht (zum Beispiel ein Widerspruch zwischen Status und Mandatsende). Es wurde NICHT übernommen; das gespeicherte Mandat gilt unverändert weiter.',
+    verschwunden:
+      'Das Mandat stand in einem Import, der als vollständig gemeldet war, nicht mehr. Es bleibt gespeichert (Aufbewahrung), nichts wurde gelöscht.',
+    doppelt:
+      'Die Nummer steht mehrfach im gespeicherten Stand oder im Import. Solche Nummern werden nie abgeglichen.',
+    'nicht-gelesen':
+      'Die Nummer kam im Import nur in einer abgelehnten, wartenden oder doppelten Zeile vor und konnte nicht gelesen werden.',
+  } as Record<string, string>,
+  advice: {
+    ungueltig:
+      'Vorschlag: Status und Mandatsende in der Quelle prüfen und neu importieren. Ist das Mandat im nächsten Import gültig, löst sich der Fall von selbst.',
+    verschwunden:
+      'Vorschlag: Kommt das Mandat im nächsten vollständigen Import wieder vor? Dann löst sich der Fall von selbst. Wurde es beendet, sollte die Quelle es als inaktiv mit Mandatsende zeigen; sonst die Quelle klären.',
+    doppelt: 'Vorschlag: Die doppelte Nummer in der Quelle bereinigen und neu importieren.',
+    'nicht-gelesen':
+      'Vorschlag: Die abgelehnte Zeile auf der Import-Seite ansehen (bei einer unbekannten Rechtsform: Klären › Rechtsformen beantworten) und neu importieren.',
+  } as Record<string, string>,
+  since: (since: string, last: string, days: number) =>
+    `Seit ${since} offen (vor ${days} ${days === 1 ? 'Tag' : 'Tagen'}), zuletzt gesehen ${last}.`,
+  mandateLine: (id: string, name: string | null) =>
+    name === null ? `Mandat ${id}` : `Mandat ${id} · ${name}`,
+  notStored: 'Das Mandat ist nicht gespeichert.',
+  openMandate: 'Mandat öffnen',
+  openMandateLabel: (id: string) => `Mandat ${id} öffnen`,
+  back: 'Zurück zu den offenen Fällen',
+  page: (p: number, n: number) => `Seite ${p} von ${n}`,
+  prev: 'Zurück',
+  next: 'Weiter',
+  dismiss: 'Als erledigt vermerken …',
+  dismissLabel: (kind: string, id: string) => `Als erledigt vermerken (${kind}, Mandat ${id})`,
+  dismissTitle: 'Zur Kenntnis genommen und erledigt',
+  dismissText:
+    'Der Fall verschwindet aus dieser Liste und der Vermerk steht mit Ihrer Begründung im Protokoll. Das unterdrückt NICHTS: Besteht der Befund beim nächsten Abgleich weiter, kommt der Fall wieder.',
+  reasonInputLabel: 'Begründung (Pflicht, mindestens 3 Buchstaben oder Ziffern)',
+  reasonInvalid: 'Die Begründung fehlt oder ist ungültig.',
+  draftNote: 'Entwurf: geht beim Neuladen verloren',
+  save: 'Als erledigt vermerken',
+  saving: 'Wird gespeichert …',
+  cancel: 'Abbrechen',
+  failed: 'Nicht gespeichert',
+  savedTitle: 'Gespeichert',
+  savedText: (generation: number, id: string, kind: string) =>
+    `Der Fall „${kind}“ zu Mandat ${id} ist als erledigt vermerkt (Generation ${generation}). Er kommt beim nächsten Abgleich wieder, wenn er weiter besteht.`,
+  dismissAgain: 'Meldung schließen',
+} as const;
+
+export const ISSUES_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
+  'bad-id': 'Diesen offenen Fall gibt es nicht mehr (ein Abgleich hat ihn inzwischen gelöst).',
+  'too-large': 'Zu groß: Das Protokoll ist voll. Es wurde nichts gespeichert.',
+};
+
+/** "Klären > Prüfziele" (round 31): who the sanctions screening has to cover. */
+export const TARGETS_UI = {
+  title: 'Prüfziele der Sanktionsprüfung',
+  intro:
+    'Hier steht, wen die Sanktionsprüfung nach dem heutigen Stand der Klärung umfassen soll: Personen und Gesellschaften aus den gespeicherten Beziehungen und die Beteiligten der Mandate. Der Abgleich mit der Liste ist noch nicht gebaut; die Datei unten bereitet ihn vor.',
+  noSnapshotTitle: 'Noch keine Beziehungen gespeichert',
+  noSnapshot:
+    'Die Prüfziele ergeben sich aus den gespeicherten Beziehungen. Sie werden beim Import gespeichert, wenn neben der Mandanten-Datei eine Personen-Datei gewählt wird (Mandanten › Import).',
+  countsTitle: 'Zahlen',
+  lists: {
+    bestaetigt: 'Bestätigt',
+    vorlaeufig: 'Vorläufig',
+    'nicht-geprueft': 'Nicht geprüft',
+    ignoriert: 'Nur ignoriert',
+  } as Record<string, string>,
+  listHelp: {
+    bestaetigt:
+      'Teil einer angenommenen Beziehung (Kernrolle oder „relevant“) oder Beteiligter eines Mandats: wird geprüft.',
+    vorlaeufig:
+      'Bisher nur über offene Beziehungen bekannt (Klärung steht aus): wird vorsichtshalber trotzdem geprüft.',
+    'nicht-geprueft':
+      'Kann nicht geprüft werden: keine Angaben gespeichert oder aus einer abgelehnten Zeile des Imports. Quelle korrigieren und neu importieren.',
+    ignoriert: 'Wird nicht geprüft, weil alle Beziehungen als nicht relevant entschieden sind.',
+  } as Record<string, string>,
+  listLabel: 'Liste',
+  searchLabel: 'Suche (Name, Geburtsdatum)',
+  count: (shown: number, total: number) =>
+    shown === total
+      ? `${total} ${total === 1 ? 'Eintrag' : 'Einträge'}`
+      : `${shown} von ${total} Einträgen`,
+  empty: 'In dieser Liste steht nichts.',
+  person: 'Person',
+  company: 'Gesellschaft',
+  born: (d: string) => `geboren ${d}`,
+  noBirth: 'ohne Geburtsdatum',
+  statusLine: (s: string) => `Status: ${s}`,
+  statuses: {
+    bestaetigt: 'bestätigt',
+    vorlaeufig: 'vorläufig',
+    'nicht-geprueft': 'nicht geprüft',
+    ignoriert: 'nicht geprüft (nur ignoriert)',
+  } as Record<string, string>,
+  originMandate: 'Ist selbst ein Mandat',
+  originMandates: (ids: readonly string[], total: number) =>
+    `${total === 1 ? 'Mandat' : 'Mandate'} ${ids.join(', ')}${total > ids.length ? ` und ${total - ids.length} weitere` : ''}`,
+  originNone: 'ohne Mandat',
+  openReasons: (reasons: readonly string[]) => `Offen wegen: ${reasons.join('; ')}`,
+  notScreenedWhy: {
+    'keine-identitaet': 'keine Angaben zur Person oder Gesellschaft gespeichert',
+    'zeile-abgelehnt': 'stammt aus einer abgelehnten Zeile des Imports',
+  } as Record<string, string>,
+  rejectedRow: (source: string, line: number, reason: string) =>
+    `Quelle ${source}, Zeile ${line}${reason === '' ? '' : `, abgelehnt wegen ${reason}`}`,
+  ignoredNote: 'Wird nicht geprüft, weil alle Beziehungen als nicht relevant entschieden sind.',
+  ignoredShow: 'Entscheidung ansehen',
+  ignoredHide: 'Entscheidung ausblenden',
+  ignoredBy: {
+    entscheidung: 'Einzelentscheidung',
+    regel: 'Regel für den Beziehungstext',
+  } as Record<string, string>,
+  ignoredLine: (by: string, kind: string, other: string) => `${by}: „${kind}“ mit ${other}`,
+  ignoredDecidedOn: (on: string, reason: string) => `am ${on}: ${reason}`,
+  ignoredWhere:
+    'Zurücknehmen können Sie das unter Klären › Beziehungen (Liste „Entschieden“ oder „Durch Regel ausgeblendet“, Knopf „Entscheidung zurückziehen“ oder „Regel entfernen“).',
+  page: (p: number, n: number) => `Seite ${p} von ${n}`,
+  prev: 'Zurück',
+  next: 'Weiter',
+  exportTitle: 'Prüfziele als Datei',
+  exportText:
+    'Schreibt die Prüfziele, die nicht prüfbaren und die nicht mehr geprüften Beteiligten in eine Datei, als Vorbereitung für den Sanktionsabgleich.',
+  exportWarn:
+    'Die Datei ist UNVERSCHLÜSSELT und enthält Namen, Geburtsdaten und Mandantennummern. gwg schützt sie nicht; Ablage, Zugriff und Löschung sind Aufgabe des nachgelagerten Prozesses.',
+  exportButton: 'Prüfziele als Datei',
+  exported: (name: string) => `Datei „${name}“ wurde zum Speichern angeboten.`,
+  exportFailed: 'Die Datei konnte nicht geschrieben werden',
+  standLine: (date: string, source: string) =>
+    `Stand der Beziehungen: Import vom ${date} (${source}).`,
+} as const;

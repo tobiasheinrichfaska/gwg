@@ -32,7 +32,9 @@ export const needsConfirmation = (action: ClarifyAction): boolean =>
       ? isCautionKind(normalizeKind(action.relation.kind))
       : false;
 
-export type ActionPreview = { ok: true; effect: ClarifyEffect } | { ok: false; reason: Reason };
+export type ActionPreview =
+  | { ok: true; effect: ClarifyEffect; removal: ActionOutcome['removal'] }
+  | { ok: false; reason: Reason };
 
 /** What the action would do to the stored stand, without saving (placeholder reason). */
 export function previewAction(
@@ -42,7 +44,9 @@ export function previewAction(
   today: DateKey,
 ): ActionPreview {
   const r = previewClarifyAction(state, action, today, view.clarification);
-  return r.ok ? { ok: true, effect: r.value.effect } : { ok: false, reason: r.reason };
+  return r.ok
+    ? { ok: true, effect: r.value.effect, removal: r.value.outcome.removal }
+    : { ok: false, reason: r.reason };
 }
 
 export interface ActionSaved {

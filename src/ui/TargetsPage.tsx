@@ -1,0 +1,235 @@
+// "Klären > Prüfziele": who the sanctions screening has to cover, who it cannot cover and who it does not cover any more, and the file that
+// prepares the comparison. Thin: lists and origins come from `viewmodel/targetList.ts`, the file from `screeningTargetsReport`
+// (src/logic/targets.ts). Paged (20 per page), so 50 000 and more entries stay usable.
+import { useMemo, useRef, useState } from 'react';
+import { CLARIFY_PAGE_SIZE, screeningTargetsReport } from '../logic/index.ts';
+import { downloadText } from '../io/download.ts';
+import { editErrorText } from './editText.ts';
+import { useApp } from './state/context.ts';
+import { useToday } from './state/useToday.ts';
+import { CLARIFY_UI as C, TARGETS_UI as T, formatDateDe } from './texts.ts';
+import { pageCount, pageOf } from './viewmodel/clarifyList.ts';
+import {
+  TARGET_LISTS,
+  ignoredReasons,
+  queryTargets,
+  targetView,
+  type TargetList,
+  type TargetRow,
+  type TargetView,
+} from './viewmodel/targetList.ts';
+import type { AppState } from '../logic/index.ts';
+
+function Row({ row, view, state }: { row: TargetRow; view: TargetView; state: AppState }) {
+  const [show, setShow] = useState(false);
+  const origin = row.party !== null ? view.origin(row.party) : null;
+  return (
+    <li className="rcard" data-testid="target-row" data-status={row.status} data-name={row.name}>
+      <p className="rcard-title">{row.name}</p>
+      <p className="muted">
+        {row.kind === 'gesellschaft' ? T.company : T.person}
+        {row.kind === 'person' ? `, ${row.birth ? T.born(row.birth) : T.noBirth}` : ''}
+      </p>
+      <p>{T.statusLine(T.statuses[row.status] ?? row.status)}</p>
+      {origin !== null && (
+        <p className="muted">
+          {origin.isMandate ? `${T.originMandate}. ` : ''}
+          {origin.mandateCount > 0
+            ? T.originMandates(origin.mandates, origin.mandateCount)
+            : origin.isMandate
+              ? ''
+              : T.originNone}
+        </p>
+      )}
+      {row.status === 'vorlaeufig' && row.reasons.length > 0 && (
+        <p className="muted">{T.openReasons(row.reasons.map((r) => C.reasons[r] ?? r))}</p>
+      )}
+      {row.status === 'nicht-geprueft' && (
+        <>
+          <p>{T.notScreenedWhy[row.reasons[0] ?? ''] ?? row.reasons[0]}</p>
+          {row.row !== null && (
+            <p className="muted">{T.rejectedRow(row.row.source, row.row.line, row.row.reason)}</p>
+          )}
+        </>
+      )}
+      {row.status === 'ignoriert' && (
+        <>
+          <p data-testid="target-ignored-note">{T.ignoredNote}</p>
+          <button
+            type="button"
+            className="btn"
+            aria-expanded={show}
+            aria-label={`${show ? T.ignoredHide : T.ignoredShow} (${row.name})`}
+            onClick={() => setShow(!show)}
+            data-testid="target-ignored-toggle"
+          >
+            {show ? T.ignoredHide : T.ignoredShow}
+          </button>
+          {show && (
+            <div data-testid="target-ignored-detail">
+              <ul>
+                {ignoredReasons(state, view, row.party ?? '').map((i, n) => (
+                  <li key={n}>
+                    {T.ignoredLine(T.ignoredBy[i.by] ?? i.by, i.kind, i.other)}
+                    {i.decidedOn !== null &&
+                      ` (${T.ignoredDecidedOn(formatDateDe(i.decidedOn), i.reason ?? '')})`}
+                  </li>
+                ))}
+              </ul>
+              <p className="muted">{T.ignoredWhere}</p>
+            </div>
+          )}
+        </>
+      )}
+    </li>
+  );
+}
+
+export function TargetsPage() {
+  const { controller, snapshot } = useApp();
+  const state = snapshot.state;
+  const today = useToday(controller.todayKey);
+  const view = useMemo(() => (state ? targetView(state) : null), [state]);
+  const [list, setList] = useState<TargetList>('bestaetigt');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  if (!state) return null;
+  if (view === null)
+    return (
+      <article className="page">
+        <h1>{T.title}</h1>
+        <section className="box box-info" data-testid="targets-none">
+          <h2>{T.noSnapshotTitle}</h2>
+          <p>{T.noSnapshot}</p>
+        </section>
+      </article>
+    );
+  const rows = queryTargets(view, list, search);
+  const pages = pageCount(rows.length, CLARIFY_PAGE_SIZE);
+  const p = Math.min(page, pages - 1);
+  const visible = pageOf(rows, p, CLARIFY_PAGE_SIZE);
+  const doExport = () => {
+    const r = screeningTargetsReport(state, today);
+    if (!r.ok) {
+      setNote({ ok: false, text: `${T.exportFailed}: ${editErrorText(r.reason)}` });
+      return;
+    }
+    downloadText(r.value.fileName, r.value.json);
+    setNote({ ok: true, text: T.exported(r.value.fileName) });
+  };
+  return (
+    <article className="page">
+      <h1>{T.title}</h1>
+      <p>{T.intro}</p>
+      <p className="muted" data-testid="targets-stand">
+        {T.standLine(
+          formatDateDe(view.snapshot.importedOn),
+          C.sources[view.snapshot.source] ?? view.snapshot.source,
+        )}
+      </p>
+      <h2>{T.countsTitle}</h2>
+      <ul className="facts-list" data-testid="targets-counts">
+        {TARGET_LISTS.map((k) => (
+          <li key={k} data-kind={k}>
+            {T.lists[k]}: {view.counts[k]}
+          </li>
+        ))}
+      </ul>
+
+      <section aria-labelledby="targets-export-title" data-testid="targets-export">
+        <h2 id="targets-export-title">{T.exportTitle}</h2>
+        <p>{T.exportText}</p>
+        <p className="box box-warn" data-testid="targets-export-warn">
+          {T.exportWarn}
+        </p>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={doExport}
+          data-testid="targets-export-button"
+        >
+          {T.exportButton}
+        </button>
+        <p
+          ref={noteRef}
+          role="status"
+          aria-live="polite"
+          data-testid="targets-export-note"
+          className={note && !note.ok ? 'box box-error' : 'live'}
+        >
+          {note?.text ?? ''}
+        </p>
+      </section>
+
+      <div className="controls">
+        <label>
+          {T.searchLabel}
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(0);
+            }}
+            data-testid="targets-search"
+          />
+        </label>
+        <label>
+          {T.listLabel}
+          <select
+            value={list}
+            onChange={(e) => {
+              setList(e.target.value as TargetList);
+              setPage(0);
+            }}
+            data-testid="targets-list"
+          >
+            {TARGET_LISTS.map((k) => (
+              <option key={k} value={k}>
+                {T.lists[k]} ({view.counts[k]})
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="muted">{T.listHelp[list]}</p>
+      <p role="status" data-testid="targets-count">
+        {T.count(rows.length, view.counts[list])}
+      </p>
+      {rows.length === 0 ? (
+        <p data-testid="targets-empty">{T.empty}</p>
+      ) : (
+        <>
+          <ul className="rlist" data-testid="targets-rows">
+            {visible.map((r) => (
+              <Row key={`${r.status}|${r.id}`} row={r} view={view} state={state} />
+            ))}
+          </ul>
+          <nav className="pager" aria-label={T.title}>
+            <button
+              type="button"
+              className="btn"
+              disabled={p === 0}
+              onClick={() => setPage(p - 1)}
+              data-testid="targets-prev"
+            >
+              {T.prev}
+            </button>
+            <span data-testid="targets-page">{T.page(p + 1, pages)}</span>
+            <button
+              type="button"
+              className="btn"
+              disabled={p >= pages - 1}
+              onClick={() => setPage(p + 1)}
+              data-testid="targets-next"
+            >
+              {T.next}
+            </button>
+          </nav>
+        </>
+      )}
+    </article>
+  );
+}

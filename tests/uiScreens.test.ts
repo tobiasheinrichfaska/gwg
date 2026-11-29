@@ -105,7 +105,7 @@ describe('navigation tree', () => {
     ]);
     const names = (i: number) => NAV_TREE.children?.[i]?.children?.map((p) => p.name);
     expect(names(0)).toEqual(['Liste', 'Import']);
-    expect(names(1)).toEqual(['Beziehungen', 'Rechtsformen', 'Offene Fälle']);
+    expect(names(1)).toEqual(['Beziehungen', 'Rechtsformen', 'Offene Fälle', 'Prüfziele']);
     expect(names(2)).toEqual(['Aufgaben', 'Jahresaudit', 'Risikogruppen']);
     expect(names(3)).toEqual(['Sicherung', 'Protokoll', 'Einstellungen / Info']);
     for (const page of pagesIn(NAV_TREE)) {

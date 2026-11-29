@@ -203,7 +203,7 @@ try {
   check(
     'legal form question listed with hint',
     (await page.getByTestId('grp-questions').innerText()).includes('phantasieform') &&
-      (await page.getByText('Rechtsformen-Verwaltung folgt').count()) > 0,
+      (await page.getByText(/Klären › Rechtsformen/).count()) > 0,
   );
   check(
     'persons file: relations counted, "noch nicht gespeichert"',

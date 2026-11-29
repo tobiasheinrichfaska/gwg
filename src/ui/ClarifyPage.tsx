@@ -50,7 +50,8 @@ import {
 
 const errorText = (r: Reason): string => CLARIFY_ERROR_TEXTS[r] ?? editErrorText(r);
 
-type PanelKind = 'relevant' | 'nicht-relevant' | 'rule' | 'acknowledge' | 'withdraw';
+type PanelKind =
+  'relevant' | 'nicht-relevant' | 'rule' | 'acknowledge' | 'withdraw' | 'remove-rule';
 
 interface Panel {
   /** Which card (or group, or stale entry) the panel sits in. */
@@ -100,6 +101,13 @@ function EffectView({ preview }: { preview: ActionPreview | null }) {
         <li>{C.previewOpen(e.open.before, e.open.after)}</li>
         <li>{C.previewIgnored(e.ignored.before, e.ignored.after)}</li>
         {e.acknowledged > 0 && <li>{C.previewAck(e.acknowledged)}</li>}
+        {preview.removal && (
+          <li data-testid="effect-rule-removal">
+            {C.removeRuleReopened(preview.removal.reopened)}{' '}
+            {preview.removal.acknowledgementsRemoved > 0 &&
+              C.removeRuleAcks(preview.removal.acknowledgementsRemoved)}
+          </li>
+        )}
       </ul>
       {e.notScreenedAnymore.length > 0 && (
         <div className="box box-warn" data-testid="effect-not-screened">
@@ -168,6 +176,8 @@ function ActionPanel({
   const action: ClarifyAction | null = useMemo(() => {
     if (kind === 'rule')
       return ruleText === null ? null : { kind: 'rule', text: ruleText, confirmed };
+    if (kind === 'remove-rule')
+      return ruleText === null ? null : { kind: 'remove-rule', text: ruleText };
     if (relation === null) return null;
     const rel = { ...relation, role: relation.role };
     if (kind === 'relevant')
@@ -412,6 +422,7 @@ export function ClarifyPage() {
   const [saved, setSaved] = useState<SavedNote | null>(null);
   const [groupsShown, setGroupsShown] = useState(5);
   const [staleShown, setStaleShown] = useState(20);
+  const [rulesShown, setRulesShown] = useState(10);
   const savedHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (saved) savedHeading.current?.focus();
@@ -439,6 +450,7 @@ export function ClarifyPage() {
     setSaved(n);
   };
   const stales = staleViews(view);
+  const rules = state.decisions.rules;
   const ignoredParties = onlyIgnoredViews(view);
   const notScreened = view.clarification.screening.notScreened;
   const countRows: [string, number][] = [
@@ -598,6 +610,50 @@ export function ClarifyPage() {
           )}
         </section>
       )}
+
+      <section aria-labelledby="clarify-rules-title" data-testid="clarify-rules">
+        <h2 id="clarify-rules-title">{C.rulesTitle}</h2>
+        <p>{C.rulesText}</p>
+        {rules.length === 0 ? (
+          <p data-testid="clarify-rules-empty">{C.rulesEmpty}</p>
+        ) : (
+          <ul className="rlist">
+            {rules.slice(0, rulesShown).map((r) => {
+              const owner = `rule:${r.kind}`;
+              const mine = panel !== null && panel.owner === owner;
+              return (
+                <li key={owner} className="rcard" data-testid="clarify-rule" data-kind={r.kind}>
+                  <p className="rcard-title">
+                    {C.ruleLine(r.kind, view.clarification.resolved.ruleCounts[r.kind] ?? 0)}
+                  </p>
+                  <p className="muted">
+                    {C.ruleSince(formatDateDe(r.decidedOn))}
+                    {r.reason !== undefined && `. ${C.ruleReason}: ${r.reason}`}
+                  </p>
+                  {mine ? (
+                    panelFor(owner, 'remove-rule', null, r.kind, false)
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-label={C.actionLabel(C.ruleRemove, `„${r.kind}“`)}
+                      onClick={() => open({ owner, kind: 'remove-rule' })}
+                      data-testid="rule-remove"
+                    >
+                      {C.ruleRemove}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {rules.length > rulesShown && (
+          <button type="button" className="btn" onClick={() => setRulesShown(rulesShown + 10)}>
+            {C.rulesShowMore(rules.length - rulesShown)}
+          </button>
+        )}
+      </section>
 
       <h2>{C.listsTitle}</h2>
       <div className="controls">

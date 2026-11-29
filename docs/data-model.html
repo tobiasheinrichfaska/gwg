@@ -302,8 +302,8 @@
       Zwei Schichten (Tobias, 2026-11-29): die EINGEBAUTEN Formen (<code>LEGAL_FORMS</code>, unveränderlich; der Nutzer
       ergänzt nur Schreibweisen) und EIGENE Formen, die der Nutzer ohne Programmänderung anlegt. Die rechtliche
       Einordnung (Prüftyp, Registerabruf) einer eigenen Form liegt beim Nutzer; gwg hält sie nur widerspruchsfrei und
-      protokolliert jede Änderung. Das Buch ist unveränderlich (jede Funktion liefert ein neues Buch). Speicher und
-      Oberfläche fehlen noch; <code>serializeLegalFormBook</code> / <code>parseLegalFormBook</code> legen nur die Datei fest.
+      protokolliert jede Änderung. Das Buch ist unveränderlich (jede Funktion liefert ein neues Buch). Das Buch
+      ist seit Runde 19 Teil des gespeicherten Zustands (<code>AppState.legalFormBook</code>, Teil <code>legal-forms</code>) und wird seit Runde 31 auf der Seite „Klären › Rechtsformen“ verwaltet (Abschnitt 5f); <code>serializeLegalFormBook</code> / <code>parseLegalFormBook</code> legen die Datei fest.
       Schreibweisen werden wie beim Import verglichen (Groß/Klein, Leerzeichen, Punkte egal); mit einem Buch gilt zusätzlich
       ein zweiter, lockererer Vergleich (<code>normalizeName</code> ohne Leerzeichen: Bindestriche, Umlaute), damit der
       Text einer <code>LegalFormQuestion</code> die Schreibweise findet, mit der sie beantwortet wurde. Runde 18: der lockere
@@ -618,13 +618,59 @@
       <tr><td>rule-made</td><td><code>rule</code>, <code>acknowledgeLog</code> (Sammelprotokoll des Erstlaufs oder null), <code>skipped</code>, <code>reason</code></td></tr>
       <tr><td>acknowledged</td><td><code>acknowledgement</code> (mit den Umfeld-Signaturen beider Beteiligter)</td></tr>
       <tr><td>decision-withdrawn</td><td><code>WithdrawLog</code>: Tag, Begründung, die entfernte Entscheidung ganz (wie <code>logWithdraw</code>)</td></tr>
+      <tr><td>rule-removed</td><td><code>rule</code> (die entfernte Regel ganz), <code>acknowledgementsRemoved</code>, <code>reopened</code> (Beziehungen, die wieder offen sind), <code>reason</code> (Runde 31, <code>removeRule</code>)</td></tr>
       <tr><td>relations-replaced</td><td>Zahlen (kein <code>json</code>): <code>source</code>, <code>relations</code>, <code>parties</code>, <code>beforeRelations</code>, <code>beforeParties</code>, <code>beforeImportedOn</code></td></tr>
     </table>
     <p>
       Bildschirm „Klären › Beziehungen“ (<code>ClarifyPage.tsx</code>, Ansichtsmodell <code>viewmodel/clarifyList.ts</code>, Aktionen <code>viewmodel/clarifyFlow.ts</code>): Zähler je Offen-Grund, Regelvorschläge je Beziehungstext, Listen
       Offen / Entschieden / Durch Regel ausgeblendet / Angenommen (seitenweise), veraltete Entscheidungen, nur noch ignorierte Beteiligte (nicht mehr geprüft), nicht prüfbare Beteiligte. „Nicht relevant“ beendet die Sanktionsprüfung einer
-      Person, die nur noch in solchen Beziehungen vorkommt; die Vorschau nennt jeden betroffenen Beteiligten. Eine Regel lässt sich nicht entfernen (keine Logik dafür); ein Regeltreffer lässt sich einzeln als „relevant“ entscheiden.
+      Person, die nur noch in solchen Beziehungen vorkommt; die Vorschau nennt jeden betroffenen Beteiligten. Eine Regel lässt sich seit Runde 31 entfernen (<code>removeRule</code>, Abschnitt 5f); ein Regeltreffer lässt sich auch einzeln als „relevant“ entscheiden.
       Rauschen: das Umfeld zählt jede Beziehung einer Person, bei Personen mit vielen Beziehungen öffnet jede neue Beziehung alle ihre „nicht relevant“-Einträge wieder.
+    </p>
+
+    <h2>5f Rechtsformen, offene Fälle, Prüfziele, Regeln entfernen (Runde 31)</h2>
+    <p>
+      Drei Bildschirme im Bereich „Klären“ und eine Logiklücke. Alle Aktionen sind reine Funktionen
+      <code>AppState -&gt; Result</code> ohne Speichern und ohne Uhr; die Seiten speichern über <code>AppController.commitChecked</code> (die Aktion läuft auf dem
+      dann aktuellen Stand, bei einer Ablehnung wird nichts gespeichert). Jede Aktion braucht eine Begründung (<code>checkEditReason</code>), schreibt genau EINEN
+      Protokolleintrag und lehnt bei vollem Protokoll mit <code>too-large</code> ohne Teilanwendung ab. Die rechtliche Einordnung einer eigenen Rechtsform liegt bei der Kanzlei; gwg prüft sie nicht.
+    </p>
+    <table>
+      <tr><th>Funktion</th><th>Signatur</th><th>Bedeutung</th></tr>
+      <tr><td>applyFormAction, previewFormAction</td><td>(state, action, today, reason) =&gt; Result&lt;FormOutcome&gt;; (state, action, today)</td><td>Aktionen <code>question-assign</code> (Text einer Rechtsform-Frage als Schreibweise einer vorhandenen Form: <code>resolveLegalFormQuestion</code> zuordnen), <code>question-new</code> (neue eigene Form mit dem Text als erster Schreibweise), <code>create</code> (neue Form ohne Frage: <code>addCustomForm</code>), <code>alias</code> (<code>addAlias</code>), <code>change</code> (<code>changeCustomForm</code> mit ALLEN gespeicherten Mandaten: <code>affectedMandates</code>, <code>change</code> mit alten und neuen Werten, <code>reservedSpelling</code>), <code>remove</code> (<code>removeCustomForm</code> mit <code>usedFormKeys</code>: <code>freedSpellings</code>). Die Vorschau rechnet dasselbe mit einer Platzhalter-Begründung, die Betroffenen sind VOR dem Speichern sichtbar. Codes: die der Rechtsform-Funktionen (<code>bad-form</code>, <code>alias-collision</code>, <code>builtin-form</code>, <code>duplicate-form</code>, <code>unknown-legal-form</code>, <code>form-in-use</code>), <code>bad-edit-reason</code>, <code>bad-date</code>, <code>bad-response</code>, <code>too-large</code></td></tr>
+      <tr><td>usedFormKeys</td><td>(state) =&gt; Set&lt;string&gt;</td><td>Rechtsformen in Benutzung: alle gespeicherten Mandate (auch beendete) UND alle Beteiligten der gespeicherten Beziehungen (<code>clarification.parties</code>, Beteiligte abgelehnter Zeilen)</td></tr>
+      <tr><td>removeRule</td><td>(state, kind, today, reason) =&gt; Result&lt;RuleRemoval&gt;</td><td>Entfernt die Regel für einen Beziehungstext UND ihre Quittungen (<code>acknowledged</code> mit diesem Text; die Sammelprotokolle <code>acknowledgeLogs</code> bleiben als Geschichte). Die Beziehungen, die die Regel ausblendete (oder die auf ihre Quittung warteten), sind wieder offen als <code>unbekannte-rolle</code>; Einzelentscheidungen und Kernrollen bleiben. Ergebnis: <code>reopened</code>, bis zu 5 <code>examples</code>, <code>acknowledgementsRemoved</code>. Auch als Aktion <code>remove-rule</code> von <code>applyClarifyAction</code> (mit Vorschau). Codes: <code>bad-date</code>, <code>bad-edit-reason</code>, <code>bad-decision</code> (keine Regel mit diesem Text), <code>bad-response</code>, <code>too-large</code></td></tr>
+      <tr><td>dismissIssue</td><td>(state, number, kind, today, reason) =&gt; Result&lt;IssueDismissal&gt;</td><td>„Zur Kenntnis genommen und erledigt“: entfernt EINEN offenen Fall (<code>AppState.issues</code>, gefunden über Nummer und Art) NUR mit Pflichtbegründung. Unterdrückt nichts: besteht der Befund beim nächsten Abgleich weiter, öffnet <code>applyMerge</code> ihn neu (<code>since</code> = Tag dieses Abgleichs). Codes: <code>bad-date</code>, <code>bad-edit-reason</code>, <code>bad-id</code> (kein offener Fall mit dieser Nummer und Art), <code>bad-response</code>, <code>too-large</code></td></tr>
+      <tr><td>screeningTargetsReport, screeningFileName</td><td>(state, createdOn) =&gt; Result&lt;{fileName, json, data}&gt;; (createdOn) =&gt; string</td><td>Datei der Prüfziele (siehe unten). Codes: <code>bad-date</code>, <code>bad-response</code> (keine Beziehungen gespeichert), <code>too-large</code> über <code>MAX_SCREENING_FILE_CHARS</code></td></tr>
+      <tr><td>originLookup, identityName</td><td>(snapshot) =&gt; (key) =&gt; TargetOrigin; (identity) =&gt; string</td><td>Herkunft eines Beteiligten: die Mandate, an denen er hängt (über die Beziehungen aufwärts, höchstens <code>MAX_CHAIN_DEPTH</code> Stufen), und ob er selbst ein Mandat ist</td></tr>
+    </table>
+    <table>
+      <tr><th>Konstante</th><th>Wert</th><th>Bedeutung</th></tr>
+      <tr><td>MAX_SCREENING_FILE_CHARS</td><td>100 000 000</td><td>Größte Datei der Prüfziele (Zeichen)</td></tr>
+      <tr><td>SCREENING_ORIGIN_SAMPLE</td><td>20</td><td>Mandatsnummern je Beteiligtem als Herkunft in Datei und Seite</td></tr>
+    </table>
+    <table>
+      <tr><th>Eintragsart</th><th>Inhalt (<code>data.json</code>, kanonisch)</th></tr>
+      <tr><td>form-question</td><td><code>QuestionLog</code>: <code>action</code> (zugeordnet | angelegt), Text, Formschlüssel, Tag, Begründung (wie <code>logQuestion</code>)</td></tr>
+      <tr><td>form-created</td><td><code>form</code>: die neue <code>CustomLegalForm</code> ganz</td></tr>
+      <tr><td>form-alias</td><td><code>alias</code>: die <code>AliasAddition</code> (Form, Schreibweise, Tag, Begründung)</td></tr>
+      <tr><td>form-change</td><td><code>FormChange</code> mit alten und neuen Werten (wie <code>logFormChange</code>)</td></tr>
+      <tr><td>form-removed</td><td>die entfernte Form, ihre ergänzten Schreibweisen, <code>freedSpellings</code> (wie <code>logFormRemoval</code>)</td></tr>
+      <tr><td>issue-dismissed</td><td><code>issue</code> (der Fall ganz), <code>dismissedOn</code>, <code>reason</code></td></tr>
+    </table>
+    <p>
+      <b>Datei der Prüfziele</b> (<code>gwg-pruefziele-&lt;Datum&gt;.gwg.json</code>, <code>*.gwg.json</code> ist in <code>.gitignore</code> gesperrt): JSON ohne Prüfsumme, UNVERSCHLÜSSELT (Hinweis <code>notice</code> in der Datei und auf der Seite; sie enthält Namen, Geburtsdaten
+      und Mandantennummern, ihr Schutz ist Aufgabe des nachgelagerten Prozesses). Felder: <code>format</code> = <code>gwg-screening-targets</code>, <code>version</code> 1, <code>createdOn</code>, <code>notice</code>, <code>basedOnGeneration</code>, <code>relationsImportedOn</code>,
+      <code>counts</code> (<code>targets</code>, <code>confirmed</code>, <code>provisional</code>, <code>notScreened</code>, <code>onlyIgnored</code>),
+      <code>targets</code> (je Eintrag <code>name</code>, <code>kind</code> person | gesellschaft, <code>birth</code> (nur Personen), <code>status</code> bestaetigt | vorlaeufig, <code>openReasons</code>, <code>mandates</code> (höchstens 20), <code>mandateCount</code>, <code>isMandate</code>),
+      <code>notScreened</code> (<code>name</code>, <code>reason</code> keine-identitaet | zeile-abgelehnt, <code>source</code>, <code>line</code>, <code>rowReason</code>), <code>onlyIgnored</code> (<code>name</code>, <code>kind</code>, <code>birth</code>: Beteiligte, die nicht mehr geprüft werden, weil alle ihre Beziehungen als nicht relevant entschieden sind).
+      Interne Schlüssel stehen nicht in der Datei. Der Sanktionsabgleich selbst ist nicht gebaut; die Datei ist seine Vorbereitung. Die Prüfsumme fehlt bewusst (kein Leser vorhanden); sie wird mit dem Leser nachgezogen.
+    </p>
+    <p>
+      Bildschirme: „Klären › Rechtsformen“ (<code>FormsPage.tsx</code>, <code>viewmodel/formsList.ts</code>, <code>formsFlow.ts</code>): alle eingebauten und eigenen Formen mit Prüfart, Registerabruf, Zahl der Mandate und Schreibweisen (die Stille Gesellschaft ist als „Vorschlag, Bestätigung durch die Kanzlei offen“ gekennzeichnet),
+      Fragen aus dem Import (<code>clarification.legalFormQuestions</code>: sie werden nur mit den Beziehungen gespeichert, also nur bei einem Import MIT Personen-Datei; sonst ergänzt man die Schreibweise von Hand), danach der Hinweis, dass abgelehnte Zeilen erst nach einem neuen Import aufgenommen werden.
+      „Klären › Offene Fälle“ (<code>IssuesPage.tsx</code>, <code>issueList.ts</code>, <code>issueFlow.ts</code>): <code>state.issues</code> mit Erklärung und Vorschlag je Art, Filter, Suche, Seiten, Sprung ins Mandat, „als erledigt vermerken“.
+      „Klären › Prüfziele“ (<code>TargetsPage.tsx</code>, <code>targetList.ts</code>): Zähler und Listen bestätigt / vorläufig / nicht geprüft / nur ignoriert, seitenweise, Export. „Klären › Beziehungen“ hat seit Runde 31 den Bereich „Regeln“ mit „Regel entfernen“.
     </p>
 
     <h2>6 Werkseinstellungen</h2>

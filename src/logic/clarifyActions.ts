@@ -15,6 +15,7 @@ import {
   resolveRelations,
   withdrawDecision,
   type AcknowledgeLog,
+  type KindRule,
   type Relation,
 } from './relations.ts';
 import type { ClarificationSnapshot } from './snapshot.ts';
@@ -51,13 +52,15 @@ export type ClarifyAction =
   | { kind: 'nicht-relevant'; relation: Relation; confirmed: boolean }
   | { kind: 'rule'; text: string; confirmed: boolean }
   | { kind: 'acknowledge'; relation: Relation }
-  | { kind: 'withdraw'; relation: Pick<Relation, 'from' | 'to' | 'kind'> };
+  | { kind: 'withdraw'; relation: Pick<Relation, 'from' | 'to' | 'kind'> }
+  | { kind: 'remove-rule'; text: string };
 
 export const CLARIFY_ENTRY_KINDS = [
   'decision-made',
   'rule-made',
   'acknowledged',
   'decision-withdrawn',
+  'rule-removed',
 ] as const;
 
 export interface ActionOutcome {
@@ -65,6 +68,8 @@ export interface ActionOutcome {
   entry: AuditLogEntry;
   /** Acknowledgements made by the action (a rule: the first run for its text; 'acknowledge': 1). */
   acknowledged: number;
+  /** 'remove-rule' only: see `RuleRemoval`. */
+  removal?: Omit<RuleRemoval, 'state' | 'entry'>;
 }
 
 const sameRelation = (a: Pick<Relation, 'from' | 'to' | 'kind'>, b: Relation) =>
@@ -219,6 +224,14 @@ export function applyClarifyAction(
     );
   }
 
+  if (action.kind === 'remove-rule') {
+    if (typeof action.text !== 'string') return fail('bad-decision');
+    const r = removeRule(state, action.text, today, reason);
+    if (!r.ok) return r;
+    const { state: ns, entry, ...removal } = r.value;
+    return ok({ state: ns, entry, acknowledged: 0, removal });
+  }
+
   if (action.kind === 'withdraw') {
     const w = withdrawDecision(d.decisions, action.relation, today, text);
     if (!w.ok) return w;
@@ -226,6 +239,98 @@ export function applyClarifyAction(
   }
   return fail('bad-decision');
 }
+
+/* ---------------------------------------------------------------- removing a rule (round 31) */
+
+/** What `removeRule` did (the new state, the one log entry and the numbers shown to the user). */
+export interface RuleRemoval {
+  state: AppState;
+  entry: AuditLogEntry;
+  /** The removed rule, complete. */
+  rule: KindRule;
+  /** The acknowledgements of the rule's hits that were removed with it. */
+  acknowledgementsRemoved: number;
+  /** Relations with this text that were hidden by the rule (or waited for its acknowledgement) and are open again ('unbekannte-rolle'). */
+  reopened: number;
+  /** Up to five of them. */
+  examples: Relation[];
+}
+
+/** How many relation examples `removeRule` lists. */
+export const RULE_REMOVAL_EXAMPLES = 5;
+
+/**
+ * Removes the rule for a relation text AND its acknowledgements (an acknowledgement exists only for a rule hit). The relations that carried the
+ * text and were hidden by the rule (or waited for their acknowledgement) are open again as 'unbekannte-rolle'; decisions of single relations
+ * stay (a decision always wins over a rule), core roles are never touched. A reason is mandatory (`checkEditReason`), exactly ONE log
+ * entry 'rule-removed' (the rule complete, numbers, reason) is written, 'too-large' when the log is full (nothing changes). The collective
+ * logs of the first run (`acknowledgeLogs`) stay: they are history. Works without stored relations (then `reopened` is 0). Refusals:
+ * 'bad-date', 'bad-response' (state of the wrong shape), 'bad-edit-reason', 'bad-decision' (no rule for this text), 'too-large'.
+ */
+export function removeRule(
+  state: AppState,
+  kind: string,
+  today: DateKey,
+  reason: string,
+): Result<RuleRemoval> {
+  const d = state?.decisions;
+  if (!d || !Array.isArray(d.rules) || !Array.isArray(d.acknowledged) || !Array.isArray(state.logs))
+    return fail('bad-response');
+  if (!isDateKey(today)) return fail('bad-date');
+  const why = checkEditReason(reason);
+  if (!why.ok) return why;
+  if (typeof kind !== 'string') return fail('bad-decision');
+  const nk = normalizeKind(kind);
+  const rule = d.rules.find((r) => r.kind === nk);
+  if (!rule) return fail('bad-decision');
+  const rules = d.rules.filter((r) => r.kind !== nk);
+  const acknowledged = d.acknowledged.filter((a) => a.kind !== nk);
+  const acknowledgementsRemoved = d.acknowledged.length - acknowledged.length;
+  const next: AppState = { ...state, decisions: { ...d, rules, acknowledged } };
+  let reopened = 0;
+  const examples: Relation[] = [];
+  const before = clarifyState(state);
+  const after = clarifyState(next);
+  if (before && after) {
+    const was = new Set<Relation>();
+    for (const i of before.resolved.ignored)
+      if (i.by === 'regel' && i.kind === nk) was.add(i.relation);
+    for (const o of before.resolved.open)
+      if (
+        o.reason !== 'unbekannte-rolle' &&
+        normalizeKind(o.relation.kind) === nk &&
+        !decidedAlready(d, o.relation)
+      )
+        was.add(o.relation);
+    for (const o of after.resolved.open) {
+      if (o.reason !== 'unbekannte-rolle' || !was.has(o.relation)) continue;
+      reopened++;
+      if (examples.length < RULE_REMOVAL_EXAMPLES) examples.push(o.relation);
+    }
+  }
+  const entry = recordEntry(today, 'rule-removed', `Regel für Beziehungstext „${nk}“ entfernt`, {
+    rule,
+    acknowledgementsRemoved,
+    reopened,
+    reason: why.value,
+  });
+  if (!entry.ok) return entry;
+  const logs = appendAuditLogs(state.logs, [entry.value]);
+  if (!logs.ok) return logs;
+  const last = logs.value[logs.value.length - 1] as AuditLogEntry;
+  return ok({
+    state: { ...next, logs: logs.value },
+    entry: last,
+    rule,
+    acknowledgementsRemoved,
+    reopened,
+    examples,
+  });
+}
+
+/** A decision of exactly this relation exists (it is not a rule hit, so it is never "reopened by removing the rule"). */
+const decidedAlready = (d: AppState['decisions'], r: Relation): boolean =>
+  d.decisions.some((x) => x.from === r.from && x.to === r.to && x.kind === normalizeKind(r.kind));
 
 /* ---------------------------------------------------------------- effect */
 

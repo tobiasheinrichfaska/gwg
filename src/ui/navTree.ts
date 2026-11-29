@@ -2,13 +2,14 @@
 import { areaNode, distributor, type NavNode, type PageTable } from 'rad-navi';
 import { NAV_TEXTS as N } from './texts.ts';
 
-/** Every page but 'info', 'liste', 'import', 'beziehungen', 'risikogruppen', 'aufgaben' and 'audit' is `planned` (not built); rad-navi marks those pieces as planned for screen readers. */
+/** Every page but 'info', 'liste', 'import', 'beziehungen', 'rechtsformen', 'offene', 'pruefziele', 'risikogruppen', 'aufgaben' and 'audit' is `planned` (not built); rad-navi marks those pieces as planned for screen readers. */
 export const PAGES: PageTable = {
   liste: { name: N.pages.liste },
   import: { name: N.pages.import },
   beziehungen: { name: N.pages.beziehungen },
-  rechtsformen: { name: N.pages.rechtsformen, planned: true },
-  offene: { name: N.pages.offene, planned: true },
+  rechtsformen: { name: N.pages.rechtsformen },
+  offene: { name: N.pages.offene },
+  pruefziele: { name: N.pages.pruefziele },
   aufgaben: { name: N.pages.aufgaben },
   audit: { name: N.pages.audit },
   risikogruppen: { name: N.pages.risikogruppen },
@@ -19,7 +20,12 @@ export const PAGES: PageTable = {
 
 export const NAV_TREE: NavNode = distributor('root', 'gwg', [
   areaNode(PAGES, 'mandanten', N.areas.mandanten, ['liste', 'import']),
-  areaNode(PAGES, 'klaeren', N.areas.klaeren, ['beziehungen', 'rechtsformen', 'offene']),
+  areaNode(PAGES, 'klaeren', N.areas.klaeren, [
+    'beziehungen',
+    'rechtsformen',
+    'offene',
+    'pruefziele',
+  ]),
   areaNode(PAGES, 'pflege', N.areas.pflege, ['aufgaben', 'audit', 'risikogruppen']),
   areaNode(PAGES, 'system', N.areas.system, ['sicherung', 'protokoll', 'info']),
 ]);

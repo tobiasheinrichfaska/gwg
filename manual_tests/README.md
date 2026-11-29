@@ -11,17 +11,18 @@ nur, was eine Person sehen muss.
 
 ## Stand
 
-Das Gerüst der Oberfläche steht (Tresor, Navigation, Infoseite); dazu seit Runde 25 „Mandanten › Import“ und „Mandanten › Liste“, seit Runde 27 das Bearbeiten der gwg-Felder und „Pflege › Risikogruppen“, seit Runde 28 „Pflege › Aufgaben“ und „Pflege › Jahresaudit“, seit Runde 30 „Klären › Beziehungen“; alle anderen Seiten sind Platzhalter. Neue Fälle
+Das Gerüst der Oberfläche steht (Tresor, Navigation, Infoseite); dazu seit Runde 25 „Mandanten › Import“ und „Mandanten › Liste“, seit Runde 27 das Bearbeiten der gwg-Felder und „Pflege › Risikogruppen“, seit Runde 28 „Pflege › Aufgaben“ und „Pflege › Jahresaudit“, seit Runde 30 „Klären › Beziehungen“, seit Runde 31 „Klären › Rechtsformen“, „Klären › Offene Fälle“ und „Klären › Prüfziele“; alle anderen Seiten sind Platzhalter. Neue Fälle
 kommen mit den Bildschirmen (Mandantenliste, Aufgaben, Audit, Sicherung). Der Browsertest `node tests/e2e/smoke.mjs`
 prüft vieles davon automatisch (Chromium); die Tests hier prüfen, was nur ein Mensch am Gerät sieht (Gesten, Handy).
 
 ## Dateien
 
-| Datei                         | Inhalt                                                         |
-| ----------------------------- | -------------------------------------------------------------- |
-| `01_start.md`                 | Start der Anwendung                                            |
-| `02_tresor_und_navigation.md` | Tresor, Sperre, Neustart, zweiter Tab, Seitenwechsel per Geste |
-| `03_import_und_liste.md`      | CSV einlesen, Abgleich mit Vorschau, Mandantenliste, Handy     |
-| `04_bearbeiten.md`            | gwg-Felder bearbeiten, Schnellaktionen, Risikogruppen, Fristen |
-| `05_aufgaben_und_audit.md`    | Aufgabenliste, Jahresaudit, Stichtags-Export, Handy            |
-| `06_beziehungen.md`           | Beziehungen klären, Regeln, Entscheidungen, Umfeld, Handy      |
+| Datei                             | Inhalt                                                         |
+| --------------------------------- | -------------------------------------------------------------- |
+| `01_start.md`                     | Start der Anwendung                                            |
+| `02_tresor_und_navigation.md`     | Tresor, Sperre, Neustart, zweiter Tab, Seitenwechsel per Geste |
+| `03_import_und_liste.md`          | CSV einlesen, Abgleich mit Vorschau, Mandantenliste, Handy     |
+| `04_bearbeiten.md`                | gwg-Felder bearbeiten, Schnellaktionen, Risikogruppen, Fristen |
+| `05_aufgaben_und_audit.md`        | Aufgabenliste, Jahresaudit, Stichtags-Export, Handy            |
+| `06_beziehungen.md`               | Beziehungen klären, Regeln, Entscheidungen, Umfeld, Handy      |
+| `07_rechtsformen_faelle_ziele.md` | Rechtsformen, offene Fälle, Prüfziele, Regel entfernen, Handy  |
