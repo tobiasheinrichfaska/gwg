@@ -507,3 +507,30 @@ fieldset {
 [data-quick] > .box {
   margin: 4px 0 12px;
 }
+
+/* ---- tasks and yearly audit (round 28) */
+.facts-list {
+  margin: 0 0 12px;
+  padding-left: 1.2em;
+}
+
+.audit-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.audit-rows {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+
+.audit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}

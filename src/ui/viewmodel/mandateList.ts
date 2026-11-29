@@ -5,6 +5,7 @@ import {
   auditExceptions,
   auditRecordOf,
   checkMandate,
+  DUE_SOON_DAYS,
   daysBetween,
   mandateDunningStage,
   effectiveLegalForms,
@@ -12,6 +13,7 @@ import {
   nextReviewDate,
   retentionDueFrom,
   type AppState,
+  type AuditListKey,
   type AuditLogEntry,
   type DateKey,
   type DunningStage,
@@ -21,16 +23,13 @@ import {
   type RiskClass,
 } from '../../logic/index.ts';
 
-/**
- * A review is flagged 'faellig' this many days before its date (and on the day). A DISPLAY proposal of the list, not a rule of
- * the statute and not part of the audit lists (those only know 'overdue').
- */
-export const DUE_SOON_DAYS = 30;
+// `DUE_SOON_DAYS` (a DISPLAY proposal, not law) lives in config.ts; re-exported here for the callers of the list model
+export { DUE_SOON_DAYS };
 
 export type MandateStatus = 'aktiv' | 'inaktiv' | 'beendet';
 /** keine: nothing to flag; faellig: due today or within `DUE_SOON_DAYS`; ueberfaellig: the date has passed. Only active mandates. */
 export type DueFlag = 'keine' | 'faellig' | 'ueberfaellig';
-export type ExceptionKey = 'unclassified' | 'unidentified' | 'stalled' | 'overdue' | 'invalid';
+export type ExceptionKey = AuditListKey;
 
 export interface MandateRow {
   /** Position in `state.mandates` (the detail looks the mandate up again by it). */

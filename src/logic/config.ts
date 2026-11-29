@@ -32,6 +32,13 @@ export const DUNNING_STEPS = [
 
 export type DunningStage = 'keine' | (typeof DUNNING_STEPS)[number]['stage'];
 
+/**
+ * Window (days) in which the lists and the task list call a review date or a retention date "due soon" (`fällig`): from this many days
+ * before the date up to the day itself. A DISPLAY proposal of the firm's process, not a rule of the statute and not part of the audit
+ * exception lists (those only know "overdue").
+ */
+export const DUE_SOON_DAYS = 30;
+
 /** Years kept after the end of the calendar year in which the mandate ended. */
 export const RETENTION_YEARS = 5;
 
@@ -531,3 +538,24 @@ export const MAX_RISK_GROUP_ID_LENGTH = 40;
 export const RISK_GROUP_ID_PATTERN = /^[A-Z]{1,3}-[0-9]{1,4}$/;
 /** Most mandate numbers a log entry of a risk group edit lists as a sample (the whole list is in the result). */
 export const MAX_AUDIT_AFFECTED_SAMPLE = 30;
+
+/**
+ * The five exception lists of the yearly audit, in the order the audit page shows them (the keys of `AuditExceptions`).
+ */
+export const AUDIT_LISTS = [
+  'unclassified',
+  'unidentified',
+  'stalled',
+  'overdue',
+  'invalid',
+] as const;
+export type AuditListKey = (typeof AUDIT_LISTS)[number];
+
+/**
+ * Period in which the yearly audit is planned: 1 to 30 November (from the requirements text, a STARTING PROPOSAL, not law and not
+ * enforced: gwg only shows whether today lies inside, `inAuditPeriod`).
+ */
+export const AUDIT_PERIOD = { fromMonth: 11, fromDay: 1, toMonth: 11, toDay: 30 } as const;
+
+/** Longest text of a reference-date export (`auditReport`, characters): 50 million, above that `too-large` instead of an unusable file. */
+export const MAX_AUDIT_REPORT_CHARS = 50_000_000;

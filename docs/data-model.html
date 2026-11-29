@@ -137,6 +137,8 @@
       <tr><td>MAX_AUDIT_LOG_DATA_TEXT</td><td>200</td><td>längster Textwert in <code>data</code> (außer dem Feld <code>json</code>)</td></tr>
       <tr><td>MAX_AUDIT_LOG_JSON</td><td>20000</td><td>längstes Feld <code>data.json</code> (ein Datensatz eines anderen Moduls, kanonisch serialisiert); mehr wird abgelehnt, nie gekürzt</td></tr>
       <tr><td>MAX_AUDIT_LOG_CHARS</td><td>20000000</td><td>Summe der Zeichen des ganzen Prüfprotokolls (Einträge wie gespeichert); weit unter <code>MAX_STATE_PART_CHARS</code>, damit ein volles Protokoll das Speichern des Zustands nie blockiert; ein volles Protokoll lehnt neue Einträge mit <code>too-large</code> ab, <code>rotateAuditLog</code> schafft Platz</td></tr>
+      <tr><td>DUE_SOON_DAYS</td><td>30</td><td>Tage vor einem Prüf- oder Löschtermin, ab denen Liste und Aufgabenliste „fällig“ zeigen (Anzeige-Vorschlag, kein Gesetz, nicht Teil der Audit-Listen); lag bis Runde 27 in der Oberfläche, seit Runde 28 hier</td></tr>
+      <tr><td>MAX_AUDIT_REPORT_CHARS</td><td>50000000</td><td>längster Stichtags-Export (<code>auditReport</code>, Zeichen); mehr wird mit <code>too-large</code> abgelehnt</td></tr>
       <tr><td>MAX_AUDIT_LOG_DATA_KEYS</td><td>20</td><td>meiste Felder in <code>data</code> eines Protokolleintrags</td></tr>
       <tr><td>MAX_STATE_PART_CHARS</td><td>100000000</td><td>längster Teiltext des gespeicherten Zustands (Zeichen); mehr = <code>too-large</code></td></tr>
       <tr><td>MAX_AUDIT_ARCHIVE_CHARS</td><td>21000000</td><td>längster Text einer Protokoll-Archivdatei (<code>exportAuditArchive</code>/<code>importAuditArchive</code>); mehr = <code>too-large</code></td></tr>
@@ -546,6 +548,35 @@
       <code>effects</code> nennt Risikoklasse, nächsten Prüftermin (nur für ein aktives Mandat, wie die Liste) und Mahnstufe vorher und
       nachher. Die Begründung <code>riskReason</code> ist freiwillig: es gibt noch keinen Vorschlagswert, gegen den eine Abweichung
       zu begründen wäre (offen). Es gibt keine Mehrfachbearbeitung: ein Mandat, eine Gruppenänderung je Aufruf.
+    </p>
+
+    <h2>5d Aufgabenliste und Jahresaudit (<code>audit.ts</code>, <code>viewmodel/taskList.ts</code>, Runde 28)</h2>
+    <p>
+      Stufe 1 bleibt Listen und Fristen: <strong>gwg versendet nichts, erzeugt keine Schreiben und löscht nie selbst.</strong> Die Aufgabenliste zeigt
+      nur den Stand („Stufe Mahnung seit 3 Tagen“); Erinnern, Mahnen, Eskalieren und „Prüfen und löschen“ sind Schritte außerhalb des Werkzeugs.
+      Alle Zahlen (Mahnleiter, Prüfabstände, <code>DUE_SOON_DAYS</code>, der Zeitraum 1. bis 30. November in <code>AUDIT_PERIOD</code>) sind ein
+      Startvorschlag in <code>config.ts</code>, keine gesetzliche Vorgabe. Reine Funktionen: nichts wird gespeichert, keine Uhr.
+    </p>
+    <table>
+      <tr><th>Funktion / Typ</th><th>Signatur</th><th>Zweck</th></tr>
+      <tr><td>taskList</td><td>(state, today) =&gt; Result&lt;TaskList&gt;</td><td>Ansichtsmodell der Seite „Pflege › Aufgaben“ (<code>src/ui/viewmodel/taskList.ts</code>). Aufgabenarten: <code>escalate</code>, <code>warn</code>, <code>remind</code> (Stufen 42/28/14 Tage nach <code>firstRequestOn</code>, nur AKTIVES Mandat mit offener Identifizierung, <code>mandateDunningStage</code>), <code>review</code> (Prüftermin überfällig oder höchstens <code>DUE_SOON_DAYS</code> entfernt), <code>retention</code> (nicht aktiv, Löschtermin erreicht oder höchstens <code>DUE_SOON_DAYS</code> entfernt: nur Hinweis), <code>id-missing</code> (aktiv, Status leer; auch offen ohne Datum der ersten Anforderung), <code>unclassified</code> (aktiv ohne Risikogruppe), <code>invalid</code> (Datensatz ungültig, keine Fristen) und <code>issue</code> (<code>state.issues</code>). Sortierung: dringend (überfällig, letzte Stufe) vor fällig vor offen, dann Datum, Art, Nummer. Ein Mandat kann mehrere Aufgaben haben. <code>bad-date</code> für ein ungültiges heute</td></tr>
+      <tr><td>queryTasks, quickKindsFor</td><td>(tasks, query) / (kind)</td><td>Filter nach Art und Suche; welche Schnellaktion aus Runde 27 zu einer Art passt (keine neue Schreiblogik)</td></tr>
+      <tr><td>closeAudit</td><td>(state, stichtag, exceptions, reasons, today) =&gt; Result&lt;AuditClose&gt;</td><td>Schließt das Jahresaudit und schreibt den NACHWEIS ins Protokoll. Die Listen werden aus dem Zustand NEU berechnet und müssen den gezeigten <code>exceptions</code> gleichen (sonst <code>stale-state</code>). Jede Ausnahme braucht eine Begründung unter <code>auditKey(Liste, Nummer)</code> (<code>checkEditReason</code>: mindestens <code>EDIT_REASON_MIN_ALNUM</code> Zeichen), sonst <code>bad-edit-reason</code> und nichts wird geschrieben. Stichtag nicht nach heute (<code>bad-date</code>). Protokoll voll oder eine Ausnahme zu groß: <code>too-large</code>, keine Teilanwendung. Offene Fälle und ungültige Datensätze verhindern den Abschluss nicht, machen aber <code>clean</code> falsch; <code>clean</code> gilt nur bei leeren Listen, ohne offene Fälle und mit mindestens einem Mandat</td></tr>
+      <tr><td>auditsOf</td><td>(logs) =&gt; {audits, unreadable}</td><td>Liest frühere Audits aus dem Protokoll zurück (<code>complete</code> falsch, wenn Fortsetzungseinträge fehlen; nicht lesbare Einträge werden gezählt)</td></tr>
+      <tr><td>auditReport, auditReportFileName</td><td>(state, stichtag) =&gt; Result&lt;AuditReport&gt; / (stichtag)</td><td>Stichtags-Export als JSON-Text (Datei <code>gwg-audit-&lt;Stichtag&gt;.gwg.json</code>): Listen mit Nummer und Name, Zahlen, offene Fälle, die zu diesem Stichtag schon abgeschlossenen Audits mit Begründungen, die Einstellungen als Startvorschlag. UNVERSCHLÜSSELT (Entscheidung), mit Hinweis in der Datei; kein CSV, kein PDF; deterministisch, ohne Uhr</td></tr>
+      <tr><td>auditCounts, auditTotal, auditKey, missingReasons, inAuditPeriod</td><td>(exceptions) / (list, id) / (exceptions, reasons) / (today)</td><td>Hilfen der Seite; <code>inAuditPeriod</code> sagt nur, ob heute im Vorschlagszeitraum liegt, erzwungen wird nichts</td></tr>
+      <tr><td>AUDIT_LISTS, AUDIT_PERIOD</td><td>config.ts (Daten)</td><td>die fünf Listen (<code>unclassified</code>, <code>unidentified</code>, <code>stalled</code>, <code>overdue</code>, <code>invalid</code>) und der Zeitraum 1.11. bis 30.11. (Startvorschlag)</td></tr>
+    </table>
+    <h3>Protokolleinträge des Audits</h3>
+    <table>
+      <tr><th>Art</th><th>Inhalt (<code>data.json</code>, kanonisch)</th></tr>
+      <tr><td>audit-closed</td><td>Stichtag, Abschlusstag, Generation, Zahl der Mandate, Prüfsumme der Mandatsliste (<code>mandatesFingerprint</code>), Zahlen je Liste, <code>exceptionCount</code>, <code>reasonedCount</code>, <code>openIssues</code>, <code>clean</code>, die Ausnahmen (Liste, Nummer, Begründung) und <code>exceptionParts</code></td></tr>
+      <tr><td>audit-exceptions</td><td>Fortsetzung: passen die Ausnahmen nicht in <code>MAX_AUDIT_LOG_JSON</code>, folgen sie in diesen Einträgen (<code>part</code>, <code>of</code>), im selben Schritt angehängt (alles oder nichts). Ein Eintrag, dessen Hauptteil <code>rotateAuditLog</code> archiviert hat, wird nicht als Audit gezeigt</td></tr>
+    </table>
+    <p class="note">
+      Ein abgeschlossenes Audit wird nie geändert; ein neuer Lauf legt einen neuen Eintrag an. Gerechnet wird mit dem heute gespeicherten Stand der
+      Mandate für den Stichtag; ein früherer Stand wird nicht wiederhergestellt (Daten nach dem Stichtag zählen als Datenfehler, Liste „invalid“).
+      „Alles in Ordnung“ sagt gwg nie ohne leere Listen, ohne offene Fälle und ohne Mandate.
     </p>
 
     <h2>6 Werkseinstellungen</h2>

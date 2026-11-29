@@ -304,11 +304,14 @@ export function QuickActions({
   mandate,
   today,
   onSaved,
+  only,
 }: {
   state: AppState;
   mandate: Mandate;
   today: DateKey;
   onSaved: (s: Saved) => void;
+  /** Show only these quick actions (the task page offers the one that fits the task). */
+  only?: readonly QuickKind[];
 }) {
   const { controller } = useApp();
   const states = useMemo(() => quickStates(state, mandate.id, today), [state, mandate.id, today]);
@@ -329,7 +332,7 @@ export function QuickActions({
     <section aria-labelledby="quick-title" data-testid="quick-actions">
       <h3 id="quick-title">{E.quickTitle}</h3>
       <p className="muted">{E.quickIntro}</p>
-      {QUICK_KINDS.map((kind) => {
+      {QUICK_KINDS.filter((k) => only === undefined || only.includes(k)).map((kind) => {
         const q = states.find((s) => s.kind === kind);
         const text = E.quick[kind];
         if (!q || !text) return null;

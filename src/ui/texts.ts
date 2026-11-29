@@ -128,7 +128,14 @@ export const NAV_TEXTS = {
 } as const;
 
 /** Pages that are built (everything else shows a placeholder). */
-export const BUILT_PAGES = ['info', 'liste', 'import', 'risikogruppen'] as const;
+export const BUILT_PAGES = [
+  'info',
+  'liste',
+  'import',
+  'risikogruppen',
+  'aufgaben',
+  'audit',
+] as const;
 
 export type PlaceholderPageId = Exclude<keyof typeof NAV_TEXTS.pages, (typeof BUILT_PAGES)[number]>;
 
@@ -155,16 +162,6 @@ export const PLACEHOLDER_TEXTS: Readonly<Record<PlaceholderPageId, PlaceholderTe
     what: 'Hier entsteht die Liste der offenen Fälle: Befunde aus Importabgleichen, unklare Beziehungen, ungeprüfte Treffer.',
     leadsTo:
       'Dahinter liegen die gespeicherten Befunde (Teil „issues“ des Zustands). Kein Bildschirm zeigt sie bisher.',
-  },
-  aufgaben: {
-    what: 'Hier entsteht die Aufgabenliste: Wer ist fällig, wer wird gemahnt, wer wird eskaliert.',
-    leadsTo:
-      'Dahinter liegen Fälligkeit und Mahnleiter als getestete Regeln. Es gibt noch keinen Arbeitsablauf und keinen Bildschirm.',
-  },
-  audit: {
-    what: 'Hier entsteht der Assistent für das Jahresaudit (1. bis 30. November) mit Ausnahmelisten und Stichtags-Export.',
-    leadsTo:
-      'Dahinter liegen die Ausnahmelisten als getestete Regel. Assistent, Export und Bildschirm fehlen.',
   },
   sicherung: {
     what: 'Hier entstehen Sicherungsdatei schreiben, Sicherungsdatei lesen, Unterschiede zeigen und übernehmen.',
@@ -839,3 +836,214 @@ export const RISK_UI = {
   previewError: 'Das lässt sich so nicht speichern',
   inUseLine: (id: string, sample: string) => `${id}: ${sample}`,
 } as const;
+
+/** Page "Pflege > Aufgaben" (round 28). All numbers come from config.ts through the arguments: they are a starting proposal of the firm, never law. */
+export const TASK_UI = {
+  title: 'Aufgaben',
+  intro:
+    'Hier steht, wer heute dran ist: fehlende Identifizierungen, Erinnerungen, Mahnstufen, Prüfungen, Löschfristen, nicht eingestufte Mandate und offene Fälle. Die dringendsten stehen oben.',
+  noSend:
+    'gwg versendet nichts und schreibt keine Briefe: Die Liste zeigt nur den Stand. Erinnern, Mahnen und Eskalieren geschieht außerhalb von gwg; hier tragen Sie danach ein, was geschehen ist.',
+  proposal: (steps: string, dueSoon: number, months: string) =>
+    `Startvorschlag der Kanzlei, keine gesetzliche Vorgabe: Mahnleiter ${steps} Tage nach der ersten Anforderung; „fällig“ heißt höchstens ${dueSoon} Tage vor dem Termin; Prüfabstände ${months} Monate (niedrig, normal, hoch). Jede Kanzlei legt diese Zahlen in ihrer Risikoanalyse fest.`,
+  searchLabel: 'Suche (Nummer oder Name)',
+  filterLabel: 'Art der Aufgabe',
+  all: 'Alle Aufgaben',
+  count: (shown: number, total: number) =>
+    shown === total
+      ? `${total} ${total === 1 ? 'Aufgabe' : 'Aufgaben'}`
+      : `${shown} von ${total} Aufgaben`,
+  countsTitle: 'Aufgaben je Art',
+  noMandatesTitle: 'Noch keine Mandate',
+  noMandates:
+    'Der Stand enthält noch keine Mandate, also gibt es auch keine Aufgaben. Mandate kommen über „Mandanten › Import“.',
+  emptyTitle: 'Keine Aufgaben',
+  empty:
+    'Nach den gespeicherten Daten und den Fristen der Kanzlei steht heute nichts an. Das sagt nur, was diese Regeln aus den Daten ablesen; ob die Daten stimmen, prüft gwg nicht.',
+  noMatch: 'Keine Aufgabe passt zu Filter und Suche.',
+  kinds: {
+    escalate: 'Eskalieren',
+    warn: 'Mahnen',
+    remind: 'Erinnern',
+    review: 'Periodische Prüfung',
+    retention: 'Löschfrist',
+    'id-missing': 'Identifizierung fehlt',
+    unclassified: 'Nicht eingestuft',
+    invalid: 'Datensatz ungültig',
+    issue: 'Offener Fall',
+  } as Record<string, string>,
+  urgency: {
+    ueberfaellig: 'dringend',
+    faellig: 'fällig',
+    offen: 'offen',
+  } as Record<string, string>,
+  stageNames: {
+    erinnerung: 'Erinnerung',
+    androhung: 'Mahnung',
+    eskalation: 'Eskalation',
+  } as Record<string, string>,
+  stageLine: (stage: string, daysSince: number) =>
+    daysSince === 0
+      ? `Stufe ${stage} heute erreicht`
+      : `Stufe ${stage} seit ${daysSince} ${daysSince === 1 ? 'Tag' : 'Tagen'}`,
+  sinceFirst: (days: number) =>
+    `${days} ${days === 1 ? 'Tag' : 'Tage'} seit der ersten Anforderung`,
+  nextStage: (stage: string, days: number) =>
+    `nächste Stufe (${stage}) in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`,
+  lastStage: 'letzte Stufe der Mahnleiter erreicht',
+  reviewOverdue: (date: string, days: number) =>
+    `Prüftermin ${date}: ÜBERFÄLLIG seit ${days} ${days === 1 ? 'Tag' : 'Tagen'}`,
+  reviewToday: (date: string) => `Prüftermin ${date}: FÄLLIG heute`,
+  reviewSoon: (date: string, days: number) =>
+    `Prüftermin ${date}: FÄLLIG in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`,
+  retentionReached: (date: string, days: number) =>
+    days === 0
+      ? `Löschfrist heute erreicht (${date})`
+      : `Löschfrist erreicht seit ${days} ${days === 1 ? 'Tag' : 'Tagen'} (${date})`,
+  retentionSoon: (date: string, days: number) =>
+    `Löschfrist naht: ab ${date}, in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`,
+  retentionHuman:
+    'Prüfen und löschen ist ein Schritt für einen Menschen: gwg löscht nie selbst. Prüfen Sie, ob noch eine Aufbewahrungspflicht besteht, und löschen Sie in DATEV und in der Ablage.',
+  idMissing: 'Identifizierung fehlt (Status „leer“)',
+  idMissingNoRequest: 'Identifizierung offen, aber ohne Datum der ersten Anforderung',
+  unclassified: 'Keine Risikogruppe gewählt: ohne Gruppe gibt es keinen Prüftermin',
+  invalid: 'Datensatz ungültig: für ihn werden keine Fristen berechnet',
+  issue: (kind: string, since: string, text: string) => `${kind} seit ${since}: ${text}`,
+  noMandateForIssue: 'Zu dieser Nummer ist kein Mandat gespeichert.',
+  statusLine: (idStatus: string, cls: string) => `${idStatus} · ${cls}`,
+  open: 'Aufgabe öffnen',
+  openRow: (kind: string, id: string, name: string) => `${kind}, Mandat ${id} ${name}: öffnen`,
+  back: 'Zurück zur Aufgabenliste',
+  openMandate: 'Mandat mit allen Einzelheiten öffnen',
+  taskTitle: (kind: string, id: string) => `${kind}: Mandat ${id}`,
+  quickTitle: 'Passende Schnellaktion',
+  noQuick: 'Dafür gibt es keine Schnellaktion; öffnen Sie das Mandat und wählen Sie „Bearbeiten“.',
+  mandateHeading: 'Mandat',
+  savedBack: 'Zurück zur Aufgabenliste',
+  nothingSent:
+    'Hinweis: Mit der Schnellaktion tragen Sie nur ein, was Sie selbst getan haben. gwg versendet nichts.',
+} as const;
+
+/** Page "Pflege > Jahresaudit" (round 28). */
+export const AUDIT_UI = {
+  title: 'Jahresaudit',
+  intro:
+    'Das Jahresaudit zeigt die Ausnahmelisten für einen Stichtag. Es schließt erst, wenn jede Ausnahme einzeln begründet ist. Der Abschluss steht unveränderlich im Protokoll und ist der Nachweis; ein neuer Lauf legt einen neuen Eintrag an.',
+  period: (inside: boolean) =>
+    inside
+      ? 'Zeitraum: Heute liegt im vorgeschlagenen Zeitraum 1. bis 30. November. Das ist ein Startvorschlag aus den Vorgaben; gwg erzwingt ihn nicht.'
+      : 'Zeitraum: Der Vorschlag ist 1. bis 30. November; heute liegt außerhalb. Das ist ein Startvorschlag, gwg erzwingt ihn nicht: Sie können jederzeit auswerten und abschließen.',
+  stichtagLabel: 'Stichtag',
+  stichtagHint:
+    'Nicht nach heute. Gerechnet wird mit dem heute gespeicherten Stand der Mandate für diesen Tag; ein früherer Stand wird nicht wiederhergestellt.',
+  stichtagBad: 'Der Stichtag ist kein gültiges Datum oder liegt nach heute.',
+  countsTitle: 'Ausnahmelisten',
+  lists: {
+    unclassified: 'Ohne Risikogruppe',
+    unidentified: 'Identifizierung leer',
+    stalled: 'Identifizierung offen',
+    overdue: 'Prüfung überfällig',
+    invalid: 'Ungültiger Datensatz',
+  } as Record<string, string>,
+  listHelp: {
+    unclassified: 'Aktive Mandate ohne Risikogruppe.',
+    unidentified: 'Aktive Mandate, deren Identifizierung noch „leer“ ist.',
+    stalled: 'Aktive Mandate mit unvollständiger oder eskalierter Identifizierung.',
+    overdue: 'Aktive, identifizierte Mandate, deren Prüftermin am Stichtag überschritten ist.',
+    invalid:
+      'Aktive Mandate, deren Datensatz nicht stimmt (unbekannte Gruppe, Datum nach dem Stichtag, kein Prüftermin berechenbar …): für sie werden keine Fristen berechnet.',
+  } as Record<string, string>,
+  listCount: (label: string, n: number) => `${label} (${n})`,
+  openIssues: (n: number) =>
+    n === 0
+      ? 'Offene Fälle aus Importabgleichen: keine.'
+      : `Offene Fälle aus Importabgleichen: ${n} (die Seite „Klären › Offene Fälle“ fehlt noch; die Fälle stehen in den Aufgaben und im Export).`,
+  mandates: (n: number) => `Gespeicherte Mandate: ${n}`,
+  noMandatesTitle: 'Keine Mandate gespeichert',
+  noMandates:
+    'Es gibt nichts zu prüfen, und ein Audit lässt sich nicht abschließen. Das ist kein „in Ordnung“.',
+  cleanTitle: 'Keine Ausnahmen, keine offenen Fälle',
+  clean:
+    'Die Listen sind leer und es gibt keine offenen Fälle. Das ist das Ergebnis dieser Regeln gegen die gespeicherten Daten, kein Nachweis, dass die Daten selbst stimmen.',
+  notCleanTitle: 'Nicht alles in Ordnung',
+  notClean: (exceptions: number, issues: number) =>
+    `${exceptions} ${exceptions === 1 ? 'Ausnahme' : 'Ausnahmen'} und ${issues} offene ${issues === 1 ? 'Fall' : 'Fälle'}. Jede Ausnahme braucht eine eigene Begründung, bevor das Audit abgeschlossen werden kann.`,
+  invalidWarn:
+    'Achtung: Ungültige Datensätze sind kein „in Ordnung“: gwg kann für sie keine Fristen berechnen. Bitte in DATEV oder hier korrigieren.',
+  issuesWarn:
+    'Offene Fälle bleiben nach dem Abschluss offen. Der Abschluss vermerkt ihre Zahl, löst sie aber nicht.',
+  listTitle: (label: string) => `Liste: ${label}`,
+  listEmpty: 'Diese Liste ist leer.',
+  page: (from: number, to: number, total: number) => `Einträge ${from} bis ${to} von ${total}`,
+  prev: 'Vorherige Seite',
+  next: 'Nächste Seite',
+  reasonLabel: (id: string) => `Begründung für Mandat ${id}`,
+  reasonPlaceholder: 'Mindestens 3 Buchstaben oder Ziffern',
+  fillTitle: 'Dieselbe Begründung in alle leeren Felder dieser Liste',
+  fillButton: 'In leere Felder eintragen',
+  fillHint:
+    'Jede Ausnahme behält ihre eigene Begründung im Protokoll; prüfen Sie bitte jede einzeln, bevor Sie abschließen.',
+  openMandate: (id: string) => `Mandat ${id} öffnen`,
+  back: 'Zurück zum Jahresaudit',
+  idLine: (idStatus: string, group: string) => `${idStatus} · ${group}`,
+  noGroup: 'nicht eingestuft',
+  reviewLine: (date: string) => `Prüftermin ${date}`,
+  invalidWhy: {
+    'future-date': 'Datum der ersten Anforderung oder letzten Prüfung liegt nach dem Stichtag',
+    'no-review-date': 'identifiziert, aber kein Prüftermin berechenbar',
+  } as Record<string, string>,
+  closeTitle: 'Abschließen',
+  closeMissing: (n: number) =>
+    n === 1
+      ? 'Es fehlt noch 1 Begründung. Erst wenn jede Ausnahme begründet ist, lässt sich das Audit abschließen.'
+      : `Es fehlen noch ${n} Begründungen. Erst wenn jede Ausnahme begründet ist, lässt sich das Audit abschließen.`,
+  closeReady: 'Alle Ausnahmen sind begründet (oder es gibt keine).',
+  closeNote:
+    'Der Abschluss schreibt einen Eintrag ins Protokoll (Stichtag, Zahlen, Ausnahmen mit Begründung, Prüfsumme der Mandatsliste). Er lässt sich nicht ändern; ein neuer Lauf legt einen neuen Eintrag an.',
+  closeButton: 'Audit abgeschlossen',
+  closing: 'Wird gespeichert …',
+  closeFailed: 'Nicht abgeschlossen',
+  closedTitle: 'Audit abgeschlossen',
+  closedText: (generation: number, stichtag: string, n: number) =>
+    `Audit für den Stichtag ${stichtag} abgeschlossen und im Protokoll gespeichert (Generation ${generation}). Ausnahmen begründet: ${n}.`,
+  closedClean: 'Keine Ausnahmen und keine offenen Fälle.',
+  closedNotClean: (issues: number) =>
+    `Mit Ausnahmen abgeschlossen; offene Fälle: ${issues}. Das ist nicht „alles in Ordnung“.`,
+  closedBack: 'Zurück zum Jahresaudit',
+  exportTitle: 'Stichtags-Export',
+  exportText:
+    'Die Datei enthält die Listen, Zahlen, offenen Fälle und die für diesen Stichtag schon abgeschlossenen Audits mit ihren Begründungen. Es gibt weder CSV noch PDF.',
+  exportWarn:
+    'Die Datei ist UNVERSCHLÜSSELT (Entscheidung) und enthält Mandantennummern und -namen. Für ihren Schutz (Ablage, Sicherung, Weitergabe) ist der nachgelagerte Prozess zuständig.',
+  exportButton: (file: string) => `Export herunterladen (${file})`,
+  exportFailed: 'Der Export ist nicht möglich',
+  exported: (file: string) => `Datei ${file} wurde zum Herunterladen angeboten.`,
+  earlierTitle: 'Frühere Audits',
+  earlierNone: 'Noch kein Audit abgeschlossen.',
+  earlierUnreadable: (n: number) =>
+    `${n} Protokolleintrag${n === 1 ? '' : 'e'} zu Audits ließ${n === 1 ? '' : 'en'} sich nicht lesen.`,
+  earlierLine: (closedOn: string, stichtag: string) =>
+    `Audit vom ${closedOn} (Stichtag ${stichtag})`,
+  earlierNumbers: (counts: string) => `Zahlen: ${counts}`,
+  earlierReasoned: (n: number) => `Ausnahmen begründet: ${n}`,
+  earlierIssues: (n: number) => `offene Fälle: ${n}`,
+  earlierClean: 'ohne Ausnahmen und offene Fälle',
+  earlierNotClean: 'mit Ausnahmen oder offenen Fällen',
+  earlierIncomplete: 'Die Ausnahmen sind nicht vollständig lesbar (Teile archiviert).',
+  earlierNoMandates: 'ohne Mandate',
+  countShort: {
+    unclassified: 'ohne Gruppe',
+    unidentified: 'leer',
+    stalled: 'offen',
+    overdue: 'überfällig',
+    invalid: 'ungültig',
+  } as Record<string, string>,
+  staleState:
+    'Der Stand hat sich geändert, seit die Listen berechnet wurden. Es wurde nichts gespeichert. Bitte die Listen neu ansehen und die Begründungen prüfen.',
+} as const;
+
+/** Error texts that read differently on the audit page than in the edit form. */
+export const AUDIT_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
+  'stale-state': AUDIT_UI.staleState,
+  'bad-date': 'Der Stichtag ist ungültig oder liegt nach heute.',
+};

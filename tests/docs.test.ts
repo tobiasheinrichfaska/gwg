@@ -22,6 +22,10 @@ import {
   MERGE_SCOPES,
   DEFAULT_MERGE_SCOPE,
   MAX_AUDIT_LOG,
+  DUE_SOON_DAYS,
+  MAX_AUDIT_REPORT_CHARS,
+  AUDIT_LISTS,
+  AUDIT_PERIOD,
   MAX_AUDIT_LOG_CHARS,
   MAX_AUDIT_LOG_DATA_KEYS,
   MAX_AUDIT_LOG_DATA_TEXT,
@@ -152,6 +156,8 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_RISK_GROUP_ID_LENGTH', MAX_RISK_GROUP_ID_LENGTH],
       ['MAX_AUDIT_AFFECTED_SAMPLE', MAX_AUDIT_AFFECTED_SAMPLE],
       ['MAX_AUDIT_LOG', MAX_AUDIT_LOG],
+      ['DUE_SOON_DAYS', DUE_SOON_DAYS],
+      ['MAX_AUDIT_REPORT_CHARS', MAX_AUDIT_REPORT_CHARS],
       ['MAX_AUDIT_LOG_TEXT', MAX_AUDIT_LOG_TEXT],
       ['MAX_AUDIT_LOG_DATA_KEYS', MAX_AUDIT_LOG_DATA_KEYS],
       ['MAX_AUDIT_LOG_DATA_TEXT', MAX_AUDIT_LOG_DATA_TEXT],
@@ -445,5 +451,30 @@ describe('docs/data-model.html against the code', () => {
   it('states the factory defaults with their counts', () => {
     expect(html).toContain(`(${LEGAL_FORMS.length} Rechtsformen)`);
     expect(html).toContain(`(${DEFAULT_RISK_GROUPS.length} Startgruppen`);
+  });
+  it('documents the task list and the yearly audit (round 28)', () => {
+    for (const f of [
+      'taskList',
+      'queryTasks, quickKindsFor',
+      'closeAudit',
+      'auditsOf',
+      'auditReport, auditReportFileName',
+      'auditCounts, auditTotal, auditKey, missingReasons, inAuditPeriod',
+    ])
+      expect(html).toContain(`<td>${f}</td>`);
+    for (const k of [
+      'audit-closed',
+      'audit-exceptions',
+      'escalate',
+      'warn',
+      'remind',
+      'retention',
+      'id-missing',
+    ])
+      expect(html).toContain(k);
+    for (const l of AUDIT_LISTS) expect(html).toContain(`<code>${l}</code>`);
+    expect(AUDIT_PERIOD).toEqual({ fromMonth: 11, fromDay: 1, toMonth: 11, toDay: 30 });
+    expect(html).toContain('gwg versendet nichts');
+    expect(html).toContain('nie selbst');
   });
 });

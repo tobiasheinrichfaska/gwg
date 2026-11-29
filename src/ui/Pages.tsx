@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { LockSettings } from 'local-vault';
 import { version } from '../../package.json';
 import { RiskGroupsPage } from './GroupsPage.tsx';
+import { AuditPage } from './AuditPage.tsx';
 import { ImportPage } from './ImportPage.tsx';
 import { MandateListPage } from './ListPage.tsx';
+import { TasksPage } from './TasksPage.tsx';
 import { useApp } from './state/context.ts';
 import { useSession } from './session.ts';
 import {
@@ -127,6 +129,8 @@ export function PageView({ page }: { page: string }) {
   if (page === 'info') return <InfoPage />;
   if (page === 'liste') return <MandateListPage />;
   if (page === 'import') return <ImportPage />;
+  if (page === 'aufgaben') return <TasksPage />;
+  if (page === 'audit') return <AuditPage />;
   if (page === 'risikogruppen') return <RiskGroupsPage />;
   if (page in PLACEHOLDER_TEXTS) return <PlaceholderPage id={page as PlaceholderPageId} />;
   return null;
