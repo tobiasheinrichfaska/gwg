@@ -288,3 +288,53 @@ export const MAX_FINGERPRINT_LENGTH = 20_000;
  * Starting proposal, not law; a longer chain is REPORTED (`truncated`), never cut silently.
  */
 export const MAX_CHAIN_DEPTH = 10;
+
+/**
+ * Legal-form and generic company words that `companyNameSimilarity` removes before it compares the CORE name
+ * ('Alpha Trading GmbH' and 'Alpha Trading LLC' have the same core). Compared after `normalizeName` as whole words.
+ * STARTING PROPOSAL, not law and not complete: dotted spellings ('G.m.b.H.', 'S.A.') normalize to single letters and
+ * are NOT recognized, transliteration between scripts is not done. 'holding' is deliberately NOT in the list (it is
+ * part of a name: 'Muster Holding' must not collapse to 'Muster' on one side only).
+ */
+export const COMPANY_FORM_TOKENS: readonly string[] = [
+  'gmbh',
+  'ag',
+  'kg',
+  'ohg',
+  'ug',
+  'se',
+  'mbh',
+  'co',
+  'kgaa',
+  'ev',
+  'llc',
+  'ltd',
+  'limited',
+  'inc',
+  'corp',
+  'corporation',
+  'plc',
+  'sa',
+  'sarl',
+  'srl',
+  'spa',
+  'bv',
+  'nv',
+  'ab',
+  'as',
+  'oy',
+  'oyj',
+  'ooo',
+  'zao',
+  'oao',
+  'ojsc',
+  'pjsc',
+  'jsc',
+  'cjsc',
+  'fze',
+  'fzc',
+  'llp',
+  'lp',
+  'company',
+  'gesellschaft',
+];

@@ -5,6 +5,8 @@ import {
   companyKeyOf,
   acknowledge,
   acknowledgeMany,
+  mergeAcknowledgements,
+  buildContextIndex,
   coreRoleOf,
   contextOf,
   contextSignature,
@@ -51,8 +53,8 @@ const TODAY = '2026-11-29';
 // of this file use `decideRaw` / `resolveRaw` directly.
 const decide: typeof decideRaw = (relation, a, b, c, d, e, f, g, relations) =>
   decideRaw(relation, a, b, c, d, e, f, g, relations ?? [relation]);
-const ackAll = (relations: readonly Relation[]): Acknowledgement[] =>
-  value(acknowledgeMany(relations, relations, TODAY, 'test')).acknowledged;
+const ackAll = (relations: readonly Relation[], rules: readonly KindRule[]): Acknowledgement[] =>
+  value(acknowledgeMany(relations, relations, TODAY, 'test', rules)).acknowledged;
 const resolveRelations: typeof resolveRaw = (relations, identities, decisions, rules, amb, acks) =>
   resolveRaw(
     relations,
@@ -60,7 +62,7 @@ const resolveRelations: typeof resolveRaw = (relations, identities, decisions, r
     decisions,
     rules,
     amb,
-    acks ?? (rules.length > 0 ? ackAll(relations) : []),
+    acks ?? (rules.length > 0 ? ackAll(relations, rules) : []),
   );
 
 // invented people: the wife exists only as a relation (no mandate of her own)
@@ -1197,8 +1199,8 @@ describe('parties: companies in relations', () => {
 
   it('screeningTargets: persons and companies, no duplicates, company without birth date', () => {
     const a = [acc(kV, kM), acc(kE, kV), acc(kE, kM)];
-    const t = screeningTargets(a, pid());
-    expect(t.unknown).toEqual([]);
+    const t = screeningTargets(a, [], pid());
+    expect(t.notScreened).toEqual([]);
     expect(t.targets.map((x) => x.key).sort()).toEqual([kE, kM, kV].sort());
     const m = t.targets.find((x) => x.key === kM);
     expect(m).toMatchObject({
@@ -1211,10 +1213,14 @@ describe('parties: companies in relations', () => {
     expect(e).toMatchObject({ kind: 'person', name: 'Erika Beispiel', birth: '1975-05-05' });
     expect(e?.paths).toEqual([[kE, kM]]);
     expect(t.targets.find((x) => x.key === kV)?.paths).toEqual([[kV, kM]]);
-    expect(screeningTargets([acc(kE, 'datev:zz')], pid()).unknown).toEqual(['datev:zz']);
+    expect(screeningTargets([acc(kE, 'datev:zz')], [], pid()).notScreened).toEqual([
+      { party: 'datev:zz', reason: 'keine-identitaet' },
+    ]);
     // a loop has no sink: the target keeps at least its own path
     expect(
-      screeningTargets([acc(kM, kV), acc(kV, kM)], pid()).targets.every((x) => x.paths.length > 0),
+      screeningTargets([acc(kM, kV), acc(kV, kM)], [], pid()).targets.every(
+        (x) => x.paths.length > 0,
+      ),
     ).toBe(true);
   });
 
@@ -1270,7 +1276,7 @@ describe('parties: companies in relations', () => {
       for (const x of res.ignored) expect(x.relation.role).toBeNull();
       const chain = naturalPersonsBehind(kM, res.accepted, i, { maxDepth: rnd(4) });
       for (const p of chain.persons) expect(p.path[0]).toBe(kM);
-      const st = screeningTargets(res.accepted, i);
+      const st = screeningTargets(res.accepted, res.open, i);
       expect(new Set(st.targets.map((x) => x.key)).size).toBe(st.targets.length);
     }
   });
@@ -1309,7 +1315,7 @@ describe('environment rule: contextOf / decide / resolveRelations', () => {
     expect(contextOf(kH, [{ ...wifeRel, role: 'gesellschafter' }])).not.toEqual(
       contextOf(kH, [wifeRel]),
     );
-    expect(contextSignature(kH, a)).toMatch(/^c1:2:[0-9a-f]{16}$/);
+    expect(contextSignature(kH, a)).toMatch(/^c2:2:[0-9a-f]{16}$/);
     expect(contextSignature(kH, a, wifeRel)).toBe(contextSignature(kH, [stakeRel]));
   });
 
@@ -1411,7 +1417,7 @@ describe('environment rule: rules and acknowledgements', () => {
     const res = resolveRaw([r], ids(), [], [rule]);
     expect(res.open).toEqual([{ relation: r, reason: 'umfeld-unbekannt' }]);
     expect(res.ruleCounts).toEqual({});
-    const a = value(acknowledge(r, [r], TODAY, 'gesehen'));
+    const a = value(acknowledge(r, [r], TODAY, 'gesehen', [rule]));
     expect(Object.keys(a.context).sort()).toEqual([kH, kW].sort());
     const ok1 = resolveRaw([r], ids(), [], [rule], new Set(), [a]);
     expect(ok1.ignored).toEqual([{ relation: r, by: 'regel', kind: 'schwager' }]);
@@ -1419,12 +1425,12 @@ describe('environment rule: rules and acknowledgements', () => {
   });
 
   it('a changed environment reopens the rule hit until it is acknowledged anew; then the rule applies again', () => {
-    const a = value(acknowledge(r, [r], TODAY, 'gesehen'));
+    const a = value(acknowledge(r, [r], TODAY, 'gesehen', [rule]));
     const now = [r, extra];
     const res = resolveRaw(now, ids(), [], [rule], new Set(), [a]);
     expect(res.open).toEqual([{ relation: r, reason: 'umfeld-geaendert' }]);
     expect(res.ruleCounts).toEqual({});
-    const a2 = value(acknowledge(r, now, TODAY, 'neu gesehen'));
+    const a2 = value(acknowledge(r, now, TODAY, 'neu gesehen', [rule]));
     const list = value(upsertAcknowledgement([a], a2));
     expect(list).toEqual([a2]); // replaced, not duplicated
     expect(resolveRaw(now, ids(), [], [rule], new Set(), list).ignored).toHaveLength(1);
@@ -1435,25 +1441,34 @@ describe('environment rule: rules and acknowledgements', () => {
   });
 
   it('acknowledge refuses core roles, self relations, empty reasons and bad dates', () => {
-    expect(acknowledge(rel(kH, kK, 'Gesellschafter'), [], TODAY, 'x')).toEqual({
+    expect(acknowledge(rel(kH, kK, 'Gesellschafter'), [], TODAY, 'gesehen', [rule])).toEqual({
       ok: false,
       reason: 'bad-decision',
     });
-    expect(acknowledge(rel(kH, kH, 'Schwager'), [], TODAY, 'x').ok).toBe(false);
-    expect(acknowledge(r, [], TODAY, '  ').ok).toBe(false);
-    expect(acknowledge(r, [], '2026-02-30', 'x')).toEqual({ ok: false, reason: 'bad-date' });
+    expect(acknowledge(rel(kH, kH, 'Schwager'), [], TODAY, 'gesehen', [rule]).ok).toBe(false);
+    expect(acknowledge(r, [], TODAY, '  ', [rule]).ok).toBe(false);
+    expect(acknowledge(r, [], '2026-02-30', 'gesehen', [rule])).toEqual({
+      ok: false,
+      reason: 'bad-date',
+    });
   });
 
   it('acknowledgeMany acknowledges distinct hits in one pass and reports what it skipped', () => {
     const all = [r, { ...r }, extra];
-    const res = value(acknowledgeMany(all, all, TODAY, 'Erstquittierung'));
+    const res = value(acknowledgeMany(all, all, TODAY, 'Erstquittierung', [rule]));
     expect(res.acknowledged).toHaveLength(1);
-    expect(res.skipped).toEqual([extra]);
-    expect(acknowledgeMany(all, all, TODAY, '').ok).toBe(false);
+    expect(res.skipped).toEqual([{ relation: extra, reason: 'bad-decision' }]);
+    expect(res.log).toEqual({
+      decidedOn: TODAY,
+      reason: 'Erstquittierung',
+      count: 1,
+      kinds: ['schwager'],
+    });
+    expect(acknowledgeMany(all, all, TODAY, '', [rule]).ok).toBe(false);
   });
 
   it('upsertAcknowledgement refuses more than MAX_ACKNOWLEDGED', () => {
-    const a = value(acknowledge(r, [r], TODAY, 'x'));
+    const a = value(acknowledge(r, [r], TODAY, 'gesehen', [rule]));
     const many = Array.from({ length: MAX_ACKNOWLEDGED }, (_, i) => ({ ...a, kind: `k${i}` }));
     expect(upsertAcknowledgement(many, a)).toEqual({ ok: false, reason: 'too-large' });
   });
@@ -1468,7 +1483,7 @@ describe('environment rule: decision file', () => {
       wifeRel,
     ]),
   );
-  const a = value(acknowledge(sw, [sw], TODAY, 'gesehen'));
+  const a = value(acknowledge(sw, [sw], TODAY, 'gesehen', [rule]));
 
   it('roundtrips decisions with context and acknowledgements', () => {
     const text = serializeDecisions([d], [rule], [a]);
@@ -1599,7 +1614,7 @@ describe('environment rule: fuzz and speed', () => {
           if (k.ok) rules.push(k.value);
         }
       }
-      const acks = value(acknowledgeMany(before, before, TODAY, 'x')).acknowledged;
+      const acks = value(acknowledgeMany(before, before, TODAY, 'xxx', rules)).acknowledged;
       const after = rnd(2)
         ? before
         : [...before.filter(() => rnd(4) !== 0), ...Array.from({ length: rnd(3) }, mk)];
@@ -1638,5 +1653,330 @@ describe('environment rule: fuzz and speed', () => {
     expect(Date.now() - t0).toBeLessThan(3000);
     expect(res.ignored).toHaveLength(100_000);
     expect(res.open).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------------------ audit round 2026-11-29 (screening, ack, index) */
+
+describe('audit: screening targets include open relations', () => {
+  const co: PartyIdentity = {
+    kind: 'gesellschaft',
+    name: 'Muster Handels GmbH',
+    legalForm: 'gmbh',
+    registerNumber: 'HRB 7',
+  };
+  const kC = companyKeyOf(co);
+  const idm = (): Record<PartyKey, PartyIdentity> => ({
+    [kC]: { ...co },
+    [kH]: { ...husband },
+    [kW]: { ...wife },
+    [kK]: { ...kid },
+  });
+
+  it('a core role with an ambiguous person is open, and the party is still a target (provisional)', () => {
+    const r = rel(kH, kC, 'Gesellschafter');
+    const res = resolveRaw([r], idm(), [], [], new Set([kH]));
+    expect(res.open.map((o) => o.reason)).toEqual(['mehrdeutige-person']);
+    expect(res.accepted).toEqual([]);
+    const t = screeningTargets(res.accepted, res.open, idm());
+    expect(t.targets.map((x) => [x.key, x.status, x.kind]).sort()).toEqual(
+      [
+        [kC, 'vorlaeufig', 'gesellschaft'],
+        [kH, 'vorlaeufig', 'person'],
+      ].sort(),
+    );
+    expect(t.targets.find((x) => x.key === kH)?.openReasons).toEqual(['mehrdeutige-person']);
+    expect(t.notScreened).toEqual([]);
+  });
+
+  it('a relation of a party to itself with a core role is screened (provisional)', () => {
+    const r = rel(kH, kH, 'Gesellschafter');
+    const res = resolveRaw([r], idm(), [], []);
+    expect(res.open[0]?.reason).toBe('selbstbeziehung');
+    const t = screeningTargets(res.accepted, res.open, idm());
+    expect(t.targets).toHaveLength(1);
+    expect(t.targets[0]).toMatchObject({ key: kH, status: 'vorlaeufig', paths: [[kH]] });
+  });
+
+  it('unknown role, stale and unknown person count; accepted wins over open; unknown identity is reported', () => {
+    const rs = [
+      rel(kH, kC, 'Gesellschafter'), // accepted
+      rel(kH, kW, 'Bekannter'), // open: unbekannte-rolle
+      rel(kK, 'datev:ghost', 'Bekannter'), // open: unbekannte-person
+    ];
+    const res = resolveRaw(rs, idm(), [], []);
+    const t = screeningTargets(res.accepted, res.open, idm());
+    const by = (k: PartyKey) => t.targets.find((x) => x.key === k);
+    expect(by(kH)?.status).toBe('bestaetigt');
+    expect(by(kC)?.status).toBe('bestaetigt');
+    expect(by(kW)).toMatchObject({ status: 'vorlaeufig', openReasons: ['unbekannte-rolle'] });
+    expect(by(kK)).toMatchObject({ status: 'vorlaeufig', openReasons: ['unbekannte-person'] });
+    expect(t.notScreened).toEqual([{ party: 'datev:ghost', reason: 'keine-identitaet' }]);
+  });
+
+  it('only a party that occurs exclusively in ignored relations is not screened', () => {
+    const rule = value(makeRule('Bekannter', TODAY, undefined, false));
+    const rs = [rel(kH, kC, 'Gesellschafter'), rel(kH, kK, 'Bekannter'), rel(kW, kC, 'Bekannter')];
+    const res = resolveRelations(rs, idm(), [], [rule]);
+    expect(res.ignored).toHaveLength(2);
+    const keys = screeningTargets(res.accepted, res.open, idm()).targets.map((x) => x.key);
+    expect(keys.sort()).toEqual([kC, kH].sort()); // kid and wife only via ignored relations
+  });
+});
+
+describe('audit: naturalPersonsBehind reverseHints', () => {
+  const co: PartyIdentity = {
+    kind: 'gesellschaft',
+    name: 'Muster Handels GmbH',
+    legalForm: 'gmbh',
+    registerNumber: 'HRB 7',
+  };
+  const kC = companyKeyOf(co);
+  const idm = { [kC]: co, [kH]: { ...husband } } as Record<PartyKey, PartyIdentity>;
+
+  it('the right direction has no hints; the reversed assumption is not silent', () => {
+    const right = [
+      {
+        relation: rel(kH, kC, 'Gesellschafter'),
+        role: 'gesellschafter' as const,
+        by: 'rolle' as const,
+      },
+    ];
+    const ok1 = naturalPersonsBehind(kC, right, idm);
+    expect(ok1.persons.map((p) => p.key)).toEqual([kH]);
+    expect(ok1.reverseHints).toEqual([]);
+    const reversed = [
+      {
+        relation: rel(kC, kH, 'Gesellschafter'),
+        role: 'gesellschafter' as const,
+        by: 'rolle' as const,
+      },
+    ];
+    const bad = naturalPersonsBehind(kC, reversed, idm);
+    expect(bad.persons).toEqual([]);
+    expect(bad.reverseHints).toEqual([kH]);
+    // a person as start never has hints
+    expect(naturalPersonsBehind(kH, right, idm).reverseHints).toEqual([]);
+  });
+});
+
+describe('audit: acknowledgements need a rule, a real reason and leave a log', () => {
+  const rule = value(makeRule('Schwager', TODAY, undefined, false));
+  const r = rel(kH, kW, 'Schwager');
+
+  it('no rule for the text: refused (a pre-acknowledgement would hide the relation as soon as a rule exists)', () => {
+    expect(acknowledge(r, [r], TODAY, 'gesehen', [])).toEqual({
+      ok: false,
+      reason: 'bad-decision',
+    });
+    const other = value(makeRule('Nachbar', TODAY, undefined, false));
+    expect(acknowledge(r, [r], TODAY, 'gesehen', [other]).ok).toBe(false);
+    // a caution text rule that is not confirmed is no rule in force
+    const caution = { ...value(makeRule('Beirat', TODAY, undefined, true)), confirmed: false };
+    expect(acknowledge(rel(kH, kW, 'Beirat'), [], TODAY, 'gesehen', [caution]).ok).toBe(false);
+    expect(acknowledge(r, [r], TODAY, 'gesehen', [rule]).ok).toBe(true);
+  });
+
+  it('a reason of fewer than 3 letters or digits is refused, a too long one is an explicit error', () => {
+    for (const bad of ['.', '..', 'ok', ' x ', '...', '- - -'])
+      expect(acknowledge(r, [r], TODAY, bad, [rule])).toEqual({
+        ok: false,
+        reason: 'bad-decision',
+      });
+    expect(acknowledge(r, [r], TODAY, 'in Ordnung', [rule]).ok).toBe(true);
+    expect(acknowledge(r, [r], TODAY, 'x'.repeat(501), [rule])).toEqual({
+      ok: false,
+      reason: 'bad-risk-reason',
+    });
+    expect(acknowledge(r, [r], TODAY, 'x'.repeat(500), [rule]).ok).toBe(true);
+    const many = acknowledgeMany([r], [r], TODAY, 'x'.repeat(501), [rule]);
+    expect(many).toEqual({ ok: false, reason: 'bad-risk-reason' }); // not "ok with 0 acknowledgements"
+    expect(acknowledgeMany([r], [r], TODAY, '.', [rule])).toEqual({
+      ok: false,
+      reason: 'bad-decision',
+    });
+  });
+
+  it('acknowledgeMany returns the collective log and a reason code for every skipped relation', () => {
+    const a = rel(kH, kW, 'Schwager');
+    const b = rel(kH, kK, 'Schwager');
+    const core = rel(kH, kK, 'Gesellschafter');
+    const norule = rel(kW, kK, 'Bekannter');
+    const self = rel(kH, kH, 'Schwager');
+    const all = [a, b, core, norule, self];
+    const res = value(acknowledgeMany(all, all, TODAY, 'Erstquittierung', [rule]));
+    expect(res.acknowledged).toHaveLength(2);
+    expect(res.log).toEqual({
+      decidedOn: TODAY,
+      reason: 'Erstquittierung',
+      count: 2,
+      kinds: ['schwager'],
+    });
+    expect(res.skipped).toEqual([
+      { relation: core, reason: 'bad-decision' },
+      { relation: norule, reason: 'bad-decision' },
+      { relation: self, reason: 'bad-decision' },
+    ]);
+    expect(acknowledgeMany(all, all, '2026-02-30', 'Erstquittierung', [rule])).toEqual({
+      ok: false,
+      reason: 'bad-date',
+    });
+  });
+
+  it('mergeAcknowledgements: one entry per key, later wins, 50 000 entries in under a second', () => {
+    const a = value(acknowledge(r, [r], TODAY, 'gesehen', [rule]));
+    const mk = (i: number, reason = 'gesehen'): Acknowledgement => ({
+      ...a,
+      kind: `k${i}`,
+      reason,
+    });
+    const first = Array.from({ length: 50_000 }, (_, i) => mk(i));
+    const t0 = Date.now();
+    const merged = value(mergeAcknowledgements(first.slice(0, 25_000), first.slice(10_000)));
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(merged).toHaveLength(50_000);
+    const replaced = value(mergeAcknowledgements(merged, [mk(5, 'neu gesehen')]));
+    expect(replaced).toHaveLength(50_000);
+    expect(replaced.find((x) => x.kind === 'k5')?.reason).toBe('neu gesehen');
+    expect(mergeAcknowledgements(merged, [mk(50_000)])).toEqual({ ok: false, reason: 'too-large' });
+    expect(value(upsertAcknowledgement([a], { ...a, reason: 'zweimal' }))).toEqual([
+      { ...a, reason: 'zweimal' },
+    ]);
+  });
+});
+
+describe('audit: precomputed environment index', () => {
+  it('decide, acknowledge and acknowledgeMany give the same result with an index as with the stand', () => {
+    const stand = [rel(kH, kW, 'Ehefrau'), rel(kH, kK, 'Gesellschafter'), rel(kW, kK, 'Schwager')];
+    const index = buildContextIndex(stand);
+    const rule = value(makeRule('Schwager', TODAY, undefined, false));
+    for (const r of stand.filter((x) => coreRoleOf(x.kind) === null)) {
+      expect(
+        decideRaw(r, 'nicht-relevant', undefined, TODAY, 'ok', ids(), undefined, false, index),
+      ).toEqual(
+        decideRaw(r, 'nicht-relevant', undefined, TODAY, 'ok', ids(), undefined, false, stand),
+      );
+    }
+    const s = rel(kW, kK, 'Schwager');
+    expect(acknowledge(s, index, TODAY, 'gesehen', [rule])).toEqual(
+      acknowledge(s, stand, TODAY, 'gesehen', [rule]),
+    );
+    expect(acknowledgeMany([s], index, TODAY, 'gesehen', [rule])).toEqual(
+      acknowledgeMany([s], stand, TODAY, 'gesehen', [rule]),
+    );
+    expect(
+      decideRaw(
+        stand[0] as Relation,
+        'nicht-relevant',
+        undefined,
+        TODAY,
+        undefined,
+        ids(),
+        undefined,
+        false,
+        5 as never,
+      ).ok,
+    ).toBe(false);
+  });
+
+  it('20 000 decisions on one stand of 20 000 relations with one index', () => {
+    const idm: Record<PartyKey, PartyIdentity> = {};
+    const rels: Relation[] = [];
+    for (let n = 0; n < 20_000; n++) {
+      idm[`datev:a${n}`] = { surname: `A${n}`, firstname: 'X', birth: '1970' };
+      idm[`datev:b${n}`] = { surname: `B${n}`, firstname: 'Y', birth: '1971' };
+      rels.push(rel(`datev:a${n}`, `datev:b${n}`, 'Bekannter'));
+    }
+    const index = buildContextIndex(rels);
+    const t0 = Date.now();
+    for (const r of rels)
+      value(
+        decideRaw(r, 'nicht-relevant', undefined, TODAY, undefined, idm, undefined, true, index),
+      );
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+});
+
+describe('audit: the environment signature contains the role', () => {
+  const wifeRel = rel(kH, kW, 'Ehefrau');
+  const stake = (role: 'gesellschafter' | 'gesetzlicher-vertreter'): Relation => ({
+    from: kH,
+    to: kK,
+    kind: 'Beteiligung',
+    role,
+  });
+  const dec = (stand: Relation[]) =>
+    value(
+      decideRaw(
+        wifeRel,
+        'nicht-relevant',
+        undefined,
+        TODAY,
+        undefined,
+        ids(),
+        undefined,
+        false,
+        stand,
+      ),
+    );
+
+  it('a changed core role at the SAME text reopens the decision', () => {
+    const d = dec([wifeRel, stake('gesellschafter')]);
+    expect(resolveRaw([wifeRel, stake('gesellschafter')], ids(), [d], []).ignored).toHaveLength(1);
+    const res = resolveRaw([wifeRel, stake('gesetzlicher-vertreter')], ids(), [d], []);
+    expect(res.open).toEqual([{ relation: wifeRel, reason: 'umfeld-geaendert' }]);
+    expect(contextOf(kH, [stake('gesellschafter')])).not.toEqual(
+      contextOf(kH, [stake('gesetzlicher-vertreter')]),
+    );
+  });
+
+  it('an old c1 signature is open once as umfeld-unbekannt, never used silently (decision, file and acknowledgement)', () => {
+    const d = dec([wifeRel]);
+    expect(Object.values(d.context ?? {}).every((x) => x.startsWith('c2:'))).toBe(true);
+    const old = { ...d, context: { [kH]: 'c1:1:0123456789abcdef', [kW]: 'c1:1:0123456789abcdef' } };
+    const res = resolveRaw([wifeRel], ids(), [old], []);
+    expect(res.open).toEqual([{ relation: wifeRel, reason: 'umfeld-unbekannt' }]);
+    expect(res.stale[0]?.why).toBe('umfeld-unbekannt');
+    // the file reader keeps it (readable), the resolver still does not use it
+    const f = value(parseDecisions(serializeDecisions([old], [])));
+    expect(f.rejected).toEqual([]);
+    expect(resolveRaw([wifeRel], ids(), f.decisions, []).open[0]?.reason).toBe('umfeld-unbekannt');
+    // an old acknowledgement of a rule hit
+    const rule = value(makeRule('Schwager', TODAY, undefined, false));
+    const sw = rel(kH, kW, 'Schwager');
+    const a = value(acknowledge(sw, [sw], TODAY, 'gesehen', [rule]));
+    const oldAck = {
+      ...a,
+      context: { [kH]: 'c1:1:0123456789abcdef', [kW]: 'c1:1:0123456789abcdef' },
+    };
+    expect(resolveRaw([sw], ids(), [], [rule], new Set(), [a]).ignored).toHaveLength(1);
+    expect(resolveRaw([sw], ids(), [], [rule], new Set(), [oldAck]).open).toEqual([
+      { relation: sw, reason: 'umfeld-unbekannt' },
+    ]);
+  });
+});
+
+describe('audit: rule hits without an acknowledgement (no shim)', () => {
+  it('every rule hit is open as umfeld-unbekannt until acknowledged: 1 000 relations = 1 000 open', () => {
+    const idm: Record<PartyKey, PartyIdentity> = {};
+    const rels: Relation[] = [];
+    for (let n = 0; n < 1000; n++) {
+      idm[`datev:a${n}`] = { surname: `A${n}`, firstname: 'X', birth: '1970' };
+      idm[`datev:b${n}`] = { surname: `B${n}`, firstname: 'Y', birth: '1971' };
+      rels.push(rel(`datev:a${n}`, `datev:b${n}`, 'Schwager'));
+    }
+    const rule = value(makeRule('Schwager', TODAY, undefined, false));
+    // resolveRaw: NO shim, no acknowledgements
+    const res = resolveRaw(rels, idm, [], [rule]);
+    expect(res.open).toHaveLength(1000);
+    expect(res.open.every((o) => o.reason === 'umfeld-unbekannt')).toBe(true);
+    expect(res.ignored).toEqual([]);
+    expect(res.ruleCounts).toEqual({});
+    // one bulk acknowledgement (with its log) quiets all of them
+    const bulk = value(acknowledgeMany(rels, rels, TODAY, 'Erstquittierung', [rule]));
+    expect(bulk.log.count).toBe(1000);
+    const quiet = resolveRaw(rels, idm, [], [rule], new Set(), bulk.acknowledged);
+    expect(quiet.open).toEqual([]);
+    expect(quiet.ignored).toHaveLength(1000);
   });
 });

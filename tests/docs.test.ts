@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import {
+  COMPANY_FORM_TOKENS,
   DEFAULT_RISK_GROUPS,
   DISCREPANCY_RECHECK_DAYS,
   DUNNING_STEPS,
@@ -85,6 +86,7 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_PERSON_KEY_LENGTH', MAX_PERSON_KEY_LENGTH],
       ['MAX_FINGERPRINT_LENGTH', MAX_FINGERPRINT_LENGTH],
       ['MAX_CHAIN_DEPTH', MAX_CHAIN_DEPTH],
+      ['COMPANY_FORM_TOKENS', COMPANY_FORM_TOKENS.length],
     ];
     for (const [name, value] of rows) {
       expect(html).toContain(`<td>${name}</td><td>${value}</td>`);
@@ -104,6 +106,9 @@ describe('docs/data-model.html against the code', () => {
       'acknowledge',
       'acknowledgeMany',
       'upsertAcknowledgement',
+      'mergeAcknowledgements',
+      'buildContextIndex',
+      'companyNameSimilarity',
     ])
       expect(html).toContain(`<td>${f}</td>`);
     expect(html).toContain('recordId je Person (nicht je Rollenzeile)');

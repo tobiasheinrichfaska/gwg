@@ -1,4 +1,9 @@
-import { MAX_NAME_LENGTH, MAX_NAME_TOKENS, SANCTION_THRESHOLDS } from './config.ts';
+import {
+  COMPANY_FORM_TOKENS,
+  MAX_NAME_LENGTH,
+  MAX_NAME_TOKENS,
+  SANCTION_THRESHOLDS,
+} from './config.ts';
 import type { SanctionClass } from './model.ts';
 import { isDateKey } from './time.ts';
 
@@ -167,6 +172,29 @@ export function nameSimilarity(a: string, b: string): number {
     best = Math.max(best, SANCTION_THRESHOLDS.possible);
   }
   return best;
+}
+
+const COMPANY_FORMS = new Set(COMPANY_FORM_TOKENS.map(normalizeName));
+
+/**
+ * Name similarity for COMPANIES: the legal-form words (`COMPANY_FORM_TOKENS`: GmbH, LLC, Ltd, Company, ...) are
+ * removed and the core names are compared with the logic of `nameSimilarity` (word order, partial names); the result
+ * is max(raw names, core names), so it is never lower than `nameSimilarity`. A name that consists only of such
+ * words keeps its raw form. NaN contract as in `nameSimilarity` (too long / too many words / empty = NaN, yellow via
+ * `classifyMatch`). Starting heuristic: dotted forms ('G.m.b.H.'), transliteration and translated names are not solved.
+ */
+export function companyNameSimilarity(a: string, b: string): number {
+  const raw = nameSimilarity(a, b);
+  if (Number.isNaN(raw)) return raw;
+  const core = (n: string) =>
+    normalizeName(n)
+      .split(' ')
+      .filter((t) => t !== '' && !COMPANY_FORMS.has(t))
+      .join(' ');
+  const [ca, cb] = [core(a), core(b)];
+  if (ca === '' || cb === '') return raw;
+  const c = nameSimilarity(ca, cb);
+  return Number.isNaN(c) ? raw : Math.max(raw, c);
 }
 
 const isFull = (d: PartialDate): d is string => d !== null && isDateKey(d);

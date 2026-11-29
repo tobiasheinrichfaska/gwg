@@ -251,7 +251,8 @@ export function companyKeyOf(input: {
 interface Memo {
   seg: Map<PartyIdentity, string>;
   kind: Map<string, string>;
-  core: Map<string, boolean>;
+  /** raw relation text -> core role it stands for ('' = none) */
+  core: Map<string, string>;
 }
 const newMemo = (): Memo => ({ seg: new Map(), kind: new Map(), core: new Map() });
 const kindOf = (kind: string, memo?: Memo): string => {
@@ -375,11 +376,11 @@ const decisionKey = (from: string, to: string, nk: string) => JSON.stringify([fr
 /**
  * The ENVIRONMENT of a party is every relation that touches it. One entry per distinct relation:
  * [direction ('>' the party is `from`, '<' it is `to`, '=' relation to itself), key of the other party, normalized
- * text, core role yes/no]. Duplicates (the same relation in two mandates) count once. Any new, removed or changed
- * relation (other party, text, direction, core role) changes it.
+ * text, core ROLE name or '' for none]. Duplicates (the same relation in two mandates) count once. Any new, removed
+ * or changed relation (other party, text, direction, core role incl. a CHANGE of the role at the same text) changes it.
  */
-const entryOf = (dir: '>' | '<' | '=', other: PartyKey, nk: string, core: boolean): string =>
-  JSON.stringify([dir, other, nk, core ? 1 : 0]);
+const entryOf = (dir: '>' | '<' | '=', other: PartyKey, nk: string, role: string): string =>
+  JSON.stringify([dir, other, nk, role]);
 
 function hash32(s: string, seed: number): number {
   let h = seed >>> 0;
@@ -400,17 +401,31 @@ interface PartyContext {
   h1: number;
   h2: number;
 }
-type ContextIndex = Map<PartyKey, PartyContext>;
+/** Precomputed environment of every party of one stand (`buildContextIndex`); opaque, do not modify. */
+export type ContextIndex = Map<PartyKey, PartyContext>;
 
-const isCoreRelation = (r: Relation, memo: Memo): boolean => {
-  if (r.role !== null && r.role !== undefined) return true;
+const roleOfRelation = (r: Relation, memo: Memo): string => {
+  if (r.role !== null && r.role !== undefined) return String(r.role);
   let c = memo.core.get(r.kind);
-  if (c === undefined) memo.core.set(r.kind, (c = coreRoleOf(r.kind) !== null));
+  if (c === undefined) memo.core.set(r.kind, (c = coreRoleOf(r.kind) ?? ''));
   return c;
 };
 
+/**
+ * Environment index of a whole stand: linear in the number of relations. `decide`, `acknowledge` and
+ * `acknowledgeMany` build one per call from a relation list; to make MANY calls on the SAME stand pass this index
+ * instead (the caller must rebuild it when the stand changes, an index of another stand gives wrong signatures).
+ */
+export const buildContextIndex = (relations: readonly Relation[]): ContextIndex =>
+  buildIndex(relations, newMemo());
+
+const asIndex = (v: readonly Relation[] | ContextIndex): ContextIndex =>
+  v instanceof Map ? v : buildIndex(v, newMemo());
+const isStand = (v: unknown): v is readonly Relation[] | ContextIndex =>
+  Array.isArray(v) || v instanceof Map;
+
 /** Environment of every party touched by `relations`, built once per call (linear in the number of relations). */
-function buildContextIndex(relations: readonly Relation[], memo: Memo): ContextIndex {
+function buildIndex(relations: readonly Relation[], memo: Memo): ContextIndex {
   const index: ContextIndex = new Map();
   const add = (party: PartyKey, entry: string) => {
     let c = index.get(party);
@@ -422,18 +437,20 @@ function buildContextIndex(relations: readonly Relation[], memo: Memo): ContextI
   };
   for (const r of relations) {
     const nk = kindOf(r.kind, memo);
-    const core = isCoreRelation(r, memo);
-    if (r.from === r.to) add(r.from, entryOf('=', r.to, nk, core));
+    const role = roleOfRelation(r, memo);
+    if (r.from === r.to) add(r.from, entryOf('=', r.to, nk, role));
     else {
-      add(r.from, entryOf('>', r.to, nk, core));
-      add(r.to, entryOf('<', r.from, nk, core));
+      add(r.from, entryOf('>', r.to, nk, role));
+      add(r.to, entryOf('<', r.from, nk, role));
     }
   }
   return index;
 }
 
 const hex8 = (n: number) => n.toString(16).padStart(8, '0');
-const SIGNATURE = /^c1:\d{1,9}:[0-9a-f]{16}$/;
+/** c2 = current format (role in the entries); c1 = old format (no role), readable but never comparable: 'umfeld-unbekannt'. */
+const SIGNATURE = /^c[12]:\d{1,9}:[0-9a-f]{16}$/;
+const isOldSignature = (s: unknown): boolean => typeof s === 'string' && s.startsWith('c1:');
 
 /** Signature of a party's environment, optionally without the (non-core) relation `own` that is being decided. */
 function signatureIn(
@@ -448,17 +465,17 @@ function signatureIn(
   if (c && own && (party === own.from || party === own.to)) {
     const entry =
       own.from === own.to
-        ? entryOf('=', own.to, own.nk, false)
+        ? entryOf('=', own.to, own.nk, '')
         : party === own.from
-          ? entryOf('>', own.to, own.nk, false)
-          : entryOf('<', own.from, own.nk, false);
+          ? entryOf('>', own.to, own.nk, '')
+          : entryOf('<', own.from, own.nk, '');
     if (c.entries.has(entry)) {
       count -= 1;
       h1 = (h1 - hash32(entry, 0x811c9dc5)) >>> 0;
       h2 = (h2 - hash32(entry, 0x1b873593)) >>> 0;
     }
   }
-  return `c1:${count}:${hex8(h1)}${hex8(h2)}`;
+  return `c2:${count}:${hex8(h1)}${hex8(h2)}`;
 }
 
 /**
@@ -467,7 +484,7 @@ function signatureIn(
  */
 export function contextOf(party: PartyKey, allRelations: readonly Relation[]): string[] {
   const memo = newMemo();
-  const set = buildContextIndex(allRelations, memo).get(party)?.entries;
+  const set = buildIndex(allRelations, memo).get(party)?.entries;
   return set ? [...set].sort() : [];
 }
 
@@ -482,7 +499,7 @@ export function contextSignature(
   exclude?: { from: PartyKey; to: PartyKey; kind: string },
 ): string {
   const memo = newMemo();
-  const index = buildContextIndex(allRelations, memo);
+  const index = buildIndex(allRelations, memo);
   return signatureIn(
     index,
     party,
@@ -511,7 +528,10 @@ function contextStatus(
   if (d.relevance !== 'nicht-relevant') return null;
   const ctx = d.context;
   if (!ctx) return { why: 'umfeld-unbekannt', persons: [...d.dependsOn] };
-  const missing = d.dependsOn.filter((k) => !has(ctx, k) || typeof ctx[k] !== 'string');
+  // missing or old-format (c1, no role) signature: the environment is unknown, never used silently
+  const missing = d.dependsOn.filter(
+    (k) => !has(ctx, k) || typeof ctx[k] !== 'string' || isOldSignature(ctx[k]),
+  );
   if (missing.length > 0) return { why: 'umfeld-unbekannt', persons: missing };
   const own = { from: d.from, to: d.to, nk: d.kind };
   const changed = d.dependsOn.filter((k) => ctx[k] !== signatureIn(index, k, own));
@@ -534,7 +554,8 @@ const validKey = (k: unknown): k is string =>
  * Creates a validated decision. Relevant needs `asRole`; a relation with a core role cannot be decided (it is always
  * accepted); a relation of a person to itself is refused. 'nicht-relevant' on a caution text (`isCautionKind`)
  * needs `confirmed = true` (else `needs-confirmation`).
- * `relations` (ALL relations of the current stand): a 'nicht-relevant' decision stores the environment signature of
+ * `relations` (ALL relations of the current stand, or the `buildContextIndex` of it when many decisions are made on
+ * the same stand: without it every call rebuilds the index, linear in the stand per call): a 'nicht-relevant' decision stores the environment signature of
  * every `dependsOn` party (without the decided relation itself); it becomes open again when one of them changes.
  * Without `relations` no environment is stored and the relation is open once ('umfeld-unbekannt') at the next run.
  */
@@ -547,7 +568,7 @@ export function decide(
   identities: Readonly<Record<PartyKey, PartyIdentity>>,
   dependsOn?: readonly PersonKey[],
   confirmed = false,
-  relations?: readonly Relation[],
+  relations?: readonly Relation[] | ContextIndex,
 ): Result<RelevanceDecision> {
   if (!isDateKey(today)) return fail('bad-date');
   if (!isRecord(relation) || !validKey(relation.from) || !validKey(relation.to))
@@ -561,7 +582,7 @@ export function decide(
   if (relevance === 'relevant' ? !isRole(asRole) : asRole !== undefined)
     return fail('bad-decision');
   if (typeof confirmed !== 'boolean') return fail('bad-decision');
-  if (relations !== undefined && !Array.isArray(relations)) return fail('bad-decision');
+  if (relations !== undefined && !isStand(relations)) return fail('bad-decision');
   if (relevance === 'nicht-relevant' && isCautionKind(nk) && !confirmed)
     return fail('needs-confirmation');
   const r = cleanReason(reason);
@@ -581,7 +602,7 @@ export function decide(
     return fail('bad-decision');
   const context =
     relevance === 'nicht-relevant' && relations !== undefined
-      ? contextFor(buildContextIndex(relations, newMemo()), unique, {
+      ? contextFor(asIndex(relations), unique, {
           from: relation.from,
           to: relation.to,
           nk,
@@ -602,27 +623,49 @@ export function decide(
   });
 }
 
+/** Reason of an acknowledgement: at least 3 letters or digits (a '.' is no reason), at most `MAX_REASON_LENGTH` characters. */
+function ackReason(reason: unknown): Result<string> {
+  if (typeof reason !== 'string' || hasControl(reason)) return fail('bad-decision');
+  if (reason.length > MAX_REASON_LENGTH) return fail('bad-risk-reason');
+  if ((reason.match(/[\p{L}\p{N}]/gu) ?? []).length < 3) return fail('bad-decision');
+  return ok(reason.trim());
+}
+
+/** The rule that hides a relation text and is in force (a caution text only when confirmed); undefined = none. */
+function ruleFor(nk: string, rules: readonly KindRule[]): KindRule | undefined {
+  const r = rules.find((x) => x.kind === nk && x.relevance === 'nicht-relevant');
+  return r && (r.confirmed || !isCautionKind(nk)) ? r : undefined;
+}
+
 /**
  * Confirms that a relation hidden by a rule is still not relevant in the CURRENT environment of its two parties.
- * `allRelations` is the whole stand. A core-role relation, a relation to itself and an empty reason are refused
- * (`bad-decision`). Store the result with `upsertAcknowledgement`; it is valid only for exactly this environment,
- * a later change makes the relation open again ('umfeld-geaendert') until it is acknowledged anew.
+ * `allRelations` is the whole stand (or its `buildContextIndex`). `rules` must hold a rule in force for the relation
+ * text (a caution text only when confirmed): an acknowledgement without a rule would hide the relation the moment a
+ * rule is made, so it is refused (`bad-decision`). A core-role relation, a relation to itself, a reason with fewer
+ * than 3 letters or digits are refused (`bad-decision`), a reason over `MAX_REASON_LENGTH` characters is
+ * `bad-risk-reason`. Store the result with `upsertAcknowledgement` / `mergeAcknowledgements`; it is valid only for
+ * exactly this environment, a later change makes the relation open again ('umfeld-geaendert') until acknowledged anew.
  */
 export function acknowledge(
   relation: Relation,
-  allRelations: readonly Relation[],
+  allRelations: readonly Relation[] | ContextIndex,
   today: DateKey,
   reason: string,
+  rules: readonly KindRule[],
 ): Result<Acknowledgement> {
-  if (!Array.isArray(allRelations)) return fail('bad-decision');
-  return acknowledgeWith(relation, buildContextIndex(allRelations, newMemo()), today, reason);
+  if (!isStand(allRelations) || !Array.isArray(rules)) return fail('bad-decision');
+  const r = ackReason(reason);
+  if (!r.ok) return r;
+  return acknowledgeWith(relation, asIndex(allRelations), today, r.value, rules);
 }
 
+/** `reason` is already validated. */
 function acknowledgeWith(
   relation: Relation,
   index: ContextIndex,
   today: DateKey,
   reason: string,
+  rules: readonly KindRule[],
 ): Result<Acknowledgement> {
   if (!isDateKey(today)) return fail('bad-date');
   if (!isRecord(relation) || !validKey(relation.from) || !validKey(relation.to))
@@ -632,9 +675,7 @@ function acknowledgeWith(
   if (nk === '' || nk.length > MAX_KIND_LENGTH || relation.from === relation.to)
     return fail('bad-decision');
   if (relation.role !== null || coreRoleOf(relation.kind) !== null) return fail('bad-decision');
-  if (typeof reason !== 'string' || reason.trim() === '') return fail('bad-decision');
-  const r = cleanReason(reason);
-  if (!r.ok || r.value === undefined) return fail('bad-decision');
+  if (ruleFor(nk, rules) === undefined) return fail('bad-decision'); // no rule, nothing to acknowledge
   const context = contextFor(index, [relation.from, relation.to], {
     from: relation.from,
     to: relation.to,
@@ -646,35 +687,52 @@ function acknowledgeWith(
     kind: nk,
     context,
     decidedOn: today,
-    reason: r.value,
+    reason,
   });
+}
+
+/** Collective record of a bulk acknowledgement; the caller MUST store it (who confirmed how many relations of which texts, when, why). */
+export interface AcknowledgeLog {
+  decidedOn: DateKey;
+  reason: string;
+  count: number;
+  /** Distinct normalized relation texts, sorted. */
+  kinds: string[];
 }
 
 /**
  * Bulk form of `acknowledge` (first run after the environment rule, or after a rule was added: every rule hit is open
- * until acknowledged once). Acknowledges each of `relations` for the environment given by `allRelations`; relations
- * that cannot be acknowledged (core role, relation to itself, bad key) are skipped and returned in `skipped`.
- * Distinct (from, to, text) only. One pass over `allRelations`. The caller decides WHICH relations (for example the
- * open ones with reason 'umfeld-unbekannt' after the user looked at the list); nothing is acknowledged by itself.
+ * until acknowledged once). Acknowledges each of `relations` for the environment given by `allRelations` (stand or
+ * index); relations that cannot be acknowledged (core role, relation to itself, bad key, no rule for the text) are
+ * returned in `skipped` WITH the reason code. Distinct (from, to, text) only. One pass over `allRelations`. A bad date
+ * or a bad reason (same rules as `acknowledge`, too long = `bad-risk-reason`) refuses the whole call. The caller
+ * decides WHICH relations (for example the open ones with reason 'umfeld-unbekannt' after the user looked at the list);
+ * nothing is acknowledged by itself. `log` is the collective record to store (`count` = acknowledgements made).
  */
 export function acknowledgeMany(
   relations: readonly Relation[],
-  allRelations: readonly Relation[],
+  allRelations: readonly Relation[] | ContextIndex,
   today: DateKey,
   reason: string,
-): Result<{ acknowledged: Acknowledgement[]; skipped: Relation[] }> {
-  if (!Array.isArray(allRelations) || !Array.isArray(relations)) return fail('bad-decision');
-  const index = buildContextIndex(allRelations, newMemo());
+  rules: readonly KindRule[],
+): Result<{
+  acknowledged: Acknowledgement[];
+  skipped: { relation: Relation; reason: Reason }[];
+  log: AcknowledgeLog;
+}> {
+  if (!isStand(allRelations) || !Array.isArray(relations) || !Array.isArray(rules))
+    return fail('bad-decision');
+  if (!isDateKey(today)) return fail('bad-date');
+  const rr = ackReason(reason);
+  if (!rr.ok) return rr;
+  const index = asIndex(allRelations);
   const acknowledged: Acknowledgement[] = [];
-  const skipped: Relation[] = [];
+  const skipped: { relation: Relation; reason: Reason }[] = [];
   const seen = new Set<string>();
   for (const r of relations) {
-    const a = acknowledgeWith(r, index, today, reason);
+    const a = acknowledgeWith(r, index, today, rr.value, rules);
     if (!a.ok) {
-      if (a.reason === 'bad-date') return a;
-      if (a.reason === 'bad-decision' && (typeof reason !== 'string' || reason.trim() === ''))
-        return a;
-      skipped.push(r);
+      skipped.push({ relation: r, reason: a.reason });
       continue;
     }
     const key = decisionKey(a.value.from, a.value.to, a.value.kind);
@@ -683,18 +741,39 @@ export function acknowledgeMany(
     acknowledged.push(a.value);
   }
   if (acknowledged.length > MAX_ACKNOWLEDGED) return fail('too-large');
-  return ok({ acknowledged, skipped });
+  return ok({
+    acknowledged,
+    skipped,
+    log: {
+      decidedOn: today,
+      reason: rr.value,
+      count: acknowledged.length,
+      kinds: [...new Set(acknowledged.map((x) => x.kind))].sort(),
+    },
+  });
 }
 
-/** Adds an acknowledgement or replaces the one for the same (from, to, text); more than `MAX_ACKNOWLEDGED` = `too-large`. */
+/**
+ * Adds many acknowledgements at once: one entry per (from, to, text), a later one replaces an earlier one (also
+ * inside `added`); linear (Map), 50 000 entries well under a second. More than `MAX_ACKNOWLEDGED` = `too-large`.
+ */
+export function mergeAcknowledgements(
+  existing: readonly Acknowledgement[],
+  added: readonly Acknowledgement[],
+): Result<Acknowledgement[]> {
+  const byKey = new Map<string, Acknowledgement>();
+  for (const a of existing) byKey.set(decisionKey(a.from, a.to, a.kind), a);
+  for (const a of added) byKey.set(decisionKey(a.from, a.to, a.kind), a);
+  if (byKey.size > MAX_ACKNOWLEDGED) return fail('too-large');
+  return ok([...byKey.values()]);
+}
+
+/** Adds an acknowledgement or replaces the one for the same (from, to, text); more than `MAX_ACKNOWLEDGED` = `too-large`. For many at once use `mergeAcknowledgements` (this one is linear PER call). */
 export function upsertAcknowledgement(
   list: readonly Acknowledgement[],
   ack: Acknowledgement,
 ): Result<Acknowledgement[]> {
-  const key = decisionKey(ack.from, ack.to, ack.kind);
-  const rest = list.filter((a) => decisionKey(a.from, a.to, a.kind) !== key);
-  if (rest.length + 1 > MAX_ACKNOWLEDGED) return fail('too-large');
-  return ok([...rest, ack]);
+  return mergeAcknowledgements(list, [ack]);
 }
 
 /**
@@ -773,7 +852,7 @@ export function resolveRelations(
     if (c === undefined) cautionMemo.set(nk, (c = isCautionKind(nk)));
     return c;
   };
-  const ctxIndex = buildContextIndex(relations, memo);
+  const ctxIndex = buildIndex(relations, memo);
   out.stale = staleDecisions(decisions, identities, memo, ctxIndex);
   const ackByKey = new Map<string, Acknowledgement>();
   for (const a of acknowledged) ackByKey.set(decisionKey(a.from, a.to, a.kind), a);
@@ -877,6 +956,13 @@ export function resolveRelations(
         continue;
       }
       const own = { from: relation.from, to: relation.to, nk };
+      if (
+        isRecord(a.context) &&
+        (isOldSignature(a.context[relation.from]) || isOldSignature(a.context[relation.to]))
+      ) {
+        out.open.push({ relation, reason: 'umfeld-unbekannt' }); // old signature format: never used silently
+        continue;
+      }
       const fits =
         isRecord(a.context) &&
         a.context[relation.from] === signatureIn(ctxIndex, relation.from, own) &&
@@ -951,7 +1037,7 @@ export function staleDecisions(
     context === undefined
       ? null
       : Array.isArray(context)
-        ? buildContextIndex(context, memo)
+        ? buildIndex(context, memo)
         : (context as ContextIndex);
   for (const decision of decisions) {
     const missing = decision.dependsOn.filter((k) => !has(identities, k));
@@ -1244,6 +1330,7 @@ export function parseDecisions(input: unknown): Result<DecisionFile> {
 const CHAIN_ROLES: readonly PersonRole[] = ['gesellschafter', 'betriebsinhaber'];
 
 export type AcceptedRelation = Resolved['accepted'][number];
+export type OpenRelation = Resolved['open'][number];
 
 export interface PersonBehind {
   key: PartyKey;
@@ -1261,6 +1348,13 @@ export interface ChainResult {
   cycles: PartyKey[][];
   /** Parties without an entry in `identities`; their holders are not followed. */
   unknown: PartyKey[];
+  /**
+   * Parties that point at the start with a chain role in the OPPOSITE direction (`relation.from` = start, role
+   * 'gesellschafter'/'betriebsinhaber': the start would hold a role at them). Not empty = suspicion of a wrong
+   * direction assumption (never silent: an empty `persons` next to a not empty `reverseHints` is NOT "no owner"); it
+   * also appears for a real holding (the start owns another company), then it is only a hint. Sorted, distinct.
+   */
+  reverseHints: PartyKey[];
 }
 
 const normDepth = (d: unknown): number =>
@@ -1288,7 +1382,23 @@ export function naturalPersonsBehind(
     if (list) list.push(a.relation.from);
     else holders.set(a.relation.to, [a.relation.from]);
   }
-  const out: ChainResult = { persons: [], truncated: [], cycles: [], unknown: [] };
+  const out: ChainResult = {
+    persons: [],
+    truncated: [],
+    cycles: [],
+    unknown: [],
+    reverseHints: [],
+  };
+  out.reverseHints = [
+    ...new Set(
+      accepted
+        .filter(
+          (a) =>
+            CHAIN_ROLES.includes(a.role) && a.relation.from === start && a.relation.to !== start,
+        )
+        .map((a) => a.relation.to),
+    ),
+  ].sort();
   const identityOf = (k: PartyKey): PartyIdentity | null =>
     has(identities, k) ? (identities[k] ?? null) : null;
   const first = identityOf(start);
@@ -1298,6 +1408,7 @@ export function naturalPersonsBehind(
   }
   if (!isCompany(first)) {
     out.persons.push({ key: start, identity: first, path: [start] });
+    out.reverseHints = []; // a person is its own result, no direction question
     return out;
   }
   const visited = new Set<PartyKey>([start]);
@@ -1332,49 +1443,83 @@ export function naturalPersonsBehind(
 
 export interface ScreeningTarget {
   key: PartyKey;
+  /** Which similarity to use: person = `nameSimilarity`, gesellschaft = `companyNameSimilarity`. */
   kind: 'person' | 'gesellschaft';
   /** Person: 'firstname surname'; company: its name. */
   name: string;
   /** Company: always null (the date never clears a company automatically). */
   birth: PartialDate;
-  /** Paths from this party along accepted relations (from -> to) to every party that holds nothing further (the mandate side); at least [key]. */
+  /**
+   * 'bestaetigt': the party is part of at least one ACCEPTED relation. 'vorlaeufig': known only through OPEN relations
+   * (clarification pending); screen it all the same, it may turn out to be relevant.
+   */
+  status: 'bestaetigt' | 'vorlaeufig';
+  /** Reasons of the open relations the party is part of (empty when only accepted); sorted, distinct. */
+  openReasons: OpenReason[];
+  /** Paths from this party along accepted AND open relations (from -> to) to every party that holds nothing further (the mandate side); at least [key]. */
   paths: PartyKey[][];
   /** A path longer than `maxDepth` was not followed. */
   truncated: boolean;
 }
 
+export interface NotScreened {
+  party: PartyKey;
+  /** 'keine-identitaet': no entry in `identities`, so there is no name to check. */
+  reason: 'keine-identitaet';
+}
+
 export interface ScreeningTargets {
   targets: ScreeningTarget[];
-  /** Parties of accepted relations without an identity; they cannot be screened and must be shown. */
-  unknown: PartyKey[];
+  /** Parties that could NOT be screened (no identity); never silent, the caller must show them. */
+  notScreened: NotScreened[];
 }
 
 /**
- * Every party that takes part in an accepted relation, persons AND companies, for the sanctions screening (the
- * lists contain companies, too). No duplicates; sorted by key. Match a company with `classifyMatch(similarity, null,
- * listBirth)`: without a birth date the result is never green by date, so a name at or above the possible threshold
- * is yellow at least.
+ * Every party that takes part in an accepted OR an open relation, persons AND companies, for the sanctions screening
+ * (the lists contain companies, too; screen persons with `nameSimilarity`, companies with `companyNameSimilarity`).
+ * Open relations (`Resolved.open`: unknown role, stale, ambiguous person, relation to itself, environment ...) count
+ * on purpose, marked 'vorlaeufig': when in doubt screen too much, never too little. Only a party that occurs
+ * EXCLUSIVELY in ignored relations (decided / ruled not relevant) is not screened, because the caller does not pass
+ * those. No duplicates; sorted by key. A party without identity is in `notScreened`. Match a company with
+ * `classifyMatch(similarity, null, listBirth)`: without a birth date the result is never green by date, so a name at
+ * or above the possible threshold is yellow at least. A party key that is `ambiguous` stands for several records but has
+ * one identity: only that one is screened, the open relation tells the caller to clarify the rest.
  */
 export function screeningTargets(
   accepted: readonly AcceptedRelation[],
+  open: readonly OpenRelation[],
   identities: Readonly<Record<PartyKey, PartyIdentity>>,
   options: { maxDepth?: number } = {},
 ): ScreeningTargets {
   const maxDepth = options.maxDepth === undefined ? MAX_CHAIN_DEPTH : normDepth(options.maxDepth);
   const up = new Map<PartyKey, PartyKey[]>(); // from -> its `to` parties
   const all = new Set<PartyKey>();
+  const confirmed = new Set<PartyKey>();
+  const reasons = new Map<PartyKey, Set<OpenReason>>();
+  const edge = (r: Relation) => {
+    all.add(r.from);
+    all.add(r.to);
+    const list = up.get(r.from);
+    if (list) list.push(r.to);
+    else up.set(r.from, [r.to]);
+  };
   for (const a of accepted) {
-    all.add(a.relation.from);
-    all.add(a.relation.to);
-    const list = up.get(a.relation.from);
-    if (list) list.push(a.relation.to);
-    else up.set(a.relation.from, [a.relation.to]);
+    edge(a.relation);
+    confirmed.add(a.relation.from);
+    confirmed.add(a.relation.to);
   }
-  const out: ScreeningTargets = { targets: [], unknown: [] };
+  for (const o of open) {
+    edge(o.relation);
+    for (const k of [o.relation.from, o.relation.to]) {
+      const set = reasons.get(k) ?? new Set<OpenReason>();
+      reasons.set(k, set.add(o.reason));
+    }
+  }
+  const out: ScreeningTargets = { targets: [], notScreened: [] };
   for (const key of [...all].sort()) {
     const id = has(identities, key) ? identities[key] : undefined;
     if (!id) {
-      out.unknown.push(key);
+      out.notScreened.push({ party: key, reason: 'keine-identitaet' });
       continue;
     }
     const paths: PartyKey[][] = [];
@@ -1398,23 +1543,21 @@ export function screeningTargets(
       }
       level = next;
     }
+    const common = {
+      key,
+      status: confirmed.has(key) ? ('bestaetigt' as const) : ('vorlaeufig' as const),
+      openReasons: [...(reasons.get(key) ?? [])].sort(),
+      paths: paths.length ? paths : [[key]],
+      truncated,
+    };
     out.targets.push(
       isCompany(id)
-        ? {
-            key,
-            kind: 'gesellschaft',
-            name: id.name,
-            birth: null,
-            paths: paths.length ? paths : [[key]],
-            truncated,
-          }
+        ? { ...common, kind: 'gesellschaft', name: id.name, birth: null }
         : {
-            key,
+            ...common,
             kind: 'person',
             name: `${id.firstname} ${id.surname}`.trim(),
             birth: id.birth ?? null,
-            paths: paths.length ? paths : [[key]],
-            truncated,
           },
     );
   }

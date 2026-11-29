@@ -1,6 +1,8 @@
 import {
+  COMPANY_FORM_TOKENS,
   classifyMatch,
   classifyMatchAny,
+  companyNameSimilarity,
   levenshtein,
   nameSimilarity,
   normalizeName,
@@ -191,5 +193,50 @@ describe('round-3 audit: normalization and containment', () => {
       'gelb',
     );
     expect(classifyMatch(nameSimilarity('Max', 'Max Mustermann'), null, null)).toBe('gelb');
+  });
+});
+
+describe('companyNameSimilarity', () => {
+  it.each([
+    ['Alpha Trading GmbH', 'Alpha Trading LLC'],
+    ['Rosneft GmbH', 'Rosneft Oil Company'],
+    ['Muster Handels AG', 'Muster Handels Ltd.'],
+    ['Gazprom Neft OJSC', 'Gazprom Neft Company Limited'],
+    ['Nordwind Reederei GmbH & Co. KG', 'Nordwind Reederei LLC'],
+  ])('legal-form words do not hide %s vs %s (yellow at least)', (a, b) => {
+    expect(nameSimilarity(a, b)).toBeLessThan(0.9); // the problem of the plain function (some are < 0.85)
+    const s = companyNameSimilarity(a, b);
+    expect(s).toBeGreaterThanOrEqual(0.85);
+    expect(classifyMatch(s, null, null)).toBe('gelb');
+    expect(companyNameSimilarity(b, a)).toBe(s);
+  });
+  it('independent companies stay green and the result is never below nameSimilarity', () => {
+    const s = companyNameSimilarity('Alpha Trading GmbH', 'Beta Logistik AG');
+    expect(classifyMatch(s, null, null)).toBe('gruen');
+    for (const [a, b] of [
+      ['Muster Holding GmbH', 'Muster Holdingg GmbH'],
+      ['Alpha Trading GmbH', 'Beta Logistik AG'],
+      ['Hans Müller', 'Hans Peter Müller'],
+    ] as const)
+      expect(companyNameSimilarity(a, b)).toBeGreaterThanOrEqual(nameSimilarity(a, b));
+  });
+  it('holding is not a legal form; a name made only of form words keeps its raw form', () => {
+    expect(COMPANY_FORM_TOKENS).not.toContain('holding');
+    expect(
+      classifyMatch(companyNameSimilarity('Muster Holding', 'Muster Trading'), null, null),
+    ).toBe('gruen');
+    expect(companyNameSimilarity('GmbH', 'GmbH')).toBe(1);
+    expect(classifyMatch(companyNameSimilarity('GmbH', 'AG'), null, null)).toBe('gruen');
+  });
+  it('keeps the NaN contract (empty, too long, too many words)', () => {
+    expect(companyNameSimilarity('', 'Alpha GmbH')).toBeNaN();
+    expect(companyNameSimilarity('x'.repeat(5000) + ' GmbH', 'Alpha GmbH')).toBeNaN();
+    expect(
+      companyNameSimilarity(
+        'a b c d e f g h i j k l m n o p q r s t u v w x y z '.repeat(3),
+        'Alpha',
+      ),
+    ).toBeNaN();
+    expect(classifyMatch(companyNameSimilarity('', 'Alpha GmbH'), null, null)).toBe('gelb');
   });
 });
