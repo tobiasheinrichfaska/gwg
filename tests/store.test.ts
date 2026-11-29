@@ -27,6 +27,7 @@ import {
   logFormRemoval,
   logQuestion,
   logWithdraw,
+  parseParts,
   removeCustomForm,
   resolveLegalFormQuestion,
   rotateAuditLog,
@@ -1011,4 +1012,124 @@ describe('fuzz: 2000 states', () => {
     }
     expect(recovered + refused).toBeGreaterThan(300);
   }, 120_000);
+});
+
+describe('part "issues" (round 22)', () => {
+  const issue = (over: Record<string, unknown> = {}) => ({
+    id: '42',
+    kind: 'verschwunden',
+    since: '2026-11-01',
+    lastSeen: '2026-11-20',
+    text: 'Nicht mehr gesehen',
+    ...over,
+  });
+  const withIssues = (n: number): AppState => {
+    const s = stateOf(60, 2);
+    s.issues = Array.from({ length: n }, (_, i) => ({
+      id: String(100 + i),
+      kind: 'ungueltig' as const,
+      since: '2026-11-01',
+      lastSeen: '2026-11-02',
+      text: `t${i}`,
+    }));
+    return s;
+  };
+
+  it('is a sixth part and survives save/load and backup', async () => {
+    expect(PART_NAMES).toContain('issues');
+    const s = withIssues(3);
+    const store = new MemoryStore();
+    value(await saveState(store, s));
+    expect([...store.data.keys()].filter((k) => k.startsWith('state/g1/'))).toHaveLength(6);
+    expect((await loaded(store)).state.issues).toEqual(s.issues);
+    const back = value(await importBackup(value(await exportBackup(s))));
+    expect(back.issues).toEqual(s.issues);
+    expect(diffStates(s, back).identical).toBe(true);
+    expect(diffStates(s, { ...s, issues: [] }).issues.removed).toBe(3);
+  });
+
+  it('the strict reader refuses unusable issues (never a partial load)', () => {
+    const base = texts(withIssues(1));
+    const bad = (issues: unknown, reason: string) =>
+      expect(parseParts({ ...base, issues: JSON.stringify({ version: 1, issues }) })).toEqual({
+        ok: false,
+        reason,
+      });
+    bad([issue({ kind: 'sonstiges' })], 'bad-response');
+    bad([issue({ extra: 1 })], 'bad-response');
+    bad([issue({ id: '' })], 'bad-id');
+    bad([issue({ since: '2026-13-01' })], 'bad-date');
+    bad([issue({ lastSeen: '2026-10-31' })], 'bad-date'); // before `since`
+    bad([issue({ text: ' ' })], 'bad-response');
+    bad([issue({ text: 'x'.repeat(301) })], 'too-large');
+    bad([issue(), issue({ text: 'anders' })], 'duplicate-id');
+    bad('nicht eine Liste', 'bad-response');
+    expect(parseParts({ ...base, issues: '{"version":2,"issues":[]}' })).toEqual({
+      ok: false,
+      reason: 'bad-response',
+    });
+    expect(
+      parseParts({ ...base, issues: JSON.stringify({ version: 1, issues: [issue()] }) }).ok,
+    ).toBe(true);
+    // the same number with two kinds is fine
+    expect(
+      parseParts({
+        ...base,
+        issues: JSON.stringify({ version: 1, issues: [issue(), issue({ kind: 'doppelt' })] }),
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("too many issues are 'too-large' on writing, an unusable state is never written", async () => {
+    const s = withIssues(2);
+    s.issues = [...s.issues, { ...s.issues[0]!, kind: 'verschwunden' }, { ...s.issues[0]! }];
+    expect(serializeParts(s)).toEqual({ ok: false, reason: 'duplicate-id' });
+    const store = new MemoryStore();
+    expect(await saveState(store, s)).toEqual({ ok: false, reason: 'duplicate-id' });
+    expect(store.data.size).toBe(0);
+    const legacyShape = { ...stateOf(61, 1) } as Partial<AppState>;
+    delete legacyShape.issues; // a caller that forgot the list
+    expect(serializeParts(legacyShape as AppState)).toEqual({ ok: false, reason: 'bad-response' });
+  });
+
+  it('a stored generation and a backup of the first layout (five parts) still load, issues = []', async () => {
+    const s = withIssues(2);
+    // generation of the first layout: five parts and a pointer that names five
+    const store = new MemoryStore();
+    value(await saveState(store, s));
+    const p = JSON.parse(store.data.get('state/current')!);
+    store.data.delete('state/g1/issues');
+    p.current.parts = p.current.parts.slice(0, 5);
+    store.data.set('state/current', JSON.stringify(p));
+    const l = await loaded(store);
+    expect(l.recoveredFrom).toBeNull();
+    expect(l.state.issues).toEqual([]);
+    expect(l.state.mandates).toEqual(s.mandates);
+    // saving it again writes the sixth part
+    value(await saveState(store, l.state, { expectedGeneration: l.state.generation }));
+    expect(store.data.has('state/g2/issues')).toBe(true);
+    expect((await loaded(store)).state.issues).toEqual([]);
+
+    // backup of the first layout: no 'issues' part, the checksum covers five parts
+    const doc = JSON.parse(value(await exportBackup(s)));
+    delete doc.parts.issues;
+    const lines = [BACKUP_FORMAT, '1', doc.createdOn];
+    for (const n of PART_NAMES)
+      if (n in doc.parts)
+        lines.push(`${n}:${doc.parts[n].length}:${await sha256Hex(doc.parts[n])}`);
+    doc.checksum = await sha256Hex(lines.join('\n'));
+    expect(value(await importBackup(JSON.stringify(doc))).issues).toEqual([]);
+    // but a new backup that lost its issues part is damaged (the checksum still covers it)
+    const damaged = JSON.parse(value(await exportBackup(s)));
+    delete damaged.parts.issues;
+    expect(await importBackup(JSON.stringify(damaged))).toEqual({
+      ok: false,
+      reason: 'bad-checksum',
+    });
+    // five parts are the only shorter layout: four are refused
+    const four = JSON.parse(value(await exportBackup(s)));
+    delete four.parts.issues;
+    delete four.parts.logs;
+    expect((await importBackup(JSON.stringify(four))).ok).toBe(false);
+  });
 });

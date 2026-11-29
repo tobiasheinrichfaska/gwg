@@ -394,6 +394,24 @@ export const MAX_AUDIT_LOG_DATA_KEYS = 20;
  * never blocks saving the state: `appendAuditLog` refuses first, `rotateAuditLog` moves the oldest entries to an archive.
  */
 export const MAX_AUDIT_LOG_CHARS = 20_000_000;
+/**
+ * Most open merge issues in a stored state (`AppState.issues`, kinds in `MERGE_ISSUE_KINDS`, one entry per mandate number and
+ * kind). A merge that would exceed it refuses with `too-large` and is not applied: no issue is ever dropped silently.
+ */
+export const MAX_ISSUES = 100_000;
+/** Longest text of a merge issue (characters). */
+export const MAX_ISSUE_TEXT = 300;
+/** Kinds of a stored merge issue: what a merge found that a human has to clear up in the source. */
+export const MERGE_ISSUE_KINDS = ['ungueltig', 'verschwunden', 'doppelt', 'nicht-gelesen'] as const;
+export type MergeIssueKind = (typeof MERGE_ISSUE_KINDS)[number];
+/**
+ * What an import covers (`mergeImport`, option `scope`): 'vollstaendig' = the whole client base (a stored mandate the import
+ * did not show can be `vanished`); 'nur-aktive' = only active clients (e.g. an export of the active mandates): only a stored
+ * ACTIVE mandate can be `vanished`, a missing inactive one is `notInScope` (no alarm). Conservative default: 'nur-aktive'.
+ */
+export const MERGE_SCOPES = ['vollstaendig', 'nur-aktive'] as const;
+export type MergeScope = (typeof MERGE_SCOPES)[number];
+export const DEFAULT_MERGE_SCOPE: MergeScope = 'nur-aktive';
 /** Name of the exclusive lock (`DocumentStore.withExclusive`) around `saveState` and `startStore`. */
 export const STORE_LOCK_NAME = 'store';
 /** Longest single part of the stored state (characters); more = `too-large`. */

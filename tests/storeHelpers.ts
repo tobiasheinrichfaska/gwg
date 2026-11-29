@@ -192,5 +192,16 @@ export function randomState(rnd: () => number, nMandates = Math.floor(rnd() * 8)
     });
   }
   s.logs = logs;
+  const kinds = ['ungueltig', 'verschwunden', 'doppelt', 'nicht-gelesen'] as const;
+  s.issues = Array.from({ length: Math.floor(rnd() * 4) }, (_, i) => {
+    const since = day(rnd);
+    return {
+      id: String(20000 + i),
+      kind: kinds[Math.floor(rnd() * kinds.length)]!,
+      since,
+      lastSeen: since,
+      text: `Befund ${i}`,
+    };
+  });
   return s;
 }

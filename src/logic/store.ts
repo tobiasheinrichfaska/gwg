@@ -8,6 +8,10 @@ import {
   MAX_AUDIT_LOG_TEXT,
   MAX_BACKUP_CHARS,
   MAX_FIELD_LENGTH,
+  MAX_ISSUES,
+  MAX_ISSUE_TEXT,
+  MERGE_ISSUE_KINDS,
+  type MergeIssueKind,
   MAX_RISK_GROUPS,
   MAX_STATE_MANDATES,
   MAX_STATE_PART_CHARS,
@@ -167,12 +171,30 @@ export interface AuditLogEntry {
 
 export type DecisionState = Omit<DecisionFile, 'rejected'>;
 
+/**
+ * An open finding of a merge (`applyMerge`) that stays until a later merge clears it: a mandate number that was invalid after
+ * the merge, vanished from a complete import, stored or imported twice, or seen only in a rejected row. One entry per
+ * (`id`, `kind`).
+ */
+export interface MergeIssue {
+  /** Mandate number. */
+  id: string;
+  kind: MergeIssueKind;
+  /** Day of the merge that found it first. */
+  since: DateKey;
+  /** Day of the last merge that found it again. */
+  lastSeen: DateKey;
+  text: string;
+}
+
 export interface AppState {
   mandates: Mandate[];
   decisions: DecisionState;
   legalFormBook: LegalFormBook;
   riskGroups: RiskGroup[];
   logs: AuditLogEntry[];
+  /** Open merge findings (part 'issues'; a stored state of an older version has none: loads as an empty list). */
+  issues: MergeIssue[];
   /** Day of the last save (the caller says; "today" is always a parameter). */
   savedOn: DateKey;
   /** The generation this state was loaded from (0 = never saved). `saveState` writes the next one. */
@@ -185,13 +207,26 @@ export const emptyAppState = (savedOn: DateKey): AppState => ({
   legalFormBook: emptyLegalFormBook(),
   riskGroups: DEFAULT_RISK_GROUPS.map((g) => ({ ...g })),
   logs: [],
+  issues: [],
   savedOn,
   generation: 0,
 });
 
-export const PART_NAMES = ['mandates', 'decisions', 'legal-forms', 'risk-groups', 'logs'] as const;
+export const PART_NAMES = [
+  'mandates',
+  'decisions',
+  'legal-forms',
+  'risk-groups',
+  'logs',
+  'issues',
+] as const;
 export type PartName = (typeof PART_NAMES)[number];
 export type StateParts = Record<PartName, string>;
+/**
+ * Parts of the first storage layout (before 'issues' existed): a stored generation or a backup with exactly these five still
+ * loads, with `issues` = []. Everything written now has all of `PART_NAMES`.
+ */
+export const LEGACY_PART_NAMES = PART_NAMES.filter((n) => n !== 'issues');
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -279,6 +314,29 @@ export function appendAuditLog(
 }
 
 /**
+ * Like `appendAuditLog` for many entries at once: ONE pass over the log (the size is summed once), so a merge with thousands of
+ * entries is linear instead of quadratic. All or nothing: an invalid entry, or a log that would pass `MAX_AUDIT_LOG` entries or
+ * `MAX_AUDIT_LOG_CHARS` characters with them, refuses ('too-large' or the entry's code) and nothing is appended.
+ */
+export function appendAuditLogs(
+  logs: readonly AuditLogEntry[],
+  entries: readonly AuditLogEntry[],
+): Result<AuditLogEntry[]> {
+  if (!Array.isArray(entries)) return fail('bad-response');
+  const checked: AuditLogEntry[] = [];
+  let chars = auditLogChars(logs);
+  for (const e of entries) {
+    const r = checkLogEntry(e);
+    if (!r.ok) return r;
+    chars += entryChars(r.value);
+    checked.push(r.value);
+  }
+  if (logs.length + checked.length > MAX_AUDIT_LOG) return fail('too-large');
+  if (chars > MAX_AUDIT_LOG_CHARS) return fail('too-large');
+  return ok([...logs, ...checked]);
+}
+
+/**
  * Splits a log: the newest `keep` entries stay in `logs`, the OLDER ones come back in `archived` (oldest first). Nothing is
  * deleted here: the CALLER must export `archived` (a file with the entries, kept by the downstream process) before it
  * saves the shortened log, otherwise those entries are gone. `keep` is a whole number from 0; a `keep` of the length or
@@ -295,7 +353,8 @@ export function rotateAuditLog(
 
 /* ---- records of the other modules as audit-log entries (the caller calls these and stores the logs with the state) */
 
-function recordEntry(
+/** A record of another module as one entry (kind, short text, the record canonical in `data.json`); 'too-large' above `MAX_AUDIT_LOG_JSON`, never truncated. */
+export function recordEntry(
   at: DateKey,
   kind: string,
   text: string,
@@ -471,10 +530,59 @@ function parseLogs(text: string): Result<AuditLogEntry[]> {
   return ok(out);
 }
 
-/** Reads the five parts strictly; the mandates are checked against the groups and legal forms OF THE SAME state. */
+const ISSUE_KEYS = ['id', 'kind', 'since', 'lastSeen', 'text'] as const;
+
+function checkIssue(g: unknown): Result<MergeIssue> {
+  if (!isRecord(g) || !exactKeys(g, ISSUE_KEYS)) return fail('bad-response');
+  const { id, kind, since, lastSeen, text } = g;
+  if (typeof id !== 'string' || id.trim() === '' || id.length > MAX_FIELD_LENGTH || hasControl(id))
+    return fail('bad-id');
+  if (typeof kind !== 'string' || !(MERGE_ISSUE_KINDS as readonly string[]).includes(kind))
+    return fail('bad-response');
+  if (typeof since !== 'string' || !isDateKey(since)) return fail('bad-date');
+  if (typeof lastSeen !== 'string' || !isDateKey(lastSeen) || lastSeen < since)
+    return fail('bad-date');
+  if (typeof text !== 'string' || text.trim() === '' || hasControl(text))
+    return fail('bad-response');
+  if (text.length > MAX_ISSUE_TEXT) return fail('too-large');
+  return ok({ id, kind: kind as MergeIssueKind, since, lastSeen, text });
+}
+
+function parseIssues(text: string): Result<MergeIssue[]> {
+  const j = parseJson(text, MAX_STATE_PART_CHARS);
+  if (!j.ok) return j;
+  const d = j.value;
+  if (
+    !isRecord(d) ||
+    !exactKeys(d, ['version', 'issues']) ||
+    d.version !== 1 ||
+    !Array.isArray(d.issues)
+  )
+    return fail('bad-response');
+  if (d.issues.length > MAX_ISSUES) return fail('too-large');
+  const seen = new Set<string>();
+  const out: MergeIssue[] = [];
+  for (const raw of d.issues as unknown[]) {
+    const r = checkIssue(raw);
+    if (!r.ok) return r;
+    const key = JSON.stringify([r.value.id, r.value.kind]);
+    if (seen.has(key)) return fail('duplicate-id');
+    seen.add(key);
+    out.push(r.value);
+  }
+  return ok(out);
+}
+
+/** Reads the parts strictly (the five of the first layout, or all six: a missing 'issues' part is an empty list); the mandates are checked against the groups and legal forms OF THE SAME state. */
 export function parseParts(parts: Readonly<Record<string, unknown>>): Result<ParsedParts> {
-  if (!isRecord(parts) || !exactKeys(parts, PART_NAMES)) return fail('bad-response');
+  if (
+    !isRecord(parts) ||
+    !onlyKeys(parts, PART_NAMES) ||
+    !LEGACY_PART_NAMES.every((n) => Object.hasOwn(parts, n))
+  )
+    return fail('bad-response');
   for (const n of PART_NAMES) {
+    if (!Object.hasOwn(parts, n)) continue; // only 'issues' of an older layout
     const t = parts[n];
     if (typeof t !== 'string') return fail('bad-response');
     if (t.length > MAX_STATE_PART_CHARS) return fail('too-large');
@@ -492,6 +600,12 @@ export function parseParts(parts: Readonly<Record<string, unknown>>): Result<Par
   if (dec.value.rejected.length > 0) return fail('bad-decision');
   const logs = parseLogs(parts.logs as string);
   if (!logs.ok) return logs;
+  let issues: MergeIssue[] = [];
+  if (Object.hasOwn(parts, 'issues')) {
+    const r = parseIssues(parts.issues as string);
+    if (!r.ok) return r;
+    issues = r.value;
+  }
   const { decisions, rules, acknowledged, acknowledgeLogs } = dec.value;
   return ok({
     mandates: mandates.value,
@@ -499,11 +613,12 @@ export function parseParts(parts: Readonly<Record<string, unknown>>): Result<Par
     legalFormBook: bookFile.value.book,
     riskGroups: groups.value,
     logs: logs.value,
+    issues,
   });
 }
 
 /**
- * The five part texts of a state. The texts are read back through `parseParts` before they are returned: a state that
+ * The six part texts of a state. The texts are read back through `parseParts` before they are returned: a state that
  * could not be loaded again is refused here (with the code of the first problem) and never written.
  */
 export function serializeParts(state: AppState): Result<StateParts> {
@@ -544,6 +659,16 @@ export function serializeParts(state: AppState): Result<StateParts> {
           kind: e.kind,
           text: e.text,
           ...(e.data !== undefined && { data: e.data }),
+        })),
+      }),
+      issues: JSON.stringify({
+        version: 1,
+        issues: state.issues.map((i) => ({
+          id: i.id,
+          kind: i.kind,
+          since: i.since,
+          lastSeen: i.lastSeen,
+          text: i.text,
         })),
       }),
     };
@@ -588,9 +713,14 @@ function parseManifest(m: unknown): Manifest | null {
   if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1)
     return null;
   if (typeof savedOn !== 'string' || !isDateKey(savedOn)) return null;
-  if (!Array.isArray(parts) || parts.length !== PART_NAMES.length) return null;
+  // the first layout had five parts (no 'issues'): still readable
+  if (
+    !Array.isArray(parts) ||
+    (parts.length !== PART_NAMES.length && parts.length !== LEGACY_PART_NAMES.length)
+  )
+    return null;
   const out: PartInfo[] = [];
-  for (let i = 0; i < PART_NAMES.length; i++) {
+  for (let i = 0; i < parts.length; i++) {
     const p: unknown = parts[i];
     if (!isRecord(p) || !exactKeys(p, ['name', 'chars', 'sha256'])) return null;
     if (p.name !== PART_NAMES[i]) return null;
@@ -862,7 +992,9 @@ export const BACKUP_NOTICE =
 
 async function backupChecksum(createdOn: DateKey, parts: StateParts): Promise<string> {
   const lines = [BACKUP_FORMAT, '1', createdOn];
-  for (const n of PART_NAMES) lines.push(`${n}:${parts[n].length}:${await sha256Hex(parts[n])}`);
+  // a backup of the first layout has no 'issues' line (its checksum covered five parts)
+  for (const n of PART_NAMES)
+    if (Object.hasOwn(parts, n)) lines.push(`${n}:${parts[n].length}:${await sha256Hex(parts[n])}`);
   return sha256Hex(lines.join('\n'));
 }
 
@@ -921,8 +1053,14 @@ export async function importBackup(text: string): Promise<Result<AppState>> {
   if (typeof d.createdOn !== 'string' || !isDateKey(d.createdOn)) return fail('bad-date');
   if (typeof d.notice !== 'string' || d.notice.length > 2000) return fail('bad-response');
   if (typeof d.checksum !== 'string' || !HEX64.test(d.checksum)) return fail('bad-checksum');
-  if (!isRecord(d.parts) || !exactKeys(d.parts, PART_NAMES)) return fail('bad-response');
+  if (
+    !isRecord(d.parts) ||
+    !onlyKeys(d.parts, PART_NAMES) ||
+    !LEGACY_PART_NAMES.every((n) => Object.hasOwn(d.parts as object, n))
+  )
+    return fail('bad-response');
   for (const n of PART_NAMES) {
+    if (!Object.hasOwn(d.parts, n)) continue;
     const t = d.parts[n];
     if (typeof t !== 'string') return fail('bad-response');
     if (t.length > MAX_STATE_PART_CHARS) return fail('too-large');
@@ -961,6 +1099,8 @@ export interface StateDiff {
   aliasAdditions: ListDiff;
   riskGroups: ListDiff;
   logs: ListDiff;
+  /** Open merge findings (key: number and kind). */
+  issues: ListDiff;
   /** Nothing differs in any list (`savedOn` and `generation` do not count). */
   identical: boolean;
 }
@@ -1025,6 +1165,7 @@ export function diffStates(current: AppState, imported: AppState): StateDiff {
     ),
     riskGroups: diffList(current.riskGroups, imported.riskGroups, (g) => g.id),
     logs: diffList(current.logs, imported.logs, whole),
+    issues: diffList(current.issues, imported.issues, (i) => JSON.stringify([i.id, i.kind])),
   };
   const identical = Object.values(d).every((l) => l.added + l.removed + l.changed === 0);
   return { ...d, identical };

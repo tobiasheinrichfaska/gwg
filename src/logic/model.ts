@@ -5,7 +5,10 @@ export type DateKey = string;
 
 export type RiskClass = 'niedrig' | 'normal' | 'hoch';
 
-/** Identification status as kept in the DATEV master data, plus the two states only this tool sets. */
+/**
+ * Identification status as a process. DATEV has no field for it (docs/datev-stammdaten.md, docs/uebergabe-datev.md): gwg keeps it
+ * itself and a new import never overwrites it. 'gekuendigt' and 'eskalation' are states only this tool sets.
+ */
 export type IdStatus = 'leer' | 'unvollstaendig' | 'vollstaendig' | 'eskalation' | 'gekuendigt';
 
 /** Kind of review a client needs: A natural person / sole trader, B registered sole trader, C company. */

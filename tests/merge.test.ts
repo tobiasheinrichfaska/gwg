@@ -4,8 +4,12 @@ import {
   GWG_MANDATE_FIELDS,
   MANDATE_FIELD_OWNER,
   MAX_AUDIT_LOG,
+  MAX_ISSUES,
   MemoryStore,
+  appendAuditLog,
+  appendAuditLogs,
   applyMerge,
+  auditRecordOf,
   effectiveLegalForms,
   emptyAppState,
   importMandates,
@@ -14,6 +18,7 @@ import {
   mandatesFingerprint,
   mapWorkerResponse,
   mergeImport,
+  recordMergeIssues,
   saveState,
   type AppState,
   type ImportResult,
@@ -41,6 +46,7 @@ function buckets(r: MergeResult) {
     added: r.added.map((m) => m.id),
     changed: r.changed.map((c) => c.id),
     vanished: r.vanished.map((m) => m.id),
+    notInScope: r.notInScope.map((m) => m.id),
     notRead: r.notRead.map((m) => m.id),
     unconfirmed: r.unconfirmed.map((m) => m.id),
     invalid: r.invalid.map((m) => m.id),
@@ -389,7 +395,15 @@ describe('applyMerge', () => {
     expect(s1.mandates).toBe(m.mandates);
     expect(s1.generation).toBe(4);
     expect(s1.decisions).toBe(s0.decisions);
-    expect(s1.logs).toHaveLength(3);
+    // summary + 2 legal-form entries + 2 per-mandate change entries (round 22: old DATEV values are logged)
+    expect(s1.logs).toHaveLength(5);
+    expect(s1.logs.map((l) => l.kind)).toEqual([
+      'import-merge',
+      'import-merge-form',
+      'import-merge-form',
+      'import-merge-change',
+      'import-merge-change',
+    ]);
     expect(s1.logs[0]).toMatchObject({
       at: TODAY,
       kind: 'import-merge',
@@ -494,6 +508,7 @@ describe('fuzz: 5000 merges keep every invariant', () => {
       added: 0,
       changed: 0,
       vanished: 0,
+      notInScope: 0,
       notRead: 0,
       unconfirmed: 0,
       invalid: 0,
@@ -549,7 +564,8 @@ describe('fuzz: 5000 merges keep every invariant', () => {
       const quoted = rnd() < 0.03;
       const text = csvOf(rows) + (quoted ? '\n99999;"offen;gmbh;aktiv;' : '');
       const imported = value(importMandates(text));
-      const r = mergeImport(stored, imported, G);
+      const scope = rnd() < 0.5 ? 'vollstaendig' : 'nur-aktive';
+      const r = mergeImport(stored, imported, G, undefined, { scope });
 
       const storedIds = new Set(stored.map((m) => m.id));
       const resultIds = r.mandates.map((m) => m.id);
@@ -576,6 +592,7 @@ describe('fuzz: 5000 merges keep every invariant', () => {
         ...b.added,
         ...b.changed,
         ...b.vanished,
+        ...b.notInScope,
         ...b.notRead,
         ...b.unconfirmed,
         ...b.invalid,
@@ -590,6 +607,9 @@ describe('fuzz: 5000 merges keep every invariant', () => {
       if (imported.empty || imported.incomplete) expect(r.vanishedUnknown).toBe(true);
       const seen = new Set(imported.seenMandateIds);
       for (const m of r.vanished) expect(seen.has(m.id)).toBe(false);
+      for (const m of r.notInScope) expect([seen.has(m.id), m.active]).toEqual([false, false]);
+      if (scope === 'vollstaendig') expect(r.notInScope).toEqual([]);
+      else for (const m of r.vanished) expect(m.active).toBe(true);
       for (const m of r.notRead) expect(seen.has(m.id)).toBe(true);
       for (const m of [...r.vanished, ...r.notRead, ...r.unconfirmed])
         expect(r.mandates.find((x) => x.id === m.id)).toBe(m);
@@ -600,18 +620,369 @@ describe('fuzz: 5000 merges keep every invariant', () => {
       }
       // (7) idempotence and independence of the row order (not with a swallowed tail)
       if (storedIds.size === stored.length) {
-        const again = mergeImport(r.mandates, imported, G);
+        const again = mergeImport(r.mandates, imported, G, undefined, { scope });
         expect(again.changed).toEqual([]);
         expect(again.added).toEqual([]);
       }
       if (!quoted) {
         const shuffled = [...rows].sort(() => rnd() - 0.5);
-        const other = mergeImport(stored, value(importMandates(csvOf(shuffled))), G);
+        const other = mergeImport(stored, value(importMandates(csvOf(shuffled))), G, undefined, {
+          scope,
+        });
         expect(JSON.stringify(other)).toBe(JSON.stringify(r));
       }
       expect(r.basedOn).toBe(mandatesFingerprint(stored));
     }
     // the fuzz really reaches every bucket
     for (const [k, v] of Object.entries(total)) expect([k, v > 0]).toEqual([k, true]);
+  });
+});
+
+/* ---------------------------------------------------------------- round 22 (audit findings 1 to 7) */
+
+const stateOf22 = (mandates: Mandate[]): AppState => ({
+  ...emptyAppState(TODAY),
+  mandates,
+  generation: 1,
+});
+const kindsOf = (s: AppState) => s.logs.map((l) => l.kind);
+
+describe('old DATEV values are logged (import-merge-change)', () => {
+  it('one compact entry per changed mandate with before/after, effects and the retention date', () => {
+    const s0 = stateOf22([
+      mandate({ id: '1', name: 'Eins GmbH', active: false, endedOn: '2020-05-05' }),
+      mandate({ id: '2', name: 'Zwei GmbH' }),
+      mandate({ id: '3', name: 'Drei GmbH' }),
+    ]);
+    const m = mergeImport(
+      s0.mandates,
+      imp([
+        ['1', 'Eins GmbH', 'gmbh', 'aktiv'], // reactivated: the end date is gone
+        ['2', 'Zwei neu GmbH', 'gmbh', 'aktiv'], // only the name
+        ['3', 'Drei GmbH', 'gmbh', 'inaktiv', '2026-03-31'], // ended
+      ]),
+      G,
+    );
+    const s1 = value(applyMerge(s0, m, TODAY));
+    const entries = s1.logs.filter((l) => l.kind === 'import-merge-change');
+    expect(entries).toHaveLength(3); // one per mandate, not one per field
+    const rec = (i: number) => value(auditRecordOf(entries[i]!)) as Record<string, unknown>;
+    expect(rec(0)).toEqual({
+      mandateId: '1',
+      fields: [
+        { field: 'active', before: false, after: true },
+        { field: 'endedOn', before: '2020-05-05', after: null },
+      ],
+      effects: ['reaktiviert'],
+      retention: { before: '2026-01-01', after: null },
+    });
+    expect(rec(1)).toEqual({
+      mandateId: '2',
+      fields: [{ field: 'name', before: 'Zwei GmbH', after: 'Zwei neu GmbH' }],
+      effects: ['name-geaendert'],
+    });
+    expect(rec(2)).toMatchObject({
+      mandateId: '3',
+      effects: ['beendet'],
+      retention: { before: null, after: '2032-01-01' },
+    });
+    // ended without an end date: the retention date is not computable (null before and after), the hint 'endedOn-fehlt' says so
+    const s2 = stateOf22([mandate({ id: '9' })]);
+    const m2 = merge(s2.mandates, [['9', 'Muster GmbH', 'gmbh', 'inaktiv']]);
+    expect(m2.notes.map((n) => n.code)).toEqual(['endedOn-fehlt']);
+    const e2 = value(applyMerge(s2, m2, TODAY)).logs.find((l) => l.kind === 'import-merge-change');
+    expect(value(auditRecordOf(e2!))).toMatchObject({
+      effects: ['beendet'],
+      retention: { before: null, after: null },
+    });
+  });
+
+  it("a log that is too full refuses with 'too-large' and nothing is applied (no partial entries)", () => {
+    const s0 = stateOf22([mandate({ id: '1' }), mandate({ id: '2' })]);
+    s0.logs = Array.from({ length: MAX_AUDIT_LOG - 2 }, () => ({
+      at: TODAY,
+      kind: 'x',
+      text: 't',
+    }));
+    const m = merge(s0.mandates, [
+      ['1', 'Neu A', 'gmbh', 'aktiv'],
+      ['2', 'Neu B', 'gmbh', 'aktiv'],
+    ]); // summary + 2 change entries = 3 > 2 free places
+    expect(applyMerge(s0, m, TODAY)).toEqual({ ok: false, reason: 'too-large' });
+    expect(s0.logs).toHaveLength(MAX_AUDIT_LOG - 2);
+  });
+});
+
+describe('appendAuditLogs (linear)', () => {
+  const e = (i: number) => ({ at: TODAY, kind: 'x', text: `t${i}`, data: { n: i } });
+  it('appends many entries at once, all or nothing, like the single version', () => {
+    const base = value(appendAuditLog([], e(0)));
+    const many = value(appendAuditLogs(base, [e(1), e(2), e(3)]));
+    expect(many.map((x) => x.text)).toEqual(['t0', 't1', 't2', 't3']);
+    expect(base).toHaveLength(1);
+    expect(appendAuditLogs(base, [e(1), { ...e(2), kind: 'BAD KIND' }]).ok).toBe(false);
+    expect(appendAuditLogs(base, [])).toEqual({ ok: true, value: base });
+    const full = Array.from({ length: MAX_AUDIT_LOG - 1 }, () => e(0));
+    expect(appendAuditLogs(full, [e(1), e(2)])).toEqual({ ok: false, reason: 'too-large' });
+    expect(appendAuditLogs(full, [e(1)]).ok).toBe(true);
+  });
+  it('20 000 changed mandates are applied in well under 5 seconds', () => {
+    const n = 20_000;
+    const stored = Array.from({ length: n }, (_, i) => mandate({ id: String(100000 + i) }));
+    const s0 = stateOf22(stored);
+    const rows = stored.map((m) => `${m.id};Neu ${m.id};gmbh;aktiv;`);
+    const t = Date.now();
+    const m = mergeImport(stored, value(importMandates(csvOf(rows))), G);
+    const s1 = value(applyMerge(s0, m, TODAY));
+    expect(Date.now() - t).toBeLessThan(5000);
+    expect(s1.logs.filter((l) => l.kind === 'import-merge-change')).toHaveLength(n);
+  });
+});
+
+describe('scope of the import (notInScope)', () => {
+  const stored = [
+    mandate({ id: '1' }),
+    mandate({ id: '2', active: false, endedOn: '2020-05-05' }),
+    mandate({ id: '3' }),
+  ];
+  const rows: Row[] = [['1', 'Muster GmbH', 'gmbh', 'aktiv']];
+  it("default 'nur-aktive': a missing inactive mandate is no alarm, a missing active one is vanished", () => {
+    const r = merge(stored, rows);
+    expect(r.scope).toBe('nur-aktive');
+    expect(r.vanished.map((m) => m.id)).toEqual(['3']);
+    expect(r.notInScope.map((m) => m.id)).toEqual(['2']);
+    expect(r.mandates.map((m) => m.id)).toEqual(['1', '2', '3']); // nothing is lost
+  });
+  it("'vollstaendig': every missing stored mandate can be vanished", () => {
+    const r = mergeImport(stored, imp(rows), G, undefined, { scope: 'vollstaendig' });
+    expect(r.vanished.map((m) => m.id)).toEqual(['2', '3']);
+    expect(r.notInScope).toEqual([]);
+  });
+  it('an unknown scope value counts as the conservative default; a seen number is never out of scope', () => {
+    const r = mergeImport(stored, imp(rows), G, undefined, { scope: 'x' as 'vollstaendig' });
+    expect(r.scope).toBe('nur-aktive');
+    const seen = merge(stored, [['2', 'Zwei', 'fantasie', 'inaktiv']]); // rejected row
+    expect(seen.notRead.map((m) => m.id)).toEqual(['2']);
+    expect(seen.notInScope.map((m) => m.id)).toEqual([]);
+  });
+  it('an empty import: the inactive one is still out of scope, the active ones are unconfirmed', () => {
+    const r = mergeImport(stored, value(importMandates(HEADER)), G);
+    expect(r.vanishedUnknown).toBe(true);
+    expect(r.notInScope.map((m) => m.id)).toEqual(['2']);
+    expect(r.unconfirmed.map((m) => m.id)).toEqual(['1', '3']);
+  });
+  it('the counts reach the log', () => {
+    const s0 = stateOf22(stored);
+    const s1 = value(applyMerge(s0, merge(stored, rows), TODAY));
+    expect(s1.logs[0]!.data).toMatchObject({ notInScope: 1, vanished: 1, scope: 'nur-aktive' });
+  });
+});
+
+describe('stored issues (AppState.issues)', () => {
+  const day = (n: number) => `2026-12-0${n}`;
+  const full = (
+    s: AppState,
+    rows: Row[],
+    d: string,
+    scope: 'vollstaendig' | 'nur-aktive' = 'vollstaendig',
+  ) => value(applyMerge(s, mergeImport(s.mandates, imp(rows), G, undefined, { scope }), d));
+
+  it('vanished: entered, lastSeen renewed, kept while unconfirmed, removed when the number is seen again', () => {
+    const s0 = stateOf22([mandate({ id: '1' }), mandate({ id: '2' })]);
+    const s1 = full(s0, [['1', 'Muster GmbH', 'gmbh', 'aktiv']], day(1));
+    expect(s1.issues).toEqual([
+      expect.objectContaining({ id: '2', kind: 'verschwunden', since: day(1), lastSeen: day(1) }),
+    ]);
+    const s2 = full(s1, [['1', 'Muster GmbH', 'gmbh', 'aktiv']], day(2));
+    expect(s2.issues).toEqual([
+      expect.objectContaining({ id: '2', kind: 'verschwunden', since: day(1), lastSeen: day(2) }),
+    ]);
+    // an empty import proves nothing: the issue stays as it is
+    const s3 = value(
+      applyMerge(s2, mergeImport(s2.mandates, value(importMandates(HEADER)), G), day(3)),
+    );
+    expect(s3.issues).toEqual(s2.issues);
+    // seen again: cleared (the count is logged)
+    const s4 = full(
+      s3,
+      [
+        ['1', 'Muster GmbH', 'gmbh', 'aktiv'],
+        ['2', 'Muster GmbH', 'gmbh', 'aktiv'],
+      ],
+      day(4),
+    );
+    expect(s4.issues).toEqual([]);
+    expect(s4.logs.at(-1)!.kind).not.toBe('import-merge-change'); // unchanged mandates: no change entries
+    expect(s4.logs.find((l) => l.at === day(4))!.data).toMatchObject({
+      issuesResolved: 1,
+      issuesOpened: 0,
+    });
+  });
+
+  it("invalid after the merge: 'ungueltig' stays until the number is seen again and valid", () => {
+    const s0 = stateOf22([
+      mandate({ id: '1', active: false, endedOn: '2020-05-05', idStatus: 'gekuendigt' }),
+    ]);
+    const s1 = full(s0, [['1', 'Muster GmbH', 'gmbh', 'aktiv']], day(1));
+    expect(s1.mandates).toBe(s0.mandates === s1.mandates ? s0.mandates : s1.mandates);
+    expect(s1.issues).toEqual([
+      expect.objectContaining({ id: '1', kind: 'ungueltig', since: day(1) }),
+    ]);
+    expect(s1.issues[0]!.text).toContain('ungültig');
+    const s2 = full(s1, [['1', 'Muster GmbH', 'gmbh', 'aktiv']], day(2));
+    expect(s2.issues[0]).toMatchObject({ since: day(1), lastSeen: day(2) });
+    // the source agrees with the stored mandate again
+    const s3 = full(s2, [['1', 'Muster GmbH', 'gmbh', 'inaktiv', '2020-05-05']], day(3));
+    expect(s3.issues).toEqual([]);
+  });
+
+  it("a number seen only in a rejected row is 'nicht-gelesen' until it is read", () => {
+    const s0 = stateOf22([mandate({ id: '1' })]);
+    const s1 = full(
+      s0,
+      [
+        ['1', 'Muster GmbH', 'fantasieform', 'aktiv'],
+        ['7', 'Sieben GmbH', 'gmbh', 'aktiv'],
+      ],
+      day(1),
+    );
+    expect(s1.issues.map((i) => [i.id, i.kind])).toEqual([['1', 'nicht-gelesen']]);
+    const s2 = full(
+      s1,
+      [
+        ['1', 'Muster GmbH', 'gmbh', 'aktiv'],
+        ['7', 'Sieben GmbH', 'gmbh', 'aktiv'],
+      ],
+      day(2),
+    );
+    expect(s2.issues).toEqual([]);
+  });
+
+  it('a vanished number that now shows up invalid changes its issue (verschwunden cleared, ungueltig entered)', () => {
+    const s0 = stateOf22([mandate({ id: '1', idStatus: 'gekuendigt' }), mandate({ id: '2' })]);
+    const s1 = full(s0, [['2', 'Muster GmbH', 'gmbh', 'aktiv']], day(1));
+    expect(s1.issues.map((i) => [i.id, i.kind])).toEqual([['1', 'verschwunden']]);
+    const s2 = full(
+      s1,
+      [
+        ['1', 'Muster GmbH', 'gmbh', 'inaktiv'],
+        ['2', 'Muster GmbH', 'gmbh', 'aktiv'],
+      ],
+      day(2),
+    );
+    expect(s2.issues.map((i) => [i.id, i.kind])).toEqual([]); // inactive + gekuendigt is valid: the change applies
+    const s3 = full(
+      s1,
+      [
+        ['1', 'Muster GmbH', 'gmbh', 'aktiv'],
+        ['2', 'Muster GmbH', 'gmbh', 'aktiv'],
+      ],
+      day(2),
+    );
+    expect(s3.issues.map((i) => [i.id, i.kind])).toEqual([]); // active again: unchanged mandate, cleared
+  });
+
+  it("conflicts: applyMerge refuses (as before), recordMergeIssues stores 'doppelt' without touching mandates", () => {
+    const s0 = stateOf22([mandate({ id: '1' }), mandate({ id: '2' })]);
+    // the import layer drops a repeated number (-> notRead); a doubled number in `mandates` is built by hand
+    const i = imp([
+      ['1', 'Muster GmbH', 'gmbh', 'aktiv'],
+      ['2', 'Zwei GmbH', 'gmbh', 'aktiv'],
+    ]);
+    i.mandates = [...i.mandates, { ...i.mandates[1]!, name: 'Zwei doppelt' }];
+    const m = mergeImport(s0.mandates, i, G);
+    expect(m.conflicts).toEqual(['2']);
+    expect(applyMerge(s0, m, day(1))).toEqual({ ok: false, reason: 'duplicate-id' });
+    const s1 = value(recordMergeIssues(s0, m, day(1)));
+    expect(s1.mandates).toBe(s0.mandates);
+    expect(s1.issues.map((i) => [i.id, i.kind])).toEqual([['2', 'doppelt']]);
+    expect(kindsOf(s1)).toEqual(['import-merge-issues']);
+    expect(recordMergeIssues({ ...s0, mandates: [] }, m, day(1))).toEqual({
+      ok: false,
+      reason: 'stale-state',
+    });
+    expect(recordMergeIssues(s0, m, '2026-13-01')).toEqual({ ok: false, reason: 'bad-date' });
+    // fixed in the source: the next real merge clears it
+    const s2 = full(
+      s1,
+      [
+        ['1', 'Muster GmbH', 'gmbh', 'aktiv'],
+        ['2', 'Zwei GmbH', 'gmbh', 'aktiv'],
+      ],
+      day(2),
+    );
+    expect(s2.issues).toEqual([]);
+  });
+
+  it("a full issue list refuses with 'too-large' and nothing is applied", () => {
+    const s0 = stateOf22([mandate({ id: '1' }), mandate({ id: '2' })]);
+    s0.issues = Array.from({ length: MAX_ISSUES }, (_, i) => ({
+      id: `x${i}`,
+      kind: 'verschwunden' as const,
+      since: TODAY,
+      lastSeen: TODAY,
+      text: 't',
+    }));
+    const m = mergeImport(s0.mandates, imp([['1', 'Muster GmbH', 'gmbh', 'aktiv']]), G, undefined, {
+      scope: 'vollstaendig',
+    });
+    expect(applyMerge(s0, m, TODAY)).toEqual({ ok: false, reason: 'too-large' });
+  });
+
+  it('round trip through saveState/loadState, also after an issue was cleared', async () => {
+    const store = new MemoryStore();
+    const s0 = stateOf22([mandate({ id: '1' }), mandate({ id: '2' })]);
+    const s1 = full(s0, [['1', 'Muster GmbH', 'gmbh', 'aktiv']], day(1));
+    expect(
+      value(await saveState(store, { ...s1, generation: 0 }, { expectedGeneration: 0 })),
+    ).toMatchObject({ generation: 1 });
+    const l1 = value(await loadState(store))!;
+    expect(l1.state.issues).toEqual(s1.issues);
+    expect(l1.state.issues).toHaveLength(1);
+    const s2 = full(
+      l1.state,
+      [
+        ['1', 'Muster GmbH', 'gmbh', 'aktiv'],
+        ['2', 'Muster GmbH', 'gmbh', 'aktiv'],
+      ],
+      day(2),
+    );
+    value(await saveState(store, s2, { expectedGeneration: l1.state.generation }));
+    expect(value(await loadState(store))!.state.issues).toEqual([]);
+  });
+});
+
+describe('notes: similar numbers and a missing end date', () => {
+  it("'aehnliche-nummer': same after trim, case and leading zeros but different text; never merged", () => {
+    const stored = [mandate({ id: '0123' }), mandate({ id: 'ABC' }), mandate({ id: '77' })];
+    const r = merge(stored, [
+      ['123', 'Neu GmbH', 'gmbh', 'aktiv'],
+      ['abc', 'Neu GmbH', 'gmbh', 'aktiv'],
+      ['77', 'Muster GmbH', 'gmbh', 'aktiv'],
+    ]);
+    const sim = r.notes.filter((n) => n.code === 'aehnliche-nummer').map((n) => n.mandateId);
+    expect(sim.sort()).toEqual(['0123', '123', 'ABC', 'abc']);
+    expect(r.added.map((m) => m.id).sort()).toEqual(['123', 'abc']); // separate mandates
+    expect(r.notes.some((n) => n.code === 'aehnliche-nummer' && n.mandateId === '77')).toBe(false);
+    // two stored similar numbers that this import does not touch are not reported again
+    const quiet = merge(
+      [mandate({ id: '0123' }), mandate({ id: '123' })],
+      [['9', 'X GmbH', 'gmbh', 'aktiv']],
+    );
+    expect(quiet.notes.filter((n) => n.code === 'aehnliche-nummer')).toEqual([]);
+  });
+  it("'endedOn-fehlt': active stored, inactive import without an end date and none stored", () => {
+    const r = merge([mandate({ id: '5' })], [['5', 'Muster GmbH', 'gmbh', 'inaktiv']]);
+    expect(r.notes.map((n) => n.code)).toEqual(['endedOn-fehlt']);
+    expect(r.changed).toHaveLength(1); // still taken over
+    // with an end date, or with one already stored, there is nothing to say
+    expect(
+      merge([mandate({ id: '5' })], [['5', 'Muster GmbH', 'gmbh', 'inaktiv', '2026-01-31']]).notes,
+    ).toEqual([]);
+    const kept = merge(
+      [mandate({ id: '5', active: false, endedOn: '2020-01-01' })],
+      [['5', 'Muster GmbH', 'gmbh', 'inaktiv']],
+    );
+    expect(kept.notes.map((n) => n.code)).toEqual(['endedOn-behalten']);
   });
 });

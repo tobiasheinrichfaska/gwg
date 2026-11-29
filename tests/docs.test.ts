@@ -9,6 +9,11 @@ import {
   DUNNING_STEPS,
   LEGAL_FORMS,
   MAX_ACKNOWLEDGED,
+  MAX_ISSUES,
+  MAX_ISSUE_TEXT,
+  MERGE_ISSUE_KINDS,
+  MERGE_SCOPES,
+  DEFAULT_MERGE_SCOPE,
   MAX_AUDIT_LOG,
   MAX_AUDIT_LOG_CHARS,
   MAX_AUDIT_LOG_DATA_KEYS,
@@ -299,15 +304,88 @@ describe('docs/data-model.html against the code', () => {
       'überschreibt NIE',
     ])
       expect(html).toContain(t);
-    // the field table lists every Mandate field with its owner
+    // the field table lists every Mandate field with its owner: the EXACT table (round 22)
+    expect(MANDATE_FIELD_OWNER).toEqual({
+      id: 'key',
+      name: 'datev',
+      legalForm: 'datev',
+      active: 'datev',
+      endedOn: 'datev',
+      idStatus: 'gwg',
+      lastCheckOn: 'gwg',
+      riskGroupId: 'gwg',
+      riskReason: 'gwg',
+      isPep: 'gwg',
+      firstRequestOn: 'gwg',
+    });
+    expect([...DATEV_MANDATE_FIELDS]).toEqual(['name', 'legalForm', 'active', 'endedOn']);
+    expect([...GWG_MANDATE_FIELDS]).toEqual([
+      'idStatus',
+      'riskGroupId',
+      'riskReason',
+      'isPep',
+      'firstRequestOn',
+      'lastCheckOn',
+    ]);
+    expect(html).toMatch(/<td>id<\/td><td>Schlüssel<\/td>/);
     for (const [field, owner] of Object.entries(MANDATE_FIELD_OWNER)) {
       expect(html).toContain(field);
-      expect(['key', 'datev', 'gwg']).toContain(owner);
+      if (owner === 'key') expect(html).toMatch(new RegExp(`<td>${field}</td><td>Schlüssel</td>`));
     }
     for (const f of DATEV_MANDATE_FIELDS)
       expect(html).toMatch(new RegExp(`<td>${f}</td><td>Quelle</td>`));
     for (const f of GWG_MANDATE_FIELDS)
       expect(html).toMatch(new RegExp(`<td>[^<]*\\b${f}\\b[^<]*</td><td>gwg</td>`));
+  });
+  it('documents round 22: change entries, scope, stored issues, similar numbers (exact codes)', () => {
+    // the hint codes of the source and of the page are the same set
+    const src = readFileSync(new URL('../src/logic/merge.ts', import.meta.url), 'utf8');
+    const union = /export type MergeNoteCode =([^;]*);/.exec(src)![1]!;
+    const codes = [...union.matchAll(/'([a-zA-Z-]+)'/g)].map((m) => m[1]!).sort();
+    expect(codes).toEqual(
+      [
+        'rechtsform-pflichten',
+        'endedOn-geaendert',
+        'endedOn-entfernt',
+        'endedOn-behalten',
+        'gwg-feld-ignoriert',
+        'ungueltig-nach-abgleich',
+        'doppelt-gespeichert',
+        'doppelt-importiert',
+        'import-leer',
+        'import-unvollstaendig',
+        'zeilen-nicht-lesbar',
+        'aehnliche-nummer',
+        'endedOn-fehlt',
+      ].sort(),
+    );
+    for (const c of codes) expect(html).toContain(c);
+    expect([...MERGE_ISSUE_KINDS]).toEqual([
+      'ungueltig',
+      'verschwunden',
+      'doppelt',
+      'nicht-gelesen',
+    ]);
+    for (const k of MERGE_ISSUE_KINDS) expect(html).toContain(`<tr><td>${k}</td>`);
+    expect([...MERGE_SCOPES]).toEqual(['vollstaendig', 'nur-aktive']);
+    expect(DEFAULT_MERGE_SCOPE).toBe('nur-aktive');
+    expect(MAX_ISSUES).toBe(100_000);
+    expect(MAX_ISSUE_TEXT).toBe(300);
+    for (const t of [
+      '<td>appendAuditLogs</td>',
+      '<td>recordMergeIssues</td>',
+      'import-merge-change',
+      'import-merge-issues',
+      'notInScope',
+      'seenValid',
+      'MergeIssue',
+      '<code>MAX_ISSUES</code> = 100 000',
+      'sechs Teilen',
+      '<code>issues</code> (JSON',
+      'MERGE_SCOPES, DEFAULT_MERGE_SCOPE, MERGE_ISSUE_KINDS, MAX_ISSUES, MAX_ISSUE_TEXT',
+      "scope: 'vollstaendig'",
+    ])
+      expect(html).toContain(t);
   });
   it('states the factory defaults with their counts', () => {
     expect(html).toContain(`(${LEGAL_FORMS.length} Rechtsformen)`);

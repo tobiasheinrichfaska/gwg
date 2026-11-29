@@ -1,5 +1,10 @@
 import {
   DATEV_MANDATE_FIELDS,
+  DEFAULT_MERGE_SCOPE,
+  MAX_ISSUES,
+  MAX_ISSUE_TEXT,
+  type MergeIssueKind,
+  type MergeScope,
   GWG_MANDATE_FIELDS,
   LEGAL_FORMS,
   MAX_STATE_MANDATES,
@@ -19,8 +24,15 @@ import {
   type RiskGroup,
 } from './model.ts';
 import type { ImportResult } from './import.ts';
-import { checkMandate } from './rules.ts';
-import { appendAuditLog, type AppState, type AuditLogEntry } from './store.ts';
+import { checkMandate, retentionDueFrom } from './rules.ts';
+import {
+  appendAuditLogs,
+  recordEntry,
+  type AppState,
+  type AuditLogEntry,
+  type MergeIssue,
+} from './store.ts';
+import { isDateKey } from './time.ts';
 
 /*
  * Merge of a new import with the stored stand (round 21, decision Tobias). Rule of docs/uebergabe-datev.md: "a new fetch
@@ -81,7 +93,19 @@ export type MergeNoteCode =
   | 'doppelt-importiert'
   | 'import-leer'
   | 'import-unvollstaendig'
-  | 'zeilen-nicht-lesbar';
+  | 'zeilen-nicht-lesbar'
+  | 'aehnliche-nummer'
+  | 'endedOn-fehlt';
+
+export interface MergeOptions {
+  /**
+   * What the import covers. 'nur-aktive' (default, conservative): only a stored ACTIVE mandate can be `vanished`; a stored
+   * inactive one the import did not show is `notInScope` (an export of the active clients does not list the ended ones).
+   * 'vollstaendig': the import is the whole client base, every unseen stored mandate can be `vanished`. The caller says
+   * 'vollstaendig' only when the user declared it.
+   */
+  scope?: MergeScope;
+}
 
 export interface MergeNote {
   code: MergeNoteCode;
@@ -103,6 +127,15 @@ export interface MergeResult {
   changed: MergeChange[];
   /** Stored, NOT seen in a complete import. They stay unchanged in `mandates`. Empty when `vanishedUnknown`. */
   vanished: Mandate[];
+  /**
+   * Stored INACTIVE, not seen, and the scope is 'nur-aktive': outside what this import covers, so no alarm and no issue.
+   * Counted, stays unchanged in `mandates`.
+   */
+  notInScope: Mandate[];
+  /** The scope the merge was computed with. */
+  scope: MergeScope;
+  /** Numbers of the mandates seen in the import and valid after the merge (added, changed, unchanged), sorted. Clears stored issues. */
+  seenValid: string[];
   /** Stored, seen in the import only as a rejected, pending or duplicate row: NOT vanished, to be read again. */
   notRead: Mandate[];
   /** Stored, not seen, but the import is empty or incomplete: whether it vanished is unknown. */
@@ -197,7 +230,10 @@ export function mergeImport(
   imported: ImportResult,
   groups: readonly RiskGroup[],
   forms: readonly LegalForm[] = LEGAL_FORMS,
+  options: MergeOptions = {},
 ): MergeResult {
+  // an unknown value counts as the conservative default (never "complete" by accident)
+  const scope: MergeScope = options.scope === 'vollstaendig' ? 'vollstaendig' : DEFAULT_MERGE_SCOPE;
   const notes: MergeNote[] = [];
   const note = (code: MergeNoteCode, mandateId: string | null, text: string) =>
     notes.push({ code, mandateId, text });
@@ -238,6 +274,8 @@ export function mergeImport(
   const result: Mandate[] = [];
   const changed: MergeChange[] = [];
   const vanished: Mandate[] = [];
+  const notInScope: Mandate[] = [];
+  const seenValid: string[] = [];
   const notRead: Mandate[] = [];
   const unconfirmed: Mandate[] = [];
   const invalid: Mandate[] = [];
@@ -267,6 +305,7 @@ export function mergeImport(
     if (imp === undefined) {
       result.push(s); // never removed, never touched
       if (seen.has(s.id)) notRead.push(s);
+      else if (scope === 'nur-aktive' && !s.active) notInScope.push(s);
       else if (vanishedUnknown) unconfirmed.push(s);
       else vanished.push(s);
       continue;
@@ -301,6 +340,7 @@ export function mergeImport(
       );
     if (fields.length === 0) {
       unchanged += 1;
+      seenValid.push(s.id);
       result.push(s);
       continue;
     }
@@ -331,7 +371,15 @@ export function mergeImport(
           } -> ${duties.newRegisterLookup ? 'ja' : 'nein'}: Mandat neu prüfen.`,
         );
     }
-    if (s.active && !merged.active) effects.push('beendet');
+    if (s.active && !merged.active) {
+      effects.push('beendet');
+      if (merged.endedOn === null)
+        note(
+          'endedOn-fehlt',
+          s.id,
+          'Inaktiv ohne Enddatum: die Löschfrist ist nicht berechenbar (Enddatum in der Quelle nachtragen).',
+        );
+    }
     if (!s.active && merged.active) effects.push('reaktiviert');
     if (s.endedOn !== null && merged.endedOn === null)
       note(
@@ -342,6 +390,7 @@ export function mergeImport(
     else if (s.endedOn !== null && merged.endedOn !== null && s.endedOn !== merged.endedOn)
       note('endedOn-geaendert', s.id, `Enddatum ${s.endedOn} -> ${merged.endedOn}.`);
     changed.push({ id: s.id, fields, effects, duties });
+    seenValid.push(s.id);
     result.push(merged);
   }
 
@@ -354,6 +403,7 @@ export function mergeImport(
     const check = checkMandate(m, groups, forms);
     if (check.ok) {
       added.push(m);
+      seenValid.push(m.id);
       result.push(m);
     } else {
       invalid.push(m);
@@ -370,6 +420,38 @@ export function mergeImport(
       note('doppelt-importiert', id, 'Die Nummer steht mehrfach im Import: nicht übernommen.');
     }
 
+  // similar numbers (same after trim, case and leading zeros, but different text): a hint, never merged
+  const similarKey = (id: string) =>
+    id
+      .trim()
+      .toLowerCase()
+      .replace(/^0+(?=.)/, '');
+  const groupsOf = new Map<string, Set<string>>();
+  const addTo = (id: string) => {
+    const k = similarKey(id);
+    const g = groupsOf.get(k);
+    if (g) g.add(id);
+    else groupsOf.set(k, new Set([id]));
+  };
+  for (const m of stored) addTo(m.id);
+  for (const id of seen) addTo(id);
+  for (const g of groupsOf.values()) {
+    if (g.size < 2 || ![...g].some((id) => seen.has(id))) continue;
+    for (const id of g) {
+      const others = [...g].filter((x) => x !== id).sort();
+      note(
+        'aehnliche-nummer',
+        id,
+        `Ähnliche Nummer (gleich nach Leerzeichen, Groß-/Kleinschreibung und führenden Nullen): ${others
+          .slice(0, 3)
+          .map((x) => `'${x}'`)
+          .join(
+            ', ',
+          )}${others.length > 3 ? ', ...' : ''}. Nicht zusammengeführt: prüfen, ob dasselbe Mandat.`,
+      );
+    }
+  }
+
   const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   notes.sort((a, b) => cmp(a.mandateId ?? '', b.mandateId ?? '') || cmp(a.code, b.code));
   return {
@@ -377,6 +459,9 @@ export function mergeImport(
     added,
     changed,
     vanished,
+    notInScope,
+    scope,
+    seenValid: seenValid.sort(),
     notRead,
     unconfirmed,
     unchanged,
@@ -390,7 +475,40 @@ export function mergeImport(
 
 /* ---------------------------------------------------------------- apply */
 
-function logOf(merge: MergeResult, today: DateKey): AuditLogEntry[] {
+/**
+ * One compact entry per mandate with a changed DATEV field (kind 'import-merge-change'): the number, every changed field
+ * with before and after, the effects and, when the end date or the active state changed, the retention date before and after
+ * (`retentionDueFrom`; null = not computable). The whole record is canonical in `data.json`, never truncated.
+ */
+function changeEntry(
+  c: MergeChange,
+  stored: Mandate | undefined,
+  today: DateKey,
+): Result<AuditLogEntry> {
+  const ended = c.fields.find((f) => f.field === 'endedOn');
+  const touchesRetention = ended !== undefined || c.fields.some((f) => f.field === 'active');
+  const dueOf = (v: MergeValue | undefined) => (typeof v === 'string' ? retentionDueFrom(v) : null);
+  const unchangedEnd = stored?.endedOn ?? null;
+  const retention = touchesRetention
+    ? {
+        before: dueOf(ended ? ended.before : unchangedEnd),
+        after: dueOf(ended ? ended.after : unchangedEnd),
+      }
+    : null;
+  return recordEntry(today, 'import-merge-change', 'DATEV-Felder durch Import geändert', {
+    mandateId: c.id,
+    fields: c.fields.map((f) => ({ field: f.field, before: f.before, after: f.after })),
+    effects: c.effects,
+    ...(retention && { retention }),
+  });
+}
+
+function logsOf(
+  merge: MergeResult,
+  state: AppState,
+  today: DateKey,
+  issueCounts: { opened: number; resolved: number },
+): Result<AuditLogEntry[]> {
   const withDuties = merge.changed.filter((c) => c.duties !== null);
   const entries: AuditLogEntry[] = [
     {
@@ -402,12 +520,16 @@ function logOf(merge: MergeResult, today: DateKey): AuditLogEntry[] {
         changed: merge.changed.length,
         unchanged: merge.unchanged,
         vanished: merge.vanished.length,
+        notInScope: merge.notInScope.length,
+        scope: merge.scope,
         notRead: merge.notRead.length,
         unconfirmed: merge.unconfirmed.length,
         invalid: merge.invalid.length,
         conflicts: merge.conflicts.length,
         vanishedUnknown: merge.vanishedUnknown,
         legalFormChanges: withDuties.length,
+        issuesOpened: issueCounts.opened,
+        issuesResolved: issueCounts.resolved,
       },
     },
   ];
@@ -431,20 +553,110 @@ function logOf(merge: MergeResult, today: DateKey): AuditLogEntry[] {
       },
     });
   }
-  return entries;
+  const before = new Map(state.mandates.map((m) => [m.id, m]));
+  for (const c of merge.changed) {
+    const e = changeEntry(c, before.get(c.id), today);
+    if (!e.ok) return e;
+    entries.push(e.value);
+  }
+  return ok(entries);
+}
+
+const issueKey = (id: string, kind: MergeIssueKind) => JSON.stringify([id, kind]);
+
+/**
+ * The issues after a merge. What the merge found becomes an entry (new: `since` = today; known: `lastSeen` = today, text
+ * renewed). A stored issue is cleared only when this merge settled it: 'verschwunden' when the number was seen again in
+ * any way; 'ungueltig', 'doppelt' and 'nicht-gelesen' when the number was seen and is valid (`seenValid`). Everything else
+ * stays as it was (an unconfirmed or out-of-scope mandate proves nothing). Never a silent drop.
+ */
+function issuesAfter(
+  merge: MergeResult,
+  current: readonly MergeIssue[],
+  today: DateKey,
+): { issues: MergeIssue[]; opened: number; resolved: number } {
+  const found = new Map<string, MergeIssue>();
+  const add = (id: string, kind: MergeIssueKind, text: string) =>
+    found.set(issueKey(id, kind), {
+      id,
+      kind,
+      since: today,
+      lastSeen: today,
+      text: text.slice(0, MAX_ISSUE_TEXT),
+    });
+  const noteOf = (id: string) =>
+    merge.notes.find((n) => n.mandateId === id && n.code === 'ungueltig-nach-abgleich')?.text;
+  for (const m of merge.invalid)
+    add(
+      m.id,
+      'ungueltig',
+      noteOf(m.id) ?? 'Der Abgleich würde das Mandat ungültig machen: nicht übernommen.',
+    );
+  for (const m of merge.vanished)
+    add(
+      m.id,
+      'verschwunden',
+      'Im vollständigen Import nicht mehr gesehen (bleibt gespeichert, Aufbewahrungsfristen).',
+    );
+  for (const id of merge.conflicts)
+    add(
+      id,
+      'doppelt',
+      'Die Nummer steht mehrfach im gespeicherten Stand oder im Import: nicht abgeglichen.',
+    );
+  for (const m of merge.notRead)
+    add(
+      m.id,
+      'nicht-gelesen',
+      'Im Import nur in einer abgelehnten, wartenden oder doppelten Zeile gesehen: Quelle klären.',
+    );
+
+  const valid = new Set(merge.seenValid);
+  const seenAtAll = new Set<string>([
+    ...merge.seenValid,
+    ...merge.invalid.map((m) => m.id),
+    ...merge.notRead.map((m) => m.id),
+  ]);
+  const settled = (i: MergeIssue): boolean =>
+    i.kind === 'verschwunden' ? seenAtAll.has(i.id) : valid.has(i.id);
+
+  const out: MergeIssue[] = [];
+  let resolved = 0;
+  const kept = new Set<string>();
+  for (const i of current) {
+    const k = issueKey(i.id, i.kind);
+    const f = found.get(k);
+    if (f) {
+      out.push({ ...i, lastSeen: today, text: f.text });
+      kept.add(k);
+    } else if (settled(i)) resolved += 1;
+    else out.push(i);
+  }
+  let opened = 0;
+  for (const [k, f] of [...found].sort(([, a], [, b]) =>
+    a.id < b.id ? -1 : a.id > b.id ? 1 : a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0,
+  )) {
+    if (kept.has(k)) continue;
+    out.push(f);
+    opened += 1;
+  }
+  return { issues: out, opened, resolved };
 }
 
 /**
- * Applies a merge to the state: takes `merge.mandates` and appends the log (one summary entry of kind 'import-merge' with
- * the counts, and one entry of kind 'import-merge-form' per legal-form change with the mandate number and old/new form
- * and duties). Refuses without partial application: 'stale-state' when the stored mandates are not the ones the merge was
- * computed from (`basedOn`); 'duplicate-id' for conflicts or repeated numbers; 'too-large' when the log or the mandate
- * list is full; the reason of `checkMandate` for a mandate of the result that fails against the state's own groups and
+ * Applies a merge to the state: takes `merge.mandates`, updates `issues` (new findings, `lastSeen`, cleared ones) and appends
+ * the log: one summary entry of kind 'import-merge' with the counts, one entry of kind 'import-merge-form' per legal-form
+ * change (number, old/new form and duties) and one entry of kind 'import-merge-change' per mandate with a changed DATEV
+ * field (number, every field before/after, effects, retention date before/after when the end date or active state
+ * changed). Refuses without partial application: 'stale-state' when the stored mandates are not the ones the merge was
+ * computed from (`basedOn`); 'duplicate-id' for conflicts or repeated numbers; 'too-large' when the log, the issue list or the
+ * mandate list is full; the reason of `checkMandate` for a mandate of the result that fails against the state's own groups and
  * legal forms. The generation is NOT raised (`saveState` does that). Decisions, rules and the other parts stay untouched.
  */
 export function applyMerge(state: AppState, merge: MergeResult, today: DateKey): Result<AppState> {
   if (!Array.isArray(merge?.mandates) || !Array.isArray(state?.mandates))
     return fail('bad-response');
+  if (!Array.isArray(state.issues) || !Array.isArray(merge.seenValid)) return fail('bad-response');
   if (merge.basedOn !== mandatesFingerprint(state.mandates)) return fail('stale-state');
   if (merge.conflicts.length > 0) return fail('duplicate-id');
   if (merge.mandates.length > MAX_STATE_MANDATES) return fail('too-large');
@@ -460,11 +672,50 @@ export function applyMerge(state: AppState, merge: MergeResult, today: DateKey):
     if (!c.ok) return fail(c.reason as Reason);
   }
   for (const m of state.mandates) if (!ids.has(m.id)) return fail('bad-response'); // never lose a mandate
-  let logs: AuditLogEntry[] = state.logs;
-  for (const e of logOf(merge, today)) {
-    const r = appendAuditLog(logs, e);
-    if (!r.ok) return r;
-    logs = r.value;
-  }
-  return ok({ ...state, mandates: merge.mandates, logs });
+  if (!isDateKey(today)) return fail('bad-date');
+  const next = issuesAfter(merge, state.issues, today);
+  if (next.issues.length > MAX_ISSUES) return fail('too-large');
+  const entries = logsOf(merge, state, today, next);
+  if (!entries.ok) return entries;
+  const logs = appendAuditLogs(state.logs, entries.value);
+  if (!logs.ok) return logs;
+  return ok({ ...state, mandates: merge.mandates, logs: logs.value, issues: next.issues });
+}
+
+/**
+ * For a merge that `applyMerge` refuses because of conflicts ('duplicate-id': a number stored or imported twice): records
+ * what the merge found as issues (kind 'doppelt' and the others) WITHOUT touching mandates, and logs one entry of kind
+ * 'import-merge-issues' with the counts. Same refusals as `applyMerge` for a stale merge ('stale-state'), a bad day and a full
+ * issue list or log ('too-large'). Nothing is applied on a refusal.
+ */
+export function recordMergeIssues(
+  state: AppState,
+  merge: MergeResult,
+  today: DateKey,
+): Result<AppState> {
+  if (
+    !Array.isArray(state?.mandates) ||
+    !Array.isArray(state.issues) ||
+    !Array.isArray(merge?.seenValid)
+  )
+    return fail('bad-response');
+  if (merge.basedOn !== mandatesFingerprint(state.mandates)) return fail('stale-state');
+  if (!isDateKey(today)) return fail('bad-date');
+  const next = issuesAfter(merge, state.issues, today);
+  if (next.issues.length > MAX_ISSUES) return fail('too-large');
+  const logs = appendAuditLogs(state.logs, [
+    {
+      at: today,
+      kind: 'import-merge-issues',
+      text: 'Import nicht übernommen, Befunde gespeichert',
+      data: {
+        conflicts: merge.conflicts.length,
+        issuesOpened: next.opened,
+        issuesResolved: next.resolved,
+        scope: merge.scope,
+      },
+    },
+  ]);
+  if (!logs.ok) return logs;
+  return ok({ ...state, logs: logs.value, issues: next.issues });
 }
