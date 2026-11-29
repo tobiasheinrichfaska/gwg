@@ -111,3 +111,9 @@ session the model changes.
 - The firm's data comes from DATEV; which fields DATEVconnect delivers and which gwg must keep itself is
   measured in [`docs/datev-stammdaten.md`](docs/datev-stammdaten.md) (2026-11-27). Whether the browser may call
   DATEVconnect directly (CORS/authentication) is not checked; fallback CSV.
+- **Uneinheitliches Fehlerverhalten / offene Randfälle der Logik:** manche Datumsfunktionen werfen
+  (`addMonths`, `daysBetween`), `retentionDueFrom`/`nextReviewDate` liefern `null`; Aufrufer validieren zuerst per
+  `checkMandate`. `lastCheckOn`/`firstRequestOn` in der Zukunft werden akzeptiert, ebenso `endedOn` vor
+  `lastCheckOn`. `DISCREPANCY_RECHECK_DAYS` hat noch keine Regel. `LEGAL_FORMS` kennt nur 13 Formen (eG, SE,
+  GmbH & Co. KG fehlen: rechtliche Einordnung offen, Entscheidung Tobias). PEP/H-04-Redundanz ungeprüft; nicht
+  eingetragener Verein ungeklärt.

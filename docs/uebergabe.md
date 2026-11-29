@@ -1,4 +1,4 @@
-# Übergabe (Stand 2026-11-23)
+# Übergabe (Stand 2026-11-29)
 
 Für einen neuen Chat: zuerst `CLAUDE.md` lesen, dann diese Datei. Die Originalvorgaben (KI-Chatverlauf) und die
 rechtliche Prüfliste liegen im privaten Begleitrepo `gwg-privat` unter `docs/privat/` (lokal in diesem Checkout nur, wenn
@@ -10,12 +10,13 @@ Hilfsmittel für die GwG-Pflichten einer Steuerberatungskanzlei, eine offline HT
 Stufe 1: **nur Listen und Fristen**, keine Schreiben/PDF. Rein lokal: **kein `device-sync`**; Speicher
 `local-vault` (verschlüsselt, Sicherungen/Exporte nicht); Navigation `rad-navi`.
 
-## Was steht (Commits `b361cbb`, `a237438`)
+## Was steht (Commit-Stand: siehe `git log`)
 
-- Logikschicht `src/logic/` (UI-frei, 37 Tests grün, Typecheck/Lint/Format ohne Befund):
+- Logikschicht `src/logic/` (UI-frei; Testanzahl: `npm test`):
   Rechtsform → Prüftyp A/B/C und `registerLookup`, Risikoklasse (PEP immer hoch), rollierender Prüftermin
   (`addMonths` begrenzt Monatsenden), Mahnleiter 14/28/42 Tage, Löschfälligkeit (1. Januar des
-  Beendigungsjahres + 6), vier Ausnahmelisten des Jahresaudits, Sanktions-Ampel.
+  Beendigungsjahres + 6), fünf Ausnahmelisten des Jahresaudits (unklassifiziert, unidentifiziert, hängend, überfällig und `invalid` für Mandate, die `checkMandate` nicht besteht; fail-closed), Sanktions-Ampel.
+  Die Logik wurde in den Audit-Runden 1-4 gehärtet (u. a. Sanktions-Normalisierung, Fehlerfälle, ungültige Gruppenkonfiguration).
 - Alle Zahlen und Tabellen als Daten in `src/logic/config.ts`. **Startvorschlag, kein Gesetz.**
 - `docs/data-model.html` (Test `tests/docs.test.ts` bindet Fehlercodes und Zahlen an den Code),
   `FEATURES_REQUIRED.md`, `manual_tests/`, `CLAUDE.md`, Workspace-Eintrag in beiden `CLAUDE.md`.

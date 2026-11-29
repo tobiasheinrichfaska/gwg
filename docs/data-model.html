@@ -20,7 +20,7 @@
   <body>
     <h1>GwG-Pflege – Datenmodell</h1>
     <p class="note">
-      Quelle: <code>src/logic/</code> (Stand 2026-11-23). Bei jeder Änderung des Modells in derselben Sitzung
+      Quelle: <code>src/logic/</code> (Stand 2026-11-29). Bei jeder Änderung des Modells in derselben Sitzung
       neu abgleichen; <code>tests/docs.test.ts</code> prüft, dass jeder Fehlercode und jede Zahl der
       Konfiguration hier steht. Die Datei ist eigenständig (kein Netz, kein Build).
     </p>
@@ -113,11 +113,11 @@
     <table>
       <tr><th>Code</th><th>Bedeutung</th></tr>
       <tr><td>bad-date</td><td>Datum ungültig</td></tr>
-      <tr><td>bad-id</td><td>Nummer oder Name leer</td></tr>
+      <tr><td>bad-id</td><td>Nummer oder Name leer oder kein Text</td></tr>
       <tr><td>unknown-legal-form</td><td>Rechtsform nicht in der Tabelle</td></tr>
-      <tr><td>unknown-risk-group</td><td>Risikogruppe nicht vorhanden</td></tr>
-      <tr><td>bad-risk-reason</td><td>Begründung zu lang oder mit Steuerzeichen</td></tr>
-      <tr><td>bad-status</td><td>„vollstaendig“ ohne Datum der letzten Prüfung</td></tr>
+      <tr><td>unknown-risk-group</td><td>Risikogruppe nicht vorhanden, doppelt oder mit ungültiger Risikoklasse</td></tr>
+      <tr><td>bad-risk-reason</td><td>Begründung kein Text, zu lang oder mit Steuerzeichen</td></tr>
+      <tr><td>bad-status</td><td><code>active</code> oder <code>isPep</code> nicht boolesch, unbekannter <code>idStatus</code>, „vollstaendig“ ohne Datum der letzten Prüfung, „gekuendigt“ bei <code>active=true</code></td></tr>
       <tr><td>bad-end</td><td>Ende eingetragen, aber Mandat noch aktiv</td></tr>
     </table>
 

@@ -11,6 +11,7 @@ import {
   nextReviewDate,
   retentionDueFrom,
 } from '../src/logic/index.ts';
+import type { RiskGroup } from '../src/logic/index.ts';
 import { mandate } from './helpers.ts';
 
 describe('legal forms', () => {
@@ -68,6 +69,11 @@ describe('risk class and next review', () => {
     expect(nextReviewDate(mandate({ lastCheckOn: null }))).toBeNull();
     expect(nextReviewDate(mandate({ riskGroupId: null }))).toBeNull();
   });
+  it('has no date (no throw) for an invalid risk class or a result beyond the date range', () => {
+    const bogus = [{ id: 'M-01', riskClass: 'bogus' }] as unknown as RiskGroup[];
+    expect(nextReviewDate(mandate({ riskGroupId: 'M-01' }), bogus)).toBeNull();
+    expect(nextReviewDate(mandate({ riskGroupId: 'M-01', lastCheckOn: '2199-12-31' }))).toBeNull();
+  });
 });
 
 describe('dunning ladder', () => {
@@ -87,6 +93,23 @@ describe('dunning ladder', () => {
   });
 });
 
+describe('audit with broken group configuration', () => {
+  it('puts mandates of an invalid or duplicate group into invalid instead of throwing', () => {
+    const bogus = [{ id: 'M-01', riskClass: 'bogus' }] as unknown as RiskGroup[];
+    expect(checkMandate(mandate(), bogus)).toMatchObject({
+      ok: false,
+      reason: 'unknown-risk-group',
+    });
+    const m = mandate({ id: '1' });
+    expect(auditExceptions([m], '2030-01-01', bogus).invalid).toEqual([m]);
+    const dup = [
+      { id: 'M-01', riskClass: 'normal' },
+      { id: 'M-01', riskClass: 'hoch' },
+    ] as unknown as RiskGroup[];
+    expect(auditExceptions([m], '2030-01-01', dup).invalid).toEqual([m]);
+  });
+});
+
 describe('retention', () => {
   it('is 5 years after the end of the calendar year of the end', () => {
     expect(retentionDueFrom('2026-05-14')).toBe('2032-01-01');
@@ -99,6 +122,9 @@ describe('retention', () => {
   it('is unknown (never NaN) for an invalid date', () => {
     expect(retentionDueFrom('gestern')).toBeNull();
     expect(retentionDueFrom('2026-02-30')).toBeNull();
+  });
+  it('is unknown when the result leaves the valid date range', () => {
+    expect(retentionDueFrom('2200-05-01')).toBeNull();
   });
 });
 

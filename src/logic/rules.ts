@@ -53,7 +53,9 @@ export function nextReviewDate(
 ): DateKey | null {
   const cls = effectiveRiskClass(m, groups);
   if (!cls || !m.lastCheckOn) return null;
-  return addMonths(m.lastCheckOn, REVIEW_INTERVAL_MONTHS[cls]);
+  if (!Object.hasOwn(REVIEW_INTERVAL_MONTHS, cls)) return null;
+  const due = addMonths(m.lastCheckOn, REVIEW_INTERVAL_MONTHS[cls]);
+  return isDateKey(due) ? due : null;
 }
 
 /** Dunning stage reached `today`, counted from the first request; the highest reached step wins. */
@@ -68,7 +70,8 @@ export function dunningStage(firstRequestOn: DateKey | null, today: DateKey): Du
 /** First day the records may (must) be deleted: 5 years after the END OF THE CALENDAR YEAR of the end. */
 export function retentionDueFrom(endedOn: DateKey | null): DateKey | null {
   if (!endedOn || !isDateKey(endedOn)) return null;
-  return `${Number(endedOn.slice(0, 4)) + RETENTION_YEARS + 1}-01-01`;
+  const due = `${Number(endedOn.slice(0, 4)) + RETENTION_YEARS + 1}-01-01`;
+  return isDateKey(due) ? due : null;
 }
 
 export function checkMandate(
@@ -79,8 +82,13 @@ export function checkMandate(
   if (m.id.trim() === '' || m.name.trim() === '') return fail('bad-id');
   if (typeof m.riskReason !== 'string') return fail('bad-risk-reason');
   if (checkTypeOf(m.legalForm) === null) return fail('unknown-legal-form');
-  if (m.riskGroupId !== null && !groups.some((g) => g.id === m.riskGroupId)) {
-    return fail('unknown-risk-group');
+  if (m.riskGroupId !== null) {
+    // Broken group configuration (missing, duplicate id, invalid risk class) fails closed.
+    const matches = groups.filter((g) => g.id === m.riskGroupId);
+    const cls = matches[0]?.riskClass;
+    if (matches.length !== 1 || cls === undefined || !Object.hasOwn(REVIEW_INTERVAL_MONTHS, cls)) {
+      return fail('unknown-risk-group');
+    }
   }
   for (const d of [m.firstRequestOn, m.lastCheckOn, m.endedOn]) {
     if (d !== null && !isDateKey(d)) return fail('bad-date');
