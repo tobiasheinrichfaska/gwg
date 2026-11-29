@@ -6,6 +6,14 @@ import {
   DUNNING_STEPS,
   LEGAL_FORMS,
   MAX_ACKNOWLEDGED,
+  MAX_AUDIT_LOG,
+  MAX_AUDIT_LOG_DATA_KEYS,
+  MAX_AUDIT_LOG_TEXT,
+  MAX_BACKUP_CHARS,
+  MAX_RISK_GROUPS,
+  MAX_STATE_MANDATES,
+  MAX_STATE_PART_CHARS,
+  MAX_STORE_KEY_LENGTH,
   MAX_ALIASES_PER_FORM,
   MAX_ALIAS_LENGTH,
   MAX_CUSTOM_FORMS,
@@ -67,6 +75,10 @@ const REASONS: Record<Reason, true> = {
   'alias-collision': true,
   'builtin-form': true,
   'form-in-use': true,
+  'stale-state': true,
+  'storage-failed': true,
+  'storage-full': true,
+  'bad-checksum': true,
 };
 
 describe('docs/data-model.html against the code', () => {
@@ -109,6 +121,14 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_FINGERPRINT_LENGTH', MAX_FINGERPRINT_LENGTH],
       ['MAX_CHAIN_DEPTH', MAX_CHAIN_DEPTH],
       ['COMPANY_FORM_TOKENS', COMPANY_FORM_TOKENS.length],
+      ['MAX_STORE_KEY_LENGTH', MAX_STORE_KEY_LENGTH],
+      ['MAX_STATE_MANDATES', MAX_STATE_MANDATES],
+      ['MAX_RISK_GROUPS', MAX_RISK_GROUPS],
+      ['MAX_AUDIT_LOG', MAX_AUDIT_LOG],
+      ['MAX_AUDIT_LOG_TEXT', MAX_AUDIT_LOG_TEXT],
+      ['MAX_AUDIT_LOG_DATA_KEYS', MAX_AUDIT_LOG_DATA_KEYS],
+      ['MAX_STATE_PART_CHARS', MAX_STATE_PART_CHARS],
+      ['MAX_BACKUP_CHARS', MAX_BACKUP_CHARS],
     ];
     for (const [name, value] of rows) {
       expect(html).toContain(`<td>${name}</td><td>${value}</td>`);
@@ -199,6 +219,38 @@ describe('docs/data-model.html against the code', () => {
       'LegalFormSet',
       'QuestionLog',
       'affectedMandates',
+    ])
+      expect(html).toContain(t);
+  });
+  it('documents the storage layer', () => {
+    for (const f of [
+      'DocumentStore',
+      'MemoryStore',
+      'emptyAppState',
+      'appendAuditLog',
+      'saveState',
+      'loadState',
+      'backupFileName',
+      'diffStates',
+      'sha256Hex',
+      'vaultDocumentStore',
+      'startStore',
+      'GWG_VAULT_CONFIG',
+    ])
+      expect(html).toContain(`<td>${f}</td>`);
+    for (const t of [
+      'serializeParts, parseParts',
+      'exportBackup, importBackup',
+      'isStoreKey, isStorePrefix',
+    ])
+      expect(html).toContain(`<td>${t}</td>`);
+    for (const t of [
+      'AppState',
+      'recoveredFrom',
+      'expectedGeneration',
+      'state/current',
+      'gwg-backup',
+      'NIE geändert',
     ])
       expect(html).toContain(t);
   });

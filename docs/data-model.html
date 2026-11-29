@@ -27,11 +27,16 @@
 
     <h2>1 Gespeicherte Form (Wurzel)</h2>
     <p>
-      Die Speicherung erfolgt, wenn möglich, im verschlüsselten Tresor (<code>local-vault</code>), noch nicht
-      eingebunden; sie kommt mit den Bildschirmen. Aktive Sicherungen und Exporte verschlüsselt das Tool nicht;
-      das ist Aufgabe des nachgelagerten Prozesses (Ablage/Backup). Bis dahin besteht das Modell aus der
-      Mandantenliste (<code>Mandate[]</code>) und der Konfiguration (Abschnitt 3), die als Daten in
-      <code>src/logic/config.ts</code> liegt.
+      Der Zustand heißt <code>AppState</code> und besteht aus fünf Teilen: <code>mandates</code> (<code>Mandate[]</code>),
+      <code>decisions</code> (Entscheidungen, Regeln, Quittungen, Sammelprotokolle der Klärungsliste),
+      <code>legalFormBook</code> (eigene Rechtsformen und ergänzte Schreibweisen), <code>riskGroups</code> und
+      <code>logs</code> (Prüfprotokoll <code>AuditLogEntry[]</code>), dazu <code>savedOn</code> (Tag der Speicherung) und
+      <code>generation</code> (Stand, von dem geladen wurde; 0 = nie gespeichert). Die Speicherung erfolgt im
+      verschlüsselten Tresor (<code>local-vault</code>, nur Blobs, Präfix <code>gwg</code>); die Logik kennt nur die
+      Schnittstelle <code>DocumentStore</code>, der Adapter liegt in <code>src/io/vaultStore.ts</code>. Einzelheiten:
+      Abschnitt 5a. Es gibt noch keinen Bildschirm, der den Tresor öffnet (Vault-Gate) und speichert. Aktive Sicherungen
+      und Exporte verschlüsselt das Tool nicht; das ist Aufgabe des nachgelagerten Prozesses (Ablage/Backup). Die
+      Konfiguration (Abschnitt 3) liegt als Daten in <code>src/logic/config.ts</code>.
     </p>
 
     <h2>2 Entitäten</h2>
@@ -120,6 +125,14 @@
       <tr><td>MAX_ACKNOWLEDGED</td><td>50000</td><td>meiste Quittungen (<code>acknowledged</code>) der Entscheidungsdatei; mehr = <code>too-large</code></td></tr>
       <tr><td>MAX_CHAIN_DEPTH</td><td>10</td><td>längste Kette von Gesellschaften (Gesellschafter einer Gesellschafterin ...), der <code>naturalPersonsBehind</code> und <code>screeningTargets</code> folgen; Startvorschlag, kein Gesetz; Überschreitung wird gemeldet (<code>truncated</code>), nie still abgeschnitten</td></tr>
       <tr><td>COMPANY_FORM_TOKENS</td><td>40</td><td>Anzahl der Rechtsform- und Firmenwörter (GmbH, LLC, Ltd, Company ...), die <code>companyNameSimilarity</code> vor dem Vergleich entfernt; Startvorschlag, kein Gesetz, nicht vollständig; „holding“ gehört bewusst NICHT dazu; Punktformen („G.m.b.H.“, „S.A.“) und Transliteration sind nicht gelöst</td></tr>
+      <tr><td>MAX_STORE_KEY_LENGTH</td><td>200</td><td>längster Schlüssel des Dokumentspeichers (Blobname-Grenze von <code>local-vault</code>; a-z, 0-9, <code>. _ : / -</code>, erstes Zeichen Buchstabe oder Ziffer)</td></tr>
+      <tr><td>MAX_STATE_MANDATES</td><td>50000</td><td>meiste Mandate im gespeicherten Zustand und in der Sicherungsdatei; mehr = <code>too-large</code></td></tr>
+      <tr><td>MAX_RISK_GROUPS</td><td>200</td><td>meiste Risikogruppen im gespeicherten Zustand; mehr = <code>too-large</code></td></tr>
+      <tr><td>MAX_AUDIT_LOG</td><td>100000</td><td>meiste Prüfprotokoll-Einträge; ein volles Protokoll lehnt neue Einträge mit <code>too-large</code> ab und wirft nie alte weg</td></tr>
+      <tr><td>MAX_AUDIT_LOG_TEXT</td><td>500</td><td>längster Text (und längster Textwert in <code>data</code>) eines Protokolleintrags</td></tr>
+      <tr><td>MAX_AUDIT_LOG_DATA_KEYS</td><td>20</td><td>meiste Felder in <code>data</code> eines Protokolleintrags</td></tr>
+      <tr><td>MAX_STATE_PART_CHARS</td><td>100000000</td><td>längster Teiltext des gespeicherten Zustands (Zeichen); mehr = <code>too-large</code></td></tr>
+      <tr><td>MAX_BACKUP_CHARS</td><td>250000000</td><td>längster Sicherungstext, den <code>importBackup</code> liest; mehr = <code>too-large</code>, nichts wird gelesen</td></tr>
     </table>
     <p>
       Weitere Daten-Tabellen des Imports in <code>config.ts</code> (ohne Zahlen): <code>DEFAULT_MANDATE_COLUMNS</code>,
@@ -223,6 +236,10 @@
       <tr><td>alias-collision</td><td>Schlüssel, Bezeichnung oder Schreibweise gehört schon zu einer anderen (oder derselben) Rechtsform, eingebaut oder eigen; nie still aufgelöst</td></tr>
       <tr><td>builtin-form</td><td>Schlüssel einer eingebauten Rechtsform: nicht überschreibbar, nicht änderbar, nicht entfernbar</td></tr>
       <tr><td>form-in-use</td><td>Eigene Rechtsform wird von Mandaten (oder Beteiligten) benutzt und kann nicht entfernt werden</td></tr>
+      <tr><td>stale-state</td><td>Speichern mit <code>expectedGeneration</code>, aber gespeichert ist ein anderer Stand (ein zweiter Tab oder eine zweite Sitzung hat inzwischen gespeichert): nichts wurde geschrieben, neu laden</td></tr>
+      <tr><td>storage-failed</td><td>Der Speicher hat eine Operation nicht ausgeführt (Tresor geschlossen, Block nicht lesbar, ungültiger Schlüssel, kein Web Crypto, anderer Schreibfehler); der alte Stand bleibt lesbar</td></tr>
+      <tr><td>storage-full</td><td>Der Speicher ist voll (Quota-Fehler des Browsers); der alte Stand bleibt lesbar, Platz schaffen oder eine Sicherungsdatei schreiben</td></tr>
+      <tr><td>bad-checksum</td><td>Prüfsumme oder Länge eines gespeicherten Teils oder einer Sicherungsdatei stimmt nicht (Beschädigung; kein Schutz gegen Manipulation)</td></tr>
     </table>
 
     <h2>5 Beziehungen</h2>
@@ -304,6 +321,43 @@
       <tr><td>legalFormTexts</td><td>(book) =&gt; Map&lt;Schlüssel, Texte&gt;</td><td>Alle Schreibweisen je Form (Schlüssel, Bezeichnung, Aliase, Ergänzungen)</td></tr>
       <tr><td>resolveLegalFormQuestion</td><td>(book, question, decision, today, reason) =&gt; Result&lt;{book, log}&gt;</td><td>Beantwortet eine <code>legalFormQuestions</code>-Frage: <code>zuordnen</code> (Text als Schreibweise einer vorhandenen Form) oder <code>neu-anlegen</code> (eigene Form mit dem Text als Alias); danach neu einlesen. Fragen mit leerem Text oder <code>kennung:…</code> sind nicht beantwortbar (<code>bad-form</code>). Runde 18: jede andere Frage ist beantwortbar (<code>zuordnen</code> zur Form, der der Text gleicht, oder <code>neu-anlegen</code>); ein Text, der der Zielform nur gleicht („gmbh co kg“, „g m b h“), wird als ergänzte Schreibweise aufgenommen (sonst fände der Import die Quellzeile nicht), ein bereits ergänzter Text ist ein Protokolleintrag ohne Wirkung (das Buch bleibt dasselbe Objekt); gehört der Text einer anderen Form: <code>alias-collision</code>. Antwortet man, kann ein bisher angenommener Mandant zum DUPLIKAT werden (dieselbe Nummer wie eine nun eingeordnete Zeile): beide fallen heraus und stehen in <code>duplicates</code> und <code>unscreened</code></td></tr>
       <tr><td>serializeLegalFormBook, parseLegalFormBook</td><td>(book) =&gt; Text; (unknown | string) =&gt; Result&lt;LegalFormBookFile&gt;</td><td>Streng wie die Entscheidungsdatei: genau die Felder version 1, forms, aliasAdditions (sonst <code>bad-response</code>, über MAX_LEGAL_FORM_FILE_CHARS oder zu viele Einträge <code>too-large</code>); ein unlesbarer, doppelter, kollidierender oder eine eingebaute Form überschreibender Eintrag steht in <code>rejected</code> (sortiert: Formen vor Schreibweisen, dann Index), die anderen bleiben; Runde 18: beanspruchen zwei Einträge verschiedener Formen dieselbe Schreibweise, werden BEIDE abgelehnt (<code>alias-collision</code>), die Reihenfolge der Datei entscheidet nichts; ein abgelehnter Eintrag lässt Mandate dieser Form als <code>unknown-legal-form</code> durchfallen</td></tr>
+    </table>
+
+    <h2>5a Speicher (<code>store.ts</code>, <code>src/io/vaultStore.ts</code>)</h2>
+    <p>
+      Entscheidung (Tobias): Speicherung verschlüsselt über <code>local-vault</code>; aktive Sicherungen und Exporte
+      verschlüsselt das Tool NICHT, der Schutz ist Aufgabe des nachgelagerten Prozesses. Der Zustand liegt in Blobs
+      (keine Slots: ein Slot ist ein Text im localStorage, im Speicher gehalten, viel zu klein). Schlüsselaufbau:
+      <code>state/current</code> (kleiner Zeiger) und <code>state/g&lt;Nr&gt;/&lt;Teil&gt;</code> mit den Teilen
+      <code>mandates</code>, <code>decisions</code>, <code>legal-forms</code>, <code>risk-groups</code>, <code>logs</code>
+      (JSON, je Teil version 1). Der Zeiger enthält für die aktuelle und die vorige Generation Nummer, Tag und je Teil
+      Länge und SHA-256. Speichern: alle Teile der neuen Generation, dann erst der Zeiger, dann werden ältere als die
+      vorige Generation gelöscht; ein Fehler an jeder Schreibstelle lässt den alten Stand lesbar. Laden: jeder Teil gegen
+      die Prüfsumme und die strengen Parser (Mandate zusätzlich gegen <code>checkMandate</code> mit den Gruppen und
+      Rechtsformen DESSELBEN Zustands); eine beschädigte aktuelle Generation fällt auf die vorige zurück und sagt das in
+      <code>recoveredFrom</code>; nie ein stilles Teilladen. Die Prüfsumme schützt gegen Beschädigung, NICHT gegen
+      Manipulation (wer schreiben kann, schreibt auch passende Prüfsummen). Ein Tab je App: zwischen Tabs gewinnt der
+      letzte Schreiber; <code>expectedGeneration</code> verengt das Fenster (Prüfen und Schreiben sind zwei Schritte),
+      schließt es nicht.
+    </p>
+    <table>
+      <tr><th>Name</th><th>Signatur</th><th>Zweck</th></tr>
+      <tr><td>DocumentStore</td><td>{ get(key): Promise&lt;string | null&gt;; put(key, text); delete(key); keys(prefix?) }</td><td>Schnittstelle des Speichers (asynchron); Fehler kommen als <code>StoreError</code> (<code>reason</code> storage-failed oder storage-full), nie anders</td></tr>
+      <tr><td>isStoreKey, isStorePrefix</td><td>(x: unknown) =&gt; boolean</td><td>Schlüssel wie Blobnamen von <code>local-vault</code> (a-z 0-9 <code>. _ : / -</code>, höchstens 200, erstes Zeichen Buchstabe oder Ziffer); der Adapter wirft bei einem anderen nie, er weist ab</td></tr>
+      <tr><td>MemoryStore</td><td>class implements DocumentStore</td><td>Speicher im Arbeitsspeicher für Tests, mit denselben Schlüsselregeln</td></tr>
+      <tr><td>AppState, AuditLogEntry, DecisionState</td><td>Typen</td><td>Zustand (Abschnitt 1); Protokolleintrag <code>{at, kind, text, data?}</code> mit <code>kind</code> a-z, 0-9, Bindestrich, <code>data</code> flach (Text, Zahl, wahr/falsch, null)</td></tr>
+      <tr><td>emptyAppState</td><td>(savedOn) =&gt; AppState</td><td>Leerer Zustand mit den Startgruppen (<code>DEFAULT_RISK_GROUPS</code>), Generation 0</td></tr>
+      <tr><td>appendAuditLog</td><td>(logs, entry) =&gt; Result&lt;AuditLogEntry[]&gt;</td><td>Neue Liste mit dem Eintrag; ungültiger Eintrag oder volles Protokoll (<code>MAX_AUDIT_LOG</code>) = Code, alte Einträge werden nie verworfen</td></tr>
+      <tr><td>serializeParts, parseParts</td><td>(state) =&gt; Result&lt;StateParts&gt;; (parts) =&gt; Result&lt;…&gt;</td><td>Die fünf Teiltexte; <code>serializeParts</code> liest das Ergebnis über <code>parseParts</code> zurück: ein Zustand, der nicht wieder geladen werden könnte, wird abgelehnt (Code des ersten Problems) und nie geschrieben</td></tr>
+      <tr><td>saveState</td><td>(store, state, {expectedGeneration?, recovered?, replaceBroken?}) =&gt; Promise&lt;Result&lt;{generation, leftovers}&gt;&gt;</td><td>Schreibt die nächste Generation (Teile, dann Zeiger, dann Aufräumen). Codes: stale-state, storage-full, storage-failed, bad-response (Zeiger unlesbar, ohne <code>replaceBroken</code>; verlorener Zeiger bei Resten über Generation 1), die Codes von <code>serializeParts</code>. <code>recovered: true</code> nach einem Laden mit <code>recoveredFrom</code> (die beschädigte Generation wird nicht als Rückfall behalten). <code>leftovers</code> = nicht löschbare alte Schlüssel, der nächste Speichervorgang versucht es erneut</td></tr>
+      <tr><td>loadState</td><td>(store) =&gt; Promise&lt;Result&lt;LoadedState | null&gt;&gt;</td><td><code>null</code> = nichts gespeichert; sonst <code>{state, recoveredFrom}</code>. <code>state.generation</code> ist die Generation des Zeigers (auch nach einem Rückfall): als <code>expectedGeneration</code> beim nächsten Speichern übergeben. Fehler: Code der aktuellen Generation, wenn auch die vorige nicht brauchbar ist</td></tr>
+      <tr><td>exportBackup, importBackup</td><td>(state) =&gt; Promise&lt;Result&lt;string&gt;&gt;; (text) =&gt; Promise&lt;Result&lt;AppState&gt;&gt;</td><td>Sicherungsdatei: ein JSON-Dokument <code>{format: 'gwg-backup', version: 1, createdOn, notice, parts, checksum}</code> (die fünf Teiltexte als Zeichenketten, <code>notice</code> weist auf die fehlende Verschlüsselung hin, <code>checksum</code> = SHA-256 über Längen und Hashes der Teile und das Datum). Streng: Größe (<code>MAX_BACKUP_CHARS</code>, <code>MAX_STATE_PART_CHARS</code>), genau die bekannten Schlüssel auf beiden Ebenen (auch <code>__proto__</code> = bad-response), Version, Datum, Prüfsumme, dann die strengen Parser. <code>importBackup</code> ersetzt NICHTS: Ergebnis mit Generation 0, Anwenden nur durch den Aufrufer per <code>saveState</code>; <code>exportBackup</code> wirft nie (Abweichung vom Auftragsentwurf: <code>Result</code> statt reiner Text)</td></tr>
+      <tr><td>backupFileName</td><td>(createdOn) =&gt; Result&lt;string&gt;</td><td>Vorschlag <code>gwg-backup-&lt;Datum&gt;.gwg.json</code> (<code>*.gwg.json</code> ist in .gitignore gesperrt)</td></tr>
+      <tr><td>diffStates</td><td>(current, imported) =&gt; StateDiff</td><td>Zahlen je Liste (<code>{added, removed, changed, same}</code>): Mandate (Schlüssel Nummer), Entscheidungen, Regeln, Quittungen, Sammelprotokolle, eigene Formen, ergänzte Schreibweisen, Risikogruppen, Prüfprotokoll; <code>identical</code> = nichts unterscheidet sich (<code>savedOn</code> und <code>generation</code> zählen nicht). Rein, ändert nichts</td></tr>
+      <tr><td>sha256Hex</td><td>(text) =&gt; Promise&lt;string&gt;</td><td>SHA-256 als 64 Hex-Zeichen über <code>globalThis.crypto.subtle</code></td></tr>
+      <tr><td>vaultDocumentStore</td><td>(vault) =&gt; DocumentStore</td><td>Adapter auf die Blobs einer GEÖFFNETEN Tresor-Instanz (<code>src/io/vaultStore.ts</code>): Text als UTF-8, Quota-Fehler = <code>StoreError</code> storage-full, alles andere (auch geschlossener Tresor, unlesbarer Block, ungültiger Schlüssel) = storage-failed; nie ein synchroner Wurf, nie still</td></tr>
+      <tr><td>startStore</td><td>(vault) =&gt; Promise&lt;Result&lt;{store, swept}&gt;&gt;</td><td>Nach dem Öffnen einmal aufrufen: <code>sweepBlobs()</code> räumt Reste unterbrochener Schreibvorgänge, dann der Speicher; geschlossener Tresor = storage-failed</td></tr>
+      <tr><td>GWG_VAULT_CONFIG</td><td>{ prefix: 'gwg', slots: [] }</td><td>Tresor-Konfiguration: nur Blobs. Der Präfix ist Teil der verschlüsselten Daten und darf NIE geändert werden (ein anderer Präfix öffnet einen leeren Tresor)</td></tr>
     </table>
 
     <h2>6 Werkseinstellungen</h2>

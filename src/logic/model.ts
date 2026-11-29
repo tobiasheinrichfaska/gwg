@@ -95,7 +95,11 @@ export type Reason =
   | 'duplicate-form'
   | 'alias-collision'
   | 'builtin-form'
-  | 'form-in-use';
+  | 'form-in-use'
+  | 'stale-state'
+  | 'storage-failed'
+  | 'storage-full'
+  | 'bad-checksum';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
 

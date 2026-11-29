@@ -370,3 +370,22 @@ export const MAX_FORM_KEY_LENGTH = 40;
 export const MAX_FORM_REASON_LENGTH = 500;
 /** Longest legal-form file text (characters) `parseLegalFormBook` reads; more = 'too-large'. */
 export const MAX_LEGAL_FORM_FILE_CHARS = 10_000_000;
+
+/* ---------------------------------------------------------------- storage (store.ts), starting proposals */
+
+/** Longest key of the document store: the blob-name limit of `local-vault` (a-z 0-9 . _ : / -). */
+export const MAX_STORE_KEY_LENGTH = 200;
+/** Most mandates in a stored state or backup (same order of magnitude as one import). */
+export const MAX_STATE_MANDATES = 50_000;
+/** Most risk groups in a stored state. */
+export const MAX_RISK_GROUPS = 200;
+/** Most audit-log entries; a full log refuses new entries (`too-large`), it never drops old ones. */
+export const MAX_AUDIT_LOG = 100_000;
+/** Longest text of an audit-log entry (characters). */
+export const MAX_AUDIT_LOG_TEXT = 500;
+/** Most fields in the optional `data` of an audit-log entry. */
+export const MAX_AUDIT_LOG_DATA_KEYS = 20;
+/** Longest single part of the stored state (characters); more = `too-large`. */
+export const MAX_STATE_PART_CHARS = 100_000_000;
+/** Longest backup text `importBackup` reads (characters); more = `too-large`. */
+export const MAX_BACKUP_CHARS = 250_000_000;
