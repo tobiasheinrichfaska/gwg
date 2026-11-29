@@ -5,6 +5,12 @@ import {
   companyKeyOf,
   acknowledge,
   acknowledgeMany,
+  appendAcknowledgeLog,
+  similarityFor,
+  companyNameSimilarity,
+  MAX_ACKNOWLEDGE_LOGS,
+  type AcknowledgeLog,
+  type ScreeningTarget,
   mergeAcknowledgements,
   buildContextIndex,
   coreRoleOf,
@@ -1978,5 +1984,144 @@ describe('audit: rule hits without an acknowledgement (no shim)', () => {
     const quiet = resolveRaw(rels, idm, [], [rule], new Set(), bulk.acknowledged);
     expect(quiet.open).toEqual([]);
     expect(quiet.ignored).toHaveLength(1000);
+  });
+});
+
+describe('similarityFor', () => {
+  const base = {
+    key: 'k',
+    birth: null,
+    status: 'bestaetigt' as const,
+    openReasons: [],
+    paths: [['k']],
+    truncated: false,
+  };
+  it('picks the person or the company similarity by target.kind', () => {
+    const person: ScreeningTarget = { ...base, kind: 'person', name: 'Co Ab' };
+    const company: ScreeningTarget = { ...base, kind: 'gesellschaft', name: 'Co Ab' };
+    expect(similarityFor(person, 'Ab Co')).toBe(nameSimilarity('Co Ab', 'Ab Co'));
+    expect(similarityFor(company, 'Ab Co')).toBe(companyNameSimilarity('Co Ab', 'Ab Co'));
+    // legal-form words count for a person, not for a company
+    const form = 'Alpha Trading LLC';
+    const pf = { ...person, name: 'Alpha Trading GmbH' };
+    const cf = { ...company, name: 'Alpha Trading GmbH' };
+    expect(similarityFor(pf, form)).toBe(nameSimilarity('Alpha Trading GmbH', form));
+    expect(similarityFor(cf, form)).toBe(companyNameSimilarity('Alpha Trading GmbH', form));
+    expect(similarityFor(cf, form)).toBeGreaterThan(similarityFor(pf, form));
+  });
+  it('keeps the NaN contract', () => {
+    const t: ScreeningTarget = { ...base, kind: 'person', name: '' };
+    expect(similarityFor(t, 'Alpha')).toBeNaN();
+  });
+});
+
+describe('acknowledge logs in the decision file', () => {
+  const log: AcknowledgeLog = {
+    decidedOn: TODAY,
+    reason: 'Erstquittierung',
+    count: 2,
+    kinds: ['schwager'],
+  };
+  const log2: AcknowledgeLog = {
+    decidedOn: '2026-12-01',
+    reason: 'neue Regel',
+    count: 1,
+    kinds: ['bekannter'],
+  };
+
+  it('appendAcknowledgeLog appends, refuses identical, bad and too many logs', () => {
+    const one = value(appendAcknowledgeLog([], log));
+    expect(one).toEqual([log]);
+    const two = value(appendAcknowledgeLog(one, log2));
+    expect(two).toEqual([log, log2]);
+    expect(one).toEqual([log]); // input untouched
+    expect(appendAcknowledgeLog(two, log)).toEqual({ ok: false, reason: 'duplicate-id' });
+    expect(appendAcknowledgeLog([], { ...log, decidedOn: '2026-02-30' })).toEqual({
+      ok: false,
+      reason: 'bad-date',
+    });
+    expect(appendAcknowledgeLog([], { ...log, reason: ' ' }).ok).toBe(false);
+    expect(appendAcknowledgeLog([], { ...log, kinds: ['b', 'a'] }).ok).toBe(false);
+    const full = Array.from({ length: MAX_ACKNOWLEDGE_LOGS }, (_, i) => ({
+      ...log,
+      count: 2 + (i % 5),
+      reason: `r${i}`,
+    }));
+    expect(appendAcknowledgeLog(full, log2)).toEqual({ ok: false, reason: 'too-large' });
+  });
+
+  it('roundtrips, is optional and is not written when empty', () => {
+    const text = serializeDecisions([], [], [], [log, log2]);
+    expect(text).toBe(serializeDecisions([], [], [], [log, log2]));
+    const back = value(parseDecisions(text));
+    expect(back.rejected).toEqual([]);
+    expect(back.acknowledgeLogs).toEqual([log, log2]);
+    expect(
+      serializeDecisions(back.decisions, back.rules, back.acknowledged, back.acknowledgeLogs),
+    ).toBe(text);
+    expect(serializeDecisions([], [])).not.toContain('acknowledgeLogs');
+    expect(value(parseDecisions(serializeDecisions([], []))).acknowledgeLogs).toEqual([]);
+  });
+
+  it('reads strictly: unreadable and duplicate entries are rejected, the rest is kept', () => {
+    const file = {
+      version: 1,
+      decisions: [],
+      rules: [],
+      acknowledgeLogs: [
+        log,
+        log,
+        { ...log, count: -1 },
+        { ...log, extra: 1 },
+        { ...log, decidedOn: '2026-13-01' },
+        { ...log, kinds: ['b', 'a'] },
+        { ...log, kinds: ['x', 'y', 'z'] },
+        null,
+        log2,
+      ],
+    };
+    const back = value(parseDecisions(JSON.stringify(file)));
+    expect(back.acknowledgeLogs).toEqual([log, log2]);
+    expect(back.rejected.map((x) => [x.section, x.index, x.reason])).toEqual([
+      ['acknowledgeLogs', 1, 'duplicate-id'],
+      ['acknowledgeLogs', 2, 'bad-decision'],
+      ['acknowledgeLogs', 3, 'bad-decision'],
+      ['acknowledgeLogs', 4, 'bad-date'],
+      ['acknowledgeLogs', 5, 'bad-decision'],
+      ['acknowledgeLogs', 6, 'bad-decision'],
+      ['acknowledgeLogs', 7, 'bad-decision'],
+    ]);
+  });
+
+  it('refuses a non-list, __proto__ fields and too many logs', () => {
+    expect(parseDecisions({ version: 1, decisions: [], rules: [], acknowledgeLogs: {} })).toEqual({
+      ok: false,
+      reason: 'bad-response',
+    });
+    const evil = JSON.parse(
+      '{"version":1,"decisions":[],"rules":[],"acknowledgeLogs":[{"__proto__":{"x":1}}]}',
+    );
+    const back = value(parseDecisions(evil));
+    expect(back.acknowledgeLogs).toEqual([]);
+    expect(back.rejected).toEqual([
+      { section: 'acknowledgeLogs', index: 0, reason: 'bad-decision' },
+    ]);
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+    const many = {
+      version: 1,
+      decisions: [],
+      rules: [],
+      acknowledgeLogs: new Array(MAX_ACKNOWLEDGE_LOGS + 1).fill(log),
+    };
+    expect(parseDecisions(many)).toEqual({ ok: false, reason: 'too-large' });
+  });
+
+  it('stores the log of acknowledgeMany through the file', () => {
+    const rule = value(makeRule('Schwager', TODAY, undefined, false));
+    const a = rel(kH, kW, 'Schwager');
+    const res = value(acknowledgeMany([a], [a], TODAY, 'Erstquittierung', [rule]));
+    const logs = value(appendAcknowledgeLog([], res.log));
+    const back = value(parseDecisions(serializeDecisions([], [rule], res.acknowledged, logs)));
+    expect(back.acknowledgeLogs).toEqual([res.log]);
   });
 });

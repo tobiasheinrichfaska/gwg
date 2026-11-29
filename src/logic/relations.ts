@@ -1,4 +1,5 @@
 import {
+  MAX_ACKNOWLEDGE_LOGS,
   MAX_ACKNOWLEDGED,
   MAX_DECISION_FILE_CHARS,
   MAX_DECISIONS,
@@ -14,7 +15,12 @@ import {
 import { personRoleOf } from './import.ts';
 import { fail, ok, type DateKey, type PersonRole, type Reason, type Result } from './model.ts';
 import { MAX_REASON_LENGTH } from './rules.ts';
-import { normalizeName, type PartialDate } from './sanctions.ts';
+import {
+  companyNameSimilarity,
+  nameSimilarity,
+  normalizeName,
+  type PartialDate,
+} from './sanctions.ts';
 import { isDateKey } from './time.ts';
 
 /**
@@ -691,7 +697,7 @@ function acknowledgeWith(
   });
 }
 
-/** Collective record of a bulk acknowledgement; the caller MUST store it (who confirmed how many relations of which texts, when, why). */
+/** Collective record of a bulk acknowledgement; the caller MUST store it (who confirmed how many relations of which texts, when, why): the decision file can hold it (`acknowledgeLogs`, `appendAcknowledgeLog`), gwg never stores it by itself. */
 export interface AcknowledgeLog {
   decidedOn: DateKey;
   reason: string;
@@ -751,6 +757,52 @@ export function acknowledgeMany(
       kinds: [...new Set(acknowledged.map((x) => x.kind))].sort(),
     },
   });
+}
+
+const logKey = (l: AcknowledgeLog) => JSON.stringify([l.decidedOn, l.reason, l.count, l.kinds]);
+
+function readAcknowledgeLog(v: unknown): Result<AcknowledgeLog> {
+  if (!isRecord(v) || !onlyKeys(v, ['decidedOn', 'reason', 'count', 'kinds']))
+    return fail('bad-decision');
+  const { decidedOn, reason, count, kinds } = v;
+  if (!isDateKey(decidedOn)) return fail('bad-date');
+  if (typeof reason !== 'string' || reason.trim() === '') return fail('bad-decision');
+  const rr = cleanReason(reason);
+  if (!rr.ok || rr.value === undefined) return fail('bad-decision');
+  if (
+    typeof count !== 'number' ||
+    !Number.isInteger(count) ||
+    count < 0 ||
+    count > MAX_ACKNOWLEDGED
+  )
+    return fail('bad-decision');
+  if (!Array.isArray(kinds) || kinds.length > count) return fail('bad-decision');
+  for (let i = 0; i < kinds.length; i++) {
+    const k: unknown = kinds[i];
+    if (typeof k !== 'string' || k === '' || k.length > MAX_KIND_LENGTH)
+      return fail('bad-decision');
+    if (k !== normalizeKind(k) || coreRoleOf(k) !== null) return fail('bad-decision');
+    if (i > 0 && !((kinds[i - 1] as string) < k)) return fail('bad-decision'); // sorted, distinct
+  }
+  return ok({ decidedOn, reason: rr.value, count, kinds: [...(kinds as string[])] });
+}
+
+/**
+ * Adds the collective log of `acknowledgeMany` to the stored logs (for the decision file). The log is checked like a
+ * file entry (bad = 'bad-decision' / 'bad-date'); an identical log already in the list = 'duplicate-id' (the list is
+ * not changed: the same call stored twice); more than `MAX_ACKNOWLEDGE_LOGS` = 'too-large'. Returns a new list.
+ */
+export function appendAcknowledgeLog(
+  logs: readonly AcknowledgeLog[],
+  log: AcknowledgeLog,
+): Result<AcknowledgeLog[]> {
+  if (!Array.isArray(logs)) return fail('bad-decision');
+  const r = readAcknowledgeLog(log);
+  if (!r.ok) return r;
+  const key = logKey(r.value);
+  if (logs.some((l) => logKey(l) === key)) return fail('duplicate-id');
+  if (logs.length >= MAX_ACKNOWLEDGE_LOGS) return fail('too-large');
+  return ok([...logs, r.value]);
 }
 
 /**
@@ -1068,7 +1120,7 @@ export function staleDecisions(
 /* ---------------------------------------------------------------- serialization */
 
 export interface DecisionRejected {
-  section: 'decisions' | 'rules' | 'acknowledged';
+  section: 'decisions' | 'rules' | 'acknowledged' | 'acknowledgeLogs';
   /** 0-based position in the file's list. */
   index: number;
   reason: Reason;
@@ -1079,6 +1131,8 @@ export interface DecisionFile {
   rules: KindRule[];
   /** Rule-hit acknowledgements; empty for an old file without the field. */
   acknowledged: Acknowledgement[];
+  /** Collective logs of bulk acknowledgements; empty for a file without the field. */
+  acknowledgeLogs: AcknowledgeLog[];
   /** Entries that could not be read; never dropped silently, the caller must show them. */
   rejected: DecisionRejected[];
 }
@@ -1093,14 +1147,15 @@ const sortedContext = (c: Readonly<Record<string, string>>): Record<string, stri
 };
 
 /**
- * Versioned JSON text {version: 1, decisions, rules[, acknowledged]}; deterministic order, only the known fields.
- * Format version stays 1: `context` (per 'nicht-relevant' decision) and `acknowledged` are optional additions, so
+ * Versioned JSON text {version: 1, decisions, rules[, acknowledged][, acknowledgeLogs]}; deterministic order, only the known fields.
+ * Format version stays 1: `context` (per 'nicht-relevant' decision) and `acknowledged` and `acknowledgeLogs` are optional additions, so
  * every old file is still valid; a NEW file is not readable by the old strict reader (it rejects unknown fields).
  */
 export function serializeDecisions(
   decisions: readonly RelevanceDecision[],
   rules: readonly KindRule[],
   acknowledged: readonly Acknowledgement[] = [],
+  acknowledgeLogs: readonly AcknowledgeLog[] = [],
 ): string {
   const d = sortBy(decisions, (x) => decisionKey(x.from, x.to, x.kind)).map((x) => ({
     from: x.from,
@@ -1130,8 +1185,21 @@ export function serializeDecisions(
     decidedOn: x.decidedOn,
     reason: x.reason,
   }));
+  // order of the file's list is the order of storage (chronological), not sorted
+  const l = acknowledgeLogs.map((x) => ({
+    decidedOn: x.decidedOn,
+    reason: x.reason,
+    count: x.count,
+    kinds: [...x.kinds],
+  }));
   return JSON.stringify(
-    { version: 1, decisions: d, rules: r, ...(a.length > 0 && { acknowledged: a }) },
+    {
+      version: 1,
+      decisions: d,
+      rules: r,
+      ...(a.length > 0 && { acknowledged: a }),
+      ...(l.length > 0 && { acknowledgeLogs: l }),
+    },
     null,
     2,
   );
@@ -1279,20 +1347,33 @@ export function parseDecisions(input: unknown): Result<DecisionFile> {
       return fail('bad-response');
     }
   }
-  if (!isRecord(data) || !onlyKeys(data, ['version', 'decisions', 'rules', 'acknowledged']))
+  if (
+    !isRecord(data) ||
+    !onlyKeys(data, ['version', 'decisions', 'rules', 'acknowledged', 'acknowledgeLogs'])
+  )
     return fail('bad-response');
   if (data.version !== 1 || !Array.isArray(data.decisions) || !Array.isArray(data.rules))
     return fail('bad-response');
   if (data.acknowledged !== undefined && !Array.isArray(data.acknowledged))
     return fail('bad-response');
+  if (data.acknowledgeLogs !== undefined && !Array.isArray(data.acknowledgeLogs))
+    return fail('bad-response');
   const acks: unknown[] = Array.isArray(data.acknowledged) ? data.acknowledged : [];
+  const logs: unknown[] = Array.isArray(data.acknowledgeLogs) ? data.acknowledgeLogs : [];
   if (
     data.decisions.length > MAX_DECISIONS ||
     data.rules.length > MAX_KIND_RULES ||
-    acks.length > MAX_ACKNOWLEDGED
+    acks.length > MAX_ACKNOWLEDGED ||
+    logs.length > MAX_ACKNOWLEDGE_LOGS
   )
     return fail('too-large');
-  const out: DecisionFile = { decisions: [], rules: [], acknowledged: [], rejected: [] };
+  const out: DecisionFile = {
+    decisions: [],
+    rules: [],
+    acknowledged: [],
+    acknowledgeLogs: [],
+    rejected: [],
+  };
   const seenD = new Set<string>();
   (data.decisions as unknown[]).forEach((v, index) => {
     const r = readDecision(v);
@@ -1321,6 +1402,17 @@ export function parseDecisions(input: unknown): Result<DecisionFile> {
       return void out.rejected.push({ section: 'acknowledged', index, reason: 'duplicate-id' });
     seenA.add(key);
     out.acknowledged.push(r.value);
+  });
+  const seenL = new Set<string>();
+  logs.forEach((v, index) => {
+    const r = readAcknowledgeLog(v);
+    if (!r.ok)
+      return void out.rejected.push({ section: 'acknowledgeLogs', index, reason: r.reason });
+    const key = logKey(r.value);
+    if (seenL.has(key))
+      return void out.rejected.push({ section: 'acknowledgeLogs', index, reason: 'duplicate-id' });
+    seenL.add(key);
+    out.acknowledgeLogs.push(r.value);
   });
   return ok(out);
 }
@@ -1460,6 +1552,18 @@ export interface ScreeningTarget {
   paths: PartyKey[][];
   /** A path longer than `maxDepth` was not followed. */
   truncated: boolean;
+}
+
+/**
+ * The similarity that fits the target: a company is compared with `companyNameSimilarity`, a person with
+ * `nameSimilarity` (the form words of a company must not count, the words of a person must). Callers use THIS
+ * function instead of choosing by hand. Same NaN contract as both (never compare with `>=`/`<`, only through
+ * `classifyMatch`/`classifyMatchAny`).
+ */
+export function similarityFor(target: ScreeningTarget, listName: string): number {
+  return target.kind === 'gesellschaft'
+    ? companyNameSimilarity(target.name, listName)
+    : nameSimilarity(target.name, listName);
 }
 
 export interface NotScreened {

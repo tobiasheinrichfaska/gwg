@@ -6,6 +6,7 @@ import {
   DUNNING_STEPS,
   LEGAL_FORMS,
   MAX_ACKNOWLEDGED,
+  MAX_ACKNOWLEDGE_LOGS,
   MAX_DECISION_FILE_CHARS,
   MAX_DECISIONS,
   MAX_CHAIN_DEPTH,
@@ -80,6 +81,7 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_DECISIONS', MAX_DECISIONS],
       ['MAX_DECISION_FILE_CHARS', MAX_DECISION_FILE_CHARS],
       ['MAX_ACKNOWLEDGED', MAX_ACKNOWLEDGED],
+      ['MAX_ACKNOWLEDGE_LOGS', MAX_ACKNOWLEDGE_LOGS],
       ['MAX_KIND_RULES', MAX_KIND_RULES],
       ['MAX_KIND_LENGTH', MAX_KIND_LENGTH],
       ['MAX_DEPENDS_ON', MAX_DEPENDS_ON],
@@ -109,6 +111,8 @@ describe('docs/data-model.html against the code', () => {
       'mergeAcknowledgements',
       'buildContextIndex',
       'companyNameSimilarity',
+      'similarityFor',
+      'appendAcknowledgeLog',
     ])
       expect(html).toContain(`<td>${f}</td>`);
     expect(html).toContain('recordId je Person (nicht je Rollenzeile)');
