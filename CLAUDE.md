@@ -96,6 +96,11 @@ session the model changes.
 - **Open rule:** the mandatory reason when a risk group deviates from the suggestion (`riskReason`) is not
   enforced: the data has no "suggestion" yet. An inactive mandate without end date has no retention date and
   is not flagged.
+- **Sanctions matching, remaining limits:** Traditional vs. simplified Han characters are not unified
+  (a list entry in one script misses the other); Hangul given names with the same first name flood
+  (single token, 60 % rule); a partial name contained in a name with middle names stays yellow on purpose
+  ('Hans Müller' → 'Hans Peter Müller'; pinned by a test). A `null` entry in the mandate list throws a
+  `TypeError`: the caller must validate the list first.
 - **Legal claims in the requirements are unverified** (identification-expiry handling, § 23a reporting
   cases, retention start, goAML dates, AMLR transition 2027, treatment of a plain GbR). Check against the
   BStBK interpretation notes before each rule goes live.

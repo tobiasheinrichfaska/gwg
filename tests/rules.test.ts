@@ -148,7 +148,7 @@ describe('checkMandate flags', () => {
 
 describe('yearly audit exceptions', () => {
   const today = '2026-11-30';
-  it('lists the four exception kinds, active mandates only', () => {
+  it('lists the five exception kinds, active mandates only', () => {
     const list = [
       mandate({ id: '1', riskGroupId: null }),
       mandate({ id: '2', idStatus: 'leer', lastCheckOn: null }),

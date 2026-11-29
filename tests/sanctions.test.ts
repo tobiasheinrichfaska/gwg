@@ -130,3 +130,43 @@ describe('traffic light', () => {
     expect(classifyMatchAny(0.95, '1980-05-12', [])).toBe('gelb');
   });
 });
+
+describe('round-3 audit: normalization and containment', () => {
+  it('removes Ayn/Hamza marks, tatweel and soft hyphen without a gap', () => {
+    expect(normalizeName('ʿAli')).toBe(normalizeName('Ali'));
+    expect(normalizeName('ʿAbd al-Rahman')).toBe(normalizeName('Abd al-Rahman'));
+    expect(normalizeName('Aʾli')).toBe('ali');
+    expect(normalizeName('Alـi')).toBe('ali');
+    expect(normalizeName('Al­i')).toBe('ali');
+  });
+  it('treats ZWSP, word joiner and Hebrew maqaf as word boundaries', () => {
+    expect(normalizeName('Li​Wei')).toBe('li wei');
+    expect(normalizeName('Li⁠Wei')).toBe('li wei');
+    expect(normalizeName('שמואל־דוד')).toBe('שמואל דוד');
+  });
+  it('keeps Cyrillic й and ё distinct from и and е, still strips Latin diacritics', () => {
+    expect(normalizeName('Йод')).not.toBe(normalizeName('Иод'));
+    expect(normalizeName('Ёж')).not.toBe(normalizeName('Еж'));
+    expect(normalizeName('Йод')).toBe('йод');
+    expect(normalizeName('José Ñandú')).toBe('jose nandu');
+  });
+  it('folds Hiragana into Katakana', () => {
+    expect(nameSimilarity('やまだ たろう', 'ヤマダ タロウ')).toBe(1);
+  });
+  it('flags two-letter partial names and 3-letter fuzzy partners as possible', () => {
+    expect(nameSimilarity('Li', 'Li Wei')).toBeGreaterThanOrEqual(0.85);
+    expect(nameSimilarity('Xi', 'Xi Jinping')).toBeGreaterThanOrEqual(0.85);
+    expect(nameSimilarity('Jan Ali', 'Jon Ali Baba')).toBeGreaterThanOrEqual(0.85);
+  });
+  it('does not flood: unrelated names stay green', () => {
+    expect(classifyMatch(nameSimilarity('Li', 'Lisa Berger'), null, null)).toBe('gruen');
+    expect(classifyMatch(nameSimilarity('Jo', 'Joe Smith'), null, null)).toBe('gruen');
+    expect(classifyMatch(nameSimilarity('Anna Li', 'Anna Lisa Berger'), null, null)).toBe('gruen');
+  });
+  it('keeps the known conservative flood on middle names yellow (intended)', () => {
+    expect(classifyMatch(nameSimilarity('Hans Müller', 'Hans Peter Müller'), null, null)).toBe(
+      'gelb',
+    );
+    expect(classifyMatch(nameSimilarity('Max', 'Max Mustermann'), null, null)).toBe('gelb');
+  });
+});

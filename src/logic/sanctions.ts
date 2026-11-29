@@ -50,26 +50,38 @@ const TITLES = new Set([
 
 /**
  * Lower-case, umlauts and ß expanded, Latin diacritics, Arabic harakat and Hebrew niqqud removed (voweled
- * and unvoweled spelling compare equal), apostrophes and invisible format characters (ZWJ, ZWNJ, …)
- * removed without a gap (O'Brien = OBrien), other punctuation (hyphen, comma, …) turned into a space,
- * whitespace collapsed. Letters AND combining marks of other scripts (Cyrillic, Devanagari, Thai, kana, …)
+ * and unvoweled spelling compare equal), apostrophes, Ayn/Hamza marks (ʿ ʾ ʼ), tatweel and invisible
+ * format characters (ZWJ, ZWNJ, soft hyphen, …) removed without a gap (O'Brien = OBrien, ʿAli = Ali),
+ * ZWSP and word joiner turned into a space, other punctuation (hyphen, Hebrew maqaf, comma, …) turned
+ * into a space, Hiragana folded to Katakana, whitespace collapsed. Cyrillic й/ё keep their mark. Letters AND combining marks of other scripts (Cyrillic, Devanagari, Thai, kana, …)
  * are KEPT, never dropped or split: they compare as written.
  */
 export function normalizeName(name: string): string {
-  return name
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/ß/g, 'ss')
-    .replace(/[øłđæœþıð]/g, (c) => FOLD[c] ?? c)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036F\u064B-\u065F\u0670\u05B0-\u05C7]/g, '')
-    .replace(/[\p{Cf}'`´\u2018\u2019\u02BC\u02BB]/gu, '')
-    .replace(/[^\p{L}\p{N}\p{M}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return (
+    name
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/ä/g, 'ae')
+      .replace(/ö/g, 'oe')
+      .replace(/ü/g, 'ue')
+      .replace(/ß/g, 'ss')
+      .replace(/[øłđæœþıð]/g, (c) => FOLD[c] ?? c)
+      // Hiragana → Katakana (same sound, same name in either kana): U+3041–3096 and the iteration marks.
+      .replace(/[\u3041-\u3096\u309D\u309E]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+      .normalize('NFD')
+      // Combining marks go, except behind Cyrillic: й/ё must not collapse into и/е. Arabic harakat and
+      // Hebrew niqqud go; the Hebrew maqaf U+05BE is a hyphen and stays for the punctuation rule below.
+      .replace(/(?<!\p{Script=Cyrillic}[\u0300-\u036F]*)[\u0300-\u036F]/gu, '')
+      .replace(/[\u064B-\u065F\u0670\u05B0-\u05BD\u05BF-\u05C7]/g, '')
+      .normalize('NFC')
+      // Zero-width space and word joiner separate words; tatweel, soft hyphen and other format characters
+      // are removed without a gap, like the apostrophes and the Ayn/Hamza marks (ʿAli = Ali).
+      .replace(/[\u200B\u2060]/g, ' ')
+      .replace(/[\p{Cf}\u0640'`´\u2018\u2019\u02BB-\u02BF]/gu, '')
+      .replace(/[^\p{L}\p{N}\p{M}\s]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 }
 
 function tokensOf(name: string): string[] {
@@ -124,8 +136,8 @@ function isCjk(tokens: string[]): boolean {
 /**
  * 1 = identical after normalization, 0 = nothing in common, NaN = not comparable (a name is empty after
  * normalization: never treat that as "no match"). Word order is ignored; titles are ignored; when every
- * word of the shorter name (3+ letters in total) is contained in the longer one, or has a partner of 80 %
- * similarity (word of 4+ letters), the result is at least the "possible" threshold, so a partial name
+ * word of the shorter name (2+ letters in total) is contained in the longer one, or has a partner of 66 %
+ * similarity (word of 3+ letters), the result is at least the "possible" threshold, so a partial name
  * always gets a human look. Mostly-CJK names: 60 % similarity is enough for that.
  */
 export function nameSimilarity(a: string, b: string): number {
@@ -135,10 +147,10 @@ export function nameSimilarity(a: string, b: string): number {
   let best = Math.max(whole, tokenwise(ta, tb));
   const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
   const contained = (t: string) => long.includes(t);
-  const fuzzyContained = (t: string) => t.length >= 4 && long.some((u) => ratio(t, u) >= 0.8);
+  const fuzzyContained = (t: string) => t.length >= 3 && long.some((u) => ratio(t, u) >= 0.66);
   if (
     short.length < long.length &&
-    short.join('').length >= 3 &&
+    short.join('').length >= 2 &&
     (short.every(contained) || short.every((t) => contained(t) || fuzzyContained(t)))
   ) {
     best = Math.max(best, SANCTION_THRESHOLDS.possible);

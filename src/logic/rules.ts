@@ -110,7 +110,7 @@ export interface AuditExceptions {
   invalid: Mandate[];
 }
 
-/** The four exception lists of the yearly audit; all must be empty before it can be closed. */
+/** The five exception lists (incl. invalid) of the yearly audit; all must be empty before it can be closed. */
 export function auditExceptions(
   mandates: readonly Mandate[],
   today: DateKey,
