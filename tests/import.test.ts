@@ -76,7 +76,7 @@ describe('parseCsv', () => {
   it('reports an open quote at its start line (the rest of the file belongs to it)', () => {
     const t = csv('a;b\n1;2\n3;"open\n5;6\n7;8');
     expect(t.rows).toEqual([{ line: 2, fields: ['1', '2'] }]);
-    expect(t.rejected).toEqual([{ line: 3, reason: 'bad-quote' }]);
+    expect(t.rejected).toEqual([{ line: 3, reason: 'bad-quote', swallowedLines: 3 }]);
   });
   it('refuses a bad header, an unknown separator, empty text', () => {
     expect(parseCsv('a;a\n1;2', { separator: ';' })).toEqual({ ok: false, reason: 'bad-header' });
@@ -301,6 +301,62 @@ describe('mapPersonRow', () => {
   });
 });
 
+describe('importMandates, limits and incomplete results', () => {
+  const H = 'Mandantennummer;Name;Rechtsform;Status';
+  it('limits the mandates CSV to MAX_IMPORT_ROWS, the persons CSV stays at the larger limit', () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => `${i};A;GmbH;aktiv`);
+    expect(importMandates([H, ...rows(MAX_IMPORT_ROWS + 1)].join('\n'))).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+    expect(importMandates([H, ...rows(MAX_IMPORT_ROWS)].join('\n')).ok).toBe(true);
+    const pers = [
+      'Mandantennummer;Rolle;Name',
+      ...Array(MAX_IMPORT_ROWS + 1).fill('1;Gesellschafter;X'),
+    ];
+    expect(importMandates(`${H}\n1;A;GmbH;aktiv`, { personsCsv: pers.join('\n') }).ok).toBe(true);
+  });
+  it('checks the size before guessing the separator', () => {
+    expect(importMandates('x'.repeat(MAX_IMPORT_CHARS + 1))).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+    expect(importMandates(H + '\n', { personsCsv: 'x'.repeat(MAX_IMPORT_CHARS + 1) })).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+  });
+  it('counts a repeated number in linear time', () => {
+    const t = Date.now();
+    const text = [H, ...Array(MAX_IMPORT_ROWS).fill('1;A;GmbH;aktiv')].join('\n');
+    const r = value(importMandates(text));
+    expect(r.duplicates[0]?.lines).toHaveLength(MAX_IMPORT_ROWS);
+    expect(Date.now() - t).toBeLessThan(5000);
+  });
+  it('reports how many lines an open quote swallowed and marks the result incomplete', () => {
+    const r = value(
+      importMandates([H, '1;"offen;GmbH;aktiv', '2;B;GmbH;aktiv', '3;C;GmbH;aktiv'].join('\n')),
+    );
+    expect(r.rejected).toEqual([
+      { line: 2, reason: 'bad-quote', source: 'mandates', swallowedLines: 3 },
+    ]);
+    expect(r.incomplete).toBe(true);
+    expect(r.empty).toBe(true);
+    const single = value(importMandates([H, '1;A;GmbH;aktiv', '2;B"x;GmbH;aktiv'].join('\n')));
+    expect(single.incomplete).toBe(true);
+    expect(single.mandates).toHaveLength(1);
+    expect(value(importMandates([H, '1;A;GmbH;aktiv'].join('\n'))).incomplete).toBe(false);
+  });
+  it('flags an empty result (header only)', () => {
+    expect(value(importMandates(H + '\n')).empty).toBe(true);
+  });
+  it('keeps 0123 and 123 as different numbers', () => {
+    const r = value(importMandates([H, '0123;A;GmbH;aktiv', '123;B;GmbH;aktiv'].join('\n')));
+    expect(r.mandates.map((m) => m.id)).toEqual(['0123', '123']);
+    expect(r.empty).toBe(false);
+  });
+});
+
 describe('importMandates', () => {
   const mandates = [
     'Mandantennummer;Name;Rechtsform;Status;Mandatsende',
@@ -503,6 +559,7 @@ describe('worker interface v1 (test double, invented data)', () => {
       reason: 'fetch-failed',
       source: 'worker',
       ref: 'addressee a1',
+      status: 406,
     });
     expect(r.rejected).toContainEqual({ line: 1, reason: 'fetch-failed', source: 'worker' });
   });
@@ -592,5 +649,123 @@ describe('worker interface v1 (test double, invented data)', () => {
       'bad-date',
       'bad-status',
     ]);
+  });
+  it('keeps the persons on every client that shares an addressee', () => {
+    const base = {
+      legalForms: [{ id: 'lf', name: 'GmbH' }],
+      failures: [],
+      addressees: [
+        { id: 'x', current_legal_form_id: 'lf' },
+        { id: 'p', current_surname: 'Muster', firstname: 'Max' },
+      ],
+      relationships: [
+        {
+          name: 'Gesellschafter',
+          has_addressee_id: 'x',
+          is_addressee_id: 'p',
+          has_addressee_type: 'legal_person',
+          is_addressee_type: 'natural_person',
+        },
+      ],
+    };
+    const c = (number: number, status: 'active' | 'inactive' = 'active') => ({
+      number,
+      name: `N${number} GmbH`,
+      status,
+      legal_person_id: 'x',
+    });
+    const both = value(mapWorkerResponse({ ...base, clients: [c(1), c(2)] }));
+    expect(both.persons.map((p) => p.mandateId)).toEqual(['1', '2']);
+    const second = value(
+      mapWorkerResponse({ ...base, clients: [c(1), { ...c(2), status: 'x' as never }] }),
+    );
+    expect(second.persons.map((p) => p.mandateId)).toEqual(['1']);
+    expect(second.rejected).toEqual([{ line: 2, reason: 'bad-status', source: 'worker' }]);
+    const first = value(
+      mapWorkerResponse({ ...base, clients: [{ ...c(1), status: 'x' as never }, c(2)] }),
+    );
+    expect(first.persons.map((p) => p.mandateId)).toEqual(['2']);
+  });
+  it('reports a repeated addressee id and uses neither entry', () => {
+    const r = value(
+      mapWorkerResponse({
+        legalForms: [{ id: 'lf', name: 'GmbH' }],
+        failures: [],
+        clients: [{ number: 1, name: 'A GmbH', status: 'active', legal_person_id: 'x' }],
+        addressees: [
+          { id: 'x', current_legal_form_id: 'lf' },
+          { id: 'p', current_surname: 'Erste', firstname: 'F' },
+          { id: 'p', current_surname: 'Zweite', firstname: 'F' },
+          { id: 'p', current_surname: 'Dritte', firstname: 'F' },
+        ],
+        relationships: [
+          {
+            name: 'Gesellschafter',
+            has_addressee_id: 'x',
+            is_addressee_id: 'p',
+            has_addressee_type: 'legal_person',
+            is_addressee_type: 'natural_person',
+          },
+        ],
+      }),
+    );
+    expect(r.persons).toEqual([]);
+    // line 1 = the relationship that needs the person, lines 2 to 4 = the three entries
+    expect(r.rejected.map((x) => [x.line, x.reason])).toEqual([
+      [1, 'duplicate-id'],
+      [2, 'duplicate-id'],
+      [3, 'duplicate-id'],
+      [4, 'duplicate-id'],
+    ]);
+  });
+  it('does not guess the role direction between two natural persons', () => {
+    const r = value(
+      mapWorkerResponse({
+        legalForms: [],
+        failures: [],
+        clients: [
+          { number: 1, name: 'A', status: 'active', natural_person_id: 'p1' },
+          { number: 2, name: 'B', status: 'active', natural_person_id: 'p2' },
+        ],
+        addressees: [
+          { id: 'p1', current_surname: 'A' },
+          { id: 'p2', current_surname: 'B' },
+        ],
+        relationships: [
+          {
+            name: 'Gesellschafter',
+            has_addressee_id: 'p1',
+            is_addressee_id: 'p2',
+            has_addressee_type: 'natural_person',
+            is_addressee_type: 'natural_person',
+          },
+        ],
+      }),
+    );
+    expect(r.persons).toEqual([]);
+    expect(r.rejected).toEqual([{ line: 1, reason: 'ambiguous-relationship', source: 'worker' }]);
+  });
+  it('marks an empty worker answer and an answer with failed calls', () => {
+    const empty = value(
+      mapWorkerResponse({
+        clients: [],
+        addressees: [],
+        relationships: [],
+        legalForms: [],
+        failures: [],
+      }),
+    );
+    expect(empty).toMatchObject({ empty: true, incomplete: false });
+    const failed = value(
+      mapWorkerResponse({
+        clients: [],
+        addressees: [],
+        relationships: [],
+        legalForms: [],
+        failures: [{ ref: 'relationships 1', status: 400 }],
+      }),
+    );
+    expect(failed.incomplete).toBe(true);
+    expect(failed.rejected[0]).toMatchObject({ status: 400, ref: 'relationships 1' });
   });
 });

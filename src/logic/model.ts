@@ -85,7 +85,8 @@ export type Reason =
   | 'unknown-mandate'
   | 'duplicate-id'
   | 'fetch-failed'
-  | 'bad-response';
+  | 'bad-response'
+  | 'ambiguous-relationship';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
 

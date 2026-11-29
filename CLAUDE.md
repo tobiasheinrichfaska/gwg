@@ -134,6 +134,17 @@ session the model changes.
   `importMandates` and `mapWorkerResponse` return fresh mandates with the gwg defaults (idStatus 'leer', no group,
   no PEP). Roles outside the fixed list (spouse, child, lawyer, ...) are reported as `bad-role`, which is noisy on
   real worker data; an ignore list is a decision still open.
+- **Import result flags:** `ImportResult.empty` (0 mandates taken over) and `incomplete` (a bad quote swallowed
+  part of a CSV, see `swallowedLines`; or worker calls failed) must be shown by the caller: "0 mandates" or an
+  incomplete stand is never to be read as "everything vanished" or as the whole stand. Worker failures carry `ref`
+  and HTTP `status`; a repeated addressee id is reported (`duplicate-id`) and neither entry used; two natural persons
+  in one relationship are not guessed (`ambiguous-relationship`).
+- **Mandate numbers are plain text:** `0123` and `123` stay different mandates (no stripping of leading zeros); if
+  DATEV or a spreadsheet drops zeros, the same mandate can appear twice under two numbers.
+- **CSV with a mapped `idStatus` / `lastCheckOn`:** a custom column mapping may take these from the file (intended);
+  the default mapping leaves them empty (`idStatus` 'leer'). Whoever maps them vouches for the file.
+- **Later CSV/XLSX export:** cells starting with `=`, `+`, `-` or `@` must be defused (formula injection) when that
+  export is built; not built yet.
 - **Worker v1, gaps against `docs/uebergabe-datev.md`:** the draft does not say (a) the fields of the `legal-forms`
   catalog (assumed `id`, `name`), (b) the value of `has_addressee_type`/`is_addressee_type` for a natural person
   (assumed `natural_person`, table `WORKER_NATURAL_PERSON_TYPES`; others are reported as `not-natural-person`),

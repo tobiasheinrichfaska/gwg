@@ -39,7 +39,7 @@
     <p class="note">Daten stammen aus den Stammdaten der Kanzleisoftware; Datumsfelder sind Kalendertage <code>JJJJ-MM-TT</code> ohne Zeitzone.</p>
     <table>
       <tr><th>Feld</th><th>Typ</th><th>Pflicht</th><th>Bedeutung</th></tr>
-      <tr><td>id</td><td>Text</td><td>ja</td><td>Mandantennummer; nicht leer</td></tr>
+      <tr><td>id</td><td>Text</td><td>ja</td><td>Mandantennummer; nicht leer. Reiner Text: <code>0123</code> und <code>123</code> sind verschiedene Nummern (kein Abgleich führender Nullen)</td></tr>
       <tr><td>name</td><td>Text</td><td>ja</td><td>Name oder Firma; nicht leer</td></tr>
       <tr><td>legalForm</td><td>Schlüssel von LegalForm</td><td>ja</td><td>Rechtsform; bestimmt den Prüftyp A, B oder C</td></tr>
       <tr><td>active</td><td>Wahrheitswert</td><td>ja</td><td>Aktiv in der Kanzleisoftware</td></tr>
@@ -138,8 +138,8 @@
       <tr><td>legalFormKeyOf, personRoleOf</td><td>(text) =&gt; Schlüssel | null</td><td>Schreibweise → Rechtsform bzw. Rolle über die Alias-Tabellen; nie geraten</td></tr>
       <tr><td>mapMandateRow</td><td>(row, columns?, groups?) =&gt; Result&lt;Mandate&gt;</td><td>Zeile → Mandat mit Spaltentabelle, danach <code>checkMandate</code>; nicht abgebildete Felder erhalten die Startwerte (idStatus leer, keine Gruppe, kein PEP, keine Daten)</td></tr>
       <tr><td>mapPersonRow</td><td>(row, columns?) =&gt; Result&lt;Person&gt;</td><td>Zeile → Person; Rolle aus der festen Liste, Geburtsdatum auch teilweise</td></tr>
-      <tr><td>importMandates</td><td>(csvText, options?) =&gt; Result&lt;ImportResult&gt;</td><td>Ergebnis <code>{mandates, persons, rejected, duplicates}</code>. <code>rejected</code>: Zeile, Code, Quelle (mandates, persons, worker). Doppelte Mandantennummer: keine der Zeilen wird übernommen, sie steht in <code>duplicates</code> mit allen Zeilen. Personen ohne angenommenes Mandat werden abgelehnt (unknown-mandate, duplicate-id)</td></tr>
-      <tr><td>mapWorkerResponse</td><td>(response, groups?) =&gt; Result&lt;ImportResult&gt;</td><td>Antwort der Worker-Schnittstelle v1 (Typen <code>Worker…</code>) → dasselbe Ergebnis. Abruffehler (<code>failures</code>) kommen als fetch-failed in <code>rejected</code>. Kein Netzwerk in der Logikschicht</td></tr>
+      <tr><td>importMandates</td><td>(csvText, options?) =&gt; Result&lt;ImportResult&gt;</td><td>Ergebnis <code>{mandates, persons, rejected, duplicates, empty, incomplete}</code>. <code>rejected</code>: Zeile, Code, Quelle (mandates, persons, worker), bei Worker-Abruffehlern <code>ref</code> und HTTP-<code>status</code>, bei offenem Anführungszeichen <code>swallowedLines</code> (verschluckte Zeilen). <code>empty</code> = 0 Mandate übernommen (nicht als „alles verschwunden“ lesen, erst prüfen); <code>incomplete</code> = ein Teil der Quelle wurde nicht gelesen (bad-quote, fehlgeschlagene Worker-Aufrufe), das Ergebnis ist nicht der ganze Stand. Mandantendatei höchstens MAX_IMPORT_ROWS Zeilen, Personendatei MAX_IMPORT_PERSON_ROWS; die Größenprüfung (MAX_IMPORT_CHARS) kommt vor der Trennzeichenerkennung. Doppelte Mandantennummer: keine der Zeilen wird übernommen, sie steht in <code>duplicates</code> mit allen Zeilen. Personen ohne angenommenes Mandat werden abgelehnt (unknown-mandate, duplicate-id)</td></tr>
+      <tr><td>mapWorkerResponse</td><td>(response, groups?) =&gt; Result&lt;ImportResult&gt;</td><td>Antwort der Worker-Schnittstelle v1 (Typen <code>Worker…</code>) → dasselbe Ergebnis. Abruffehler (<code>failures</code>) kommen als fetch-failed mit <code>ref</code> und <code>status</code> in <code>rejected</code>. Eine mehrfach vorkommende Adressaten-ID (<code>addressees</code>) wird gemeldet (duplicate-id), keiner der Einträge wird verwendet. Teilen mehrere Mandanten einen Adressaten, behalten alle angenommenen die Personen. Zwei natürliche Personen in einer Beziehung: Richtung nicht erkennbar, nichts übernommen (ambiguous-relationship). Kein Netzwerk in der Logikschicht</td></tr>
       <tr><td>addDays, addMonths, daysBetween, isDateKey</td><td>Kalenderrechnung</td><td>Ohne Zeitzone; „heute“ ist immer ein Parameter</td></tr>
     </table>
 
@@ -153,7 +153,7 @@
       <tr><td>bad-risk-reason</td><td>Begründung kein Text, zu lang oder mit Steuerzeichen</td></tr>
       <tr><td>bad-status</td><td><code>active</code> oder <code>isPep</code> nicht boolesch, unbekannter <code>idStatus</code>, „vollstaendig“ ohne Datum der letzten Prüfung, „gekuendigt“ bei <code>active=true</code></td></tr>
       <tr><td>bad-end</td><td>Ende eingetragen, aber Mandat noch aktiv</td></tr>
-      <tr><td>bad-quote</td><td>CSV: offenes oder falsch gesetztes Anführungszeichen; bei offenem Anführungszeichen ist der Rest der Datei Teil dieser Zeile</td></tr>
+      <tr><td>bad-quote</td><td>CSV: offenes oder falsch gesetztes Anführungszeichen; bei offenem Anführungszeichen ist der Rest der Datei Teil dieser Zeile; <code>swallowedLines</code> nennt, wie viele Zeilen das sind</td></tr>
       <tr><td>bad-row-width</td><td>CSV: Zeile hat nicht so viele Felder wie die Kopfzeile</td></tr>
       <tr><td>bad-separator</td><td>Trennzeichen nicht erlaubt oder nicht eindeutig erkennbar</td></tr>
       <tr><td>bad-header</td><td>Kopfzeile fehlt, leere oder doppelte Spaltennamen, oder eine Pflichtspalte fehlt</td></tr>
@@ -161,9 +161,10 @@
       <tr><td>bad-role</td><td>Rolle nicht in der festen Liste der Rollen</td></tr>
       <tr><td>not-natural-person</td><td>Worker: die Gegenseite der Beziehung ist keine natürliche Person (z. B. Gesellschafter ist eine GmbH); wird gemeldet, nicht übernommen</td></tr>
       <tr><td>unknown-mandate</td><td>Person oder Beziehung gehört zu keinem angenommenen Mandat</td></tr>
-      <tr><td>duplicate-id</td><td>Person gehört zu einer doppelt vorkommenden Mandantennummer</td></tr>
+      <tr><td>duplicate-id</td><td>Person gehört zu einer doppelt vorkommenden Mandantennummer; Worker: Adressaten-ID kommt doppelt vor (keiner der Einträge wird verwendet)</td></tr>
       <tr><td>fetch-failed</td><td>Worker: Daten konnten nicht (vollständig) abgerufen werden</td></tr>
       <tr><td>bad-response</td><td>Worker-Antwort nicht in der erwarteten Form</td></tr>
+      <tr><td>ambiguous-relationship</td><td>Worker: Beziehung zwischen zwei natürlichen Personen, die Rolle lässt sich keiner Seite zuordnen; wird gemeldet, nicht übernommen</td></tr>
     </table>
 
     <h2>5 Beziehungen</h2>

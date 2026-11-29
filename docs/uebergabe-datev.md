@@ -65,6 +65,10 @@ Regeln für den Abruf:
 - **Höchstens 4 Anfragen gleichzeitig.** Der Worker reiht ohnehin ein; mehr bringt nichts und belastet DATEV.
 - **406 auf `expand=*`** bis zu 3-mal wiederholen (2 s, 5 s, 15 s). Bleibt es, den Adressaten **mit Grund melden**
   und ohne Ausweisdaten führen, sichtbar als „unvollständig abgerufen“. Nie still übernehmen.
+- **Richtung einer Beziehung:** die Person ist die Seite, deren Typ `natural_person` ist und die nicht der Mandant
+  ist. Sind beide Seiten natürliche Personen (z. B. zwei Mandanten), sagt DATEV nicht, wer die Rolle trägt: gwg rät
+  nicht, übernimmt nichts und meldet `ambiguous-relationship`.
+- **Doppelte Adressaten-ID** in der Antwort wird gemeldet (`duplicate-id`), keiner der Einträge wird verwendet.
 - **400 auf einen Beziehungsfilter** melden, nicht als „keine Beziehungen“ werten.
 - Jeder Fehler erreicht den Menschen: am Ende eine Liste „nicht abgerufen“ mit Grund.
 - Ein Abruf ist eine **Vorschau**, bis der Mensch übernimmt: neu, geändert, in DATEV nicht mehr vorhanden. Ein in

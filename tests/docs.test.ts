@@ -39,6 +39,7 @@ const REASONS: Record<Reason, true> = {
   'duplicate-id': true,
   'fetch-failed': true,
   'bad-response': true,
+  'ambiguous-relationship': true,
 };
 
 describe('docs/data-model.html against the code', () => {

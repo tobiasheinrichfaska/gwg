@@ -38,6 +38,8 @@ export interface CsvRejected {
   /** 1-based line of the file where the record starts. */
   line: number;
   reason: Reason;
+  /** Open quote only: how many lines of the file it swallowed (from its start line to the end of the file). */
+  swallowedLines?: number;
 }
 
 export interface CsvTable {
@@ -57,6 +59,7 @@ interface RawRecord {
   line: number;
   fields: string[];
   bad: boolean;
+  swallowedLines?: number;
 }
 
 /** Splits text into records (RFC 4180: quotes, doubled quotes, line breaks inside quotes; CRLF, LF, lone CR). */
@@ -75,6 +78,7 @@ function tokenize(text: string, sep: Separator): Result<RawRecord[]> {
     const fields: string[] = [];
     let bad = false;
     let sawQuote = false;
+    let swallowedLines: number | undefined;
     for (;;) {
       let field = '';
       let more = false;
@@ -100,6 +104,7 @@ function tokenize(text: string, sep: Separator): Result<RawRecord[]> {
         }
         if (!closed) {
           bad = true; // open quote: swallows the rest of the file, reported at its start line
+          swallowedLines = field.replace(/(\r\n|\r|\n)$/, '').split(/\r\n|\r|\n/).length;
         } else if (i < n && text[i] === sep) {
           more = true;
           i++;
@@ -128,7 +133,13 @@ function tokenize(text: string, sep: Separator): Result<RawRecord[]> {
       line++;
     }
     const blank = fields.length === 1 && fields[0] === '' && !bad && !sawQuote;
-    if (!blank) out.push({ line: startLine, fields, bad });
+    if (!blank)
+      out.push({
+        line: startLine,
+        fields,
+        bad,
+        ...(swallowedLines !== undefined && { swallowedLines }),
+      });
   }
   return ok(out);
 }
@@ -165,7 +176,13 @@ export function detectSeparator(text: string): Separator | null {
 }
 
 /** Strict CSV reader. Unreadable records land in `rejected`; limits and a bad header are errors (never a crash). */
-export function parseCsv(text: string, options: { separator: Separator }): Result<CsvTable> {
+export function parseCsv(
+  text: string,
+  options: {
+    separator: Separator;
+    /** Most data rows; default MAX_IMPORT_PERSON_ROWS. */ maxRows?: number;
+  },
+): Result<CsvTable> {
   if (typeof text !== 'string') return fail('bad-header');
   if (!isSeparator(options?.separator)) return fail('bad-separator');
   if (text.length > MAX_IMPORT_CHARS) return fail('too-large');
@@ -181,11 +198,16 @@ export function parseCsv(text: string, options: { separator: Separator }): Resul
     if (k === '' || seen.has(k)) return fail('bad-header');
     seen.add(k);
   }
-  if (body.length > MAX_IMPORT_PERSON_ROWS) return fail('too-large');
+  if (body.length > (options.maxRows ?? MAX_IMPORT_PERSON_ROWS)) return fail('too-large');
   const rows: CsvTable['rows'] = [];
   const rejected: CsvRejected[] = [];
   for (const r of body) {
-    if (r.bad) rejected.push({ line: r.line, reason: 'bad-quote' });
+    if (r.bad)
+      rejected.push({
+        line: r.line,
+        reason: 'bad-quote',
+        ...(r.swallowedLines !== undefined && { swallowedLines: r.swallowedLines }),
+      });
     else if (r.fields.length !== header.length)
       rejected.push({ line: r.line, reason: 'bad-row-width' });
     else if (r.fields.some((f) => f.length > MAX_FIELD_LENGTH))
@@ -378,6 +400,10 @@ export interface ImportRejected {
   source: ImportSource;
   /** Worker only: what could not be fetched (an id, no personal data). */
   ref?: string;
+  /** Worker only: HTTP status of the failed call. */
+  status?: number;
+  /** CSV only, open quote (`bad-quote`): lines of the file swallowed from `line` on. */
+  swallowedLines?: number;
 }
 
 export interface ImportDuplicate {
@@ -391,6 +417,10 @@ export interface ImportResult {
   persons: Person[];
   rejected: ImportRejected[];
   duplicates: ImportDuplicate[];
+  /** true = nothing was taken over (0 mandates): the caller must not read this as "all mandates are gone". */
+  empty: boolean;
+  /** true = part of the source was not read (bad quote in a CSV, failed worker calls): the result is not the whole stand. */
+  incomplete: boolean;
 }
 
 interface Candidate<T> {
@@ -406,7 +436,11 @@ function assemble(
   source: ImportSource,
 ): ImportResult {
   const lines = new Map<string, number[]>();
-  for (const c of mandateCands) lines.set(c.value.id, [...(lines.get(c.value.id) ?? []), c.line]);
+  for (const c of mandateCands) {
+    const ls = lines.get(c.value.id);
+    if (ls) ls.push(c.line);
+    else lines.set(c.value.id, [c.line]);
+  }
   const duplicates: ImportDuplicate[] = [];
   const dupIds = new Set<string>();
   for (const [id, ls] of lines) {
@@ -429,7 +463,12 @@ function assemble(
   }
   const rank: Record<ImportSource, number> = { mandates: 0, persons: 1, worker: 2 };
   rejected.sort((a, b) => rank[a.source] - rank[b.source] || a.line - b.line); // stable: same line keeps its order
-  return { mandates, persons, rejected, duplicates };
+  const incomplete = rejected.some(
+    (r) =>
+      r.reason === 'bad-quote' ||
+      (r.source === 'worker' && r.line === 0 && r.reason === 'fetch-failed'),
+  );
+  return { mandates, persons, rejected, duplicates, empty: mandates.length === 0, incomplete };
 }
 
 /* ---------------------------------------------------------------- CSV import */
@@ -452,13 +491,15 @@ function readTable(
   sep: Separator | 'auto' | undefined,
   columns: Readonly<Record<string, string>>,
   required: readonly string[],
+  maxRows: number,
 ): Result<CsvTable> {
+  if (typeof text === 'string' && text.length > MAX_IMPORT_CHARS) return fail('too-large'); // before the separator guess
   let s: Separator | null;
   if (sep === undefined || sep === 'auto')
     s = typeof text === 'string' ? detectSeparator(text) : null;
   else s = sep;
   if (s === null) return fail('bad-separator');
-  const t = parseCsv(text, { separator: s });
+  const t = parseCsv(text, { separator: s, maxRows });
   if (!t.ok) return t;
   const present = new Set(t.value.header.map(normalizeColumn));
   for (const f of required) {
@@ -492,11 +533,17 @@ function mapTable<T>(
 export function importMandates(csvText: string, options: ImportOptions = {}): Result<ImportResult> {
   const mCols = options.mandateColumns ?? DEFAULT_MANDATE_COLUMNS;
   const pCols = options.personColumns ?? DEFAULT_PERSON_COLUMNS;
-  const mt = readTable(csvText, options.separator, mCols, REQUIRED_MANDATE);
+  const mt = readTable(csvText, options.separator, mCols, REQUIRED_MANDATE, MAX_IMPORT_ROWS);
   if (!mt.ok) return mt;
   let pt: CsvTable | null = null;
   if (options.personsCsv !== undefined) {
-    const r = readTable(options.personsCsv, options.separator, pCols, REQUIRED_PERSON);
+    const r = readTable(
+      options.personsCsv,
+      options.separator,
+      pCols,
+      REQUIRED_PERSON,
+      MAX_IMPORT_PERSON_ROWS,
+    );
     if (!r.ok) return r;
     pt = r.value;
   }
@@ -603,6 +650,7 @@ function mapWorkerClient(
   c: WorkerClient,
   addressees: Map<string, WorkerAddressee>,
   legalForms: Map<string, string>,
+  dupAddressees: ReadonlySet<string>,
   groups: readonly RiskGroup[],
 ): { result: Result<Mandate>; addresseeId: string | null } {
   const natural = idOf(c?.natural_person_id);
@@ -611,7 +659,11 @@ function mapWorkerClient(
     return { result: fail('bad-response'), addresseeId: null };
   const addresseeId = natural ?? legal ?? '';
   const a = addressees.get(addresseeId);
-  if (!a) return { result: fail('fetch-failed'), addresseeId };
+  if (!a)
+    return {
+      result: fail(dupAddressees.has(addresseeId) ? 'duplicate-id' : 'fetch-failed'),
+      addresseeId,
+    };
   const formId = idOf(a.current_legal_form_id);
   let legalForm: string | null;
   if (formId !== null) {
@@ -673,29 +725,53 @@ export function mapWorkerResponse(
     return fail('too-large');
   }
   const addressees = new Map<string, WorkerAddressee>();
-  for (const a of resp.addressees) {
+  const dupAddressees = new Set<string>(); // an id that appears twice: neither entry is used
+  const rejected: ImportRejected[] = [];
+  resp.addressees.forEach((a, i) => {
     const id = idOf(a?.id);
-    if (id !== null) addressees.set(id, a);
-  }
+    if (id === null) return;
+    if (addressees.has(id) || dupAddressees.has(id)) {
+      if (addressees.delete(id)) {
+        const first = resp.addressees.findIndex((x) => idOf(x?.id) === id);
+        rejected.push({ line: first + 1, reason: 'duplicate-id', source: 'worker', ref: id });
+      }
+      dupAddressees.add(id);
+      rejected.push({ line: i + 1, reason: 'duplicate-id', source: 'worker', ref: id });
+    } else addressees.set(id, a);
+  });
   const legalForms = new Map<string, string>();
   for (const f of resp.legalForms) {
     const id = idOf(f?.id);
     if (id !== null && typeof f.name === 'string') legalForms.set(id, f.name);
   }
-  const rejected: ImportRejected[] = [];
   for (const f of resp.failures) {
-    rejected.push({ line: 0, reason: 'fetch-failed', source: 'worker', ref: String(f?.ref ?? '') });
+    rejected.push({
+      line: 0,
+      reason: 'fetch-failed',
+      source: 'worker',
+      ref: String(f?.ref ?? ''),
+      ...(typeof f?.status === 'number' && { status: f.status }),
+    });
   }
 
   const mandateCands: Candidate<Mandate>[] = [];
-  const clientAddressees = new Map<string, Candidate<Mandate> | null>(); // addressee id -> accepted mandate or null
+  // addressee id -> ALL accepted mandates on it (empty = every client on it was rejected and is reported)
+  const clientAddressees = new Map<string, Candidate<Mandate>[]>();
   resp.clients.forEach((c, i) => {
-    const { result, addresseeId } = mapWorkerClient(c, addressees, legalForms, groups);
+    const { result, addresseeId } = mapWorkerClient(
+      c,
+      addressees,
+      legalForms,
+      dupAddressees,
+      groups,
+    );
     if (result.ok) mandateCands.push({ line: i + 1, value: result.value });
     else rejected.push({ line: i + 1, reason: result.reason, source: 'worker' });
     if (addresseeId !== null) {
-      // two clients on one addressee are rare; the second never silently replaces the first
-      clientAddressees.set(addresseeId, result.ok ? { line: i + 1, value: result.value } : null);
+      // two clients on one addressee are rare; every accepted one keeps the persons, none replaces another
+      const list = clientAddressees.get(addresseeId) ?? [];
+      if (result.ok) list.push({ line: i + 1, value: result.value });
+      clientAddressees.set(addresseeId, list);
     }
   });
 
@@ -718,22 +794,27 @@ export function mapWorkerResponse(
     if (!hasClient && !isClient) return reject(line, 'unknown-mandate');
     const role = personRoleOf(strOf(r.name)) ?? personRoleOf(strOf(r.abbreviation));
     // The relationship is read from the side of every client it touches; the other side is the person.
-    const sides: [string, string, string | null | undefined][] = [
-      [has, is, r.is_addressee_type],
-      [is, has, r.has_addressee_type],
+    const sides: [string, string, string | null | undefined, string | null | undefined][] = [
+      [has, is, r.is_addressee_type, r.has_addressee_type],
+      [is, has, r.has_addressee_type, r.is_addressee_type],
     ];
-    for (const [own, other, otherType] of sides) {
+    for (const [own, other, otherType, ownType] of sides) {
       if (!clientAddressees.has(own)) continue;
-      const mandate = clientAddressees.get(own);
-      if (!mandate) continue; // the client is already reported
+      const owners = clientAddressees.get(own) ?? [];
+      if (owners.length === 0) continue; // the client is already reported
       if (role === null) return reject(line, 'bad-role');
       if (!WORKER_NATURAL_PERSON_TYPES.includes(strOf(otherType))) {
         reject(line, 'not-natural-person');
         continue;
       }
+      if (WORKER_NATURAL_PERSON_TYPES.includes(strOf(ownType))) {
+        // two natural persons: the types do not say which one holds the role; never guessed
+        reject(line, 'ambiguous-relationship');
+        continue;
+      }
       const a = addressees.get(other);
       if (!a) {
-        reject(line, 'fetch-failed');
+        reject(line, dupAddressees.has(other) ? 'duplicate-id' : 'fetch-failed');
         continue;
       }
       const surname = strOf(a.current_surname);
@@ -751,13 +832,15 @@ export function mapWorkerResponse(
         }
         birth = b.value;
       }
-      const key = `${mandate.value.id}|${role}|${other}`; // the same relationship fetched from both sides
-      if (seenPersons.has(key)) continue;
-      seenPersons.add(key);
-      personCands.push({
-        line,
-        value: { mandateId: mandate.value.id, role, surname, firstname, birth },
-      });
+      for (const mandate of owners) {
+        const key = `${mandate.value.id}|${role}|${other}`; // the same relationship fetched from both sides
+        if (seenPersons.has(key)) continue;
+        seenPersons.add(key);
+        personCands.push({
+          line,
+          value: { mandateId: mandate.value.id, role, surname, firstname, birth },
+        });
+      }
     }
   });
   return ok(assemble(mandateCands, personCands, rejected, 'worker'));
