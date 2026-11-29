@@ -1,10 +1,7 @@
 # DATEV-Stammdaten für gwg — was DATEVconnect liefert
 
-Stand: 2026-11-27. Gemessen an der lokalen DATEVconnect-Schnittstelle „Stammdaten“ (`/datev/api/master-data/v1/`)
-einer Kanzlei-Installation: alle Mandanten der Liste, 105 natürliche Personen mit vollem `detail` (die Hälfte davon
-Personen in GwG-Rollen), 26 juristische Personen. Gemessen wurden nur Feldnamen und Füllgrad, keine Werte. Auf einem
-Rechner in der DATEV-Umgebung erreichbar unter `https://localhost:58452` mit Windows-Anmeldung (Negotiate/SSO); nur
-lesende `GET`-Aufrufe.
+Stand: 2026-11-27. Gemessen an der lokalen DATEVconnect-Schnittstelle „Stammdaten“ (`/datev/api/master-data/v1/`).
+Gemessen wurden nur Feldnamen und Füllgrad, keine Werte; nur lesende `GET`-Aufrufe. Umgebungsdetails: Begleitrepo.
 
 ## Abrufwege
 
@@ -58,7 +55,7 @@ Bei einer natürlichen Person als Mandant ist sie selbst Inhaber.
 
 ## Nicht über DATEVconnect zu bekommen — gwg pflegt selbst
 
-Die Feldliste oben ist vollständig für alle 131 Antworten mit `detail`; es gibt darüber hinaus kein Feld.
+Die Feldliste oben ist vollständig für alle gemessenen Antworten mit `detail`; es gibt darüber hinaus kein Feld.
 
 - **Identifizierung als Vorgang**: wann, durch wen, wie (persönlich, Video, Kopie), Status. Die Ausweisfelder belegen
   nur das Dokument; `date_of_issue` ist sein Ausstellungsdatum. Ob DATEV die Identifizierung an anderer Stelle führt
@@ -70,15 +67,11 @@ Die Feldliste oben ist vollständig für alle 131 Antworten mit `detail`; es gib
 
 ## Offen
 
-- **Offizielle API-Beschreibung:** DATEVconnect hat unter `datev/swagger` einen Dienst angemeldet, der aber mit
-  „503 Service Unavailable“ antwortet, er ist also abgeschaltet. Wird er auf dem DATEV-Server freigeschaltet, liefert
-  er die OpenAPI-Beschreibung. Das DATEV-Entwicklerportal (developer.datev.de, „Client Master Data“) ist eine
-  JavaScript-Seite und für automatischen Abruf leer.
-- **406 auf `expand`:** In einem Lauf antworteten 49 von 180 Adressaten mit 406, ohne `expand` alle mit 200. Ein
-  zweiter Lauf mit 80 Adressaten lief ohne Fehler. Die Ursache liegt bei DATEV, sie ist nicht an den Datensatz
-  gebunden. Der Import muss eine 406 wiederholen und, wenn sie bleibt, den Adressaten mit Grund melden, nie still
-  ohne Ausweisdaten übernehmen.
-- **Browser-Zugriff:** Ob eine HTML-Seite DATEVconnect direkt aufrufen darf (CORS, Negotiate), ist nicht geprüft.
+- **Offizielle API-Beschreibung:** nicht abrufbar (Dienst nicht freigeschaltet); das DATEV-Entwicklerportal
+  ist für automatischen Abruf leer. Details: Begleitrepo.
+- **406 auf `expand`:** DATEV antwortet gelegentlich mit 406, nicht an den Datensatz gebunden. Der Import muss eine
+  406 wiederholen und, wenn sie bleibt, den Adressaten mit Grund melden, nie still ohne Ausweisdaten übernehmen.
+- **Browser-Zugriff:** Ob eine HTML-Seite DATEVconnect direkt aufrufen darf (CORS, Anmeldung), ist nicht geprüft.
   Geplant ist ein lokaler Dienst auf `127.0.0.1`, über den gwg abruft.
 - Die Ausweisnummer ist besonders schutzbedürftig: nur speichern, was die Aufzeichnungspflicht verlangt.
 - **Cloud:** DATEV zieht ab 2026 in die Cloud, ohne Enddatum für die lokalen Installationen. Die Online-APIs

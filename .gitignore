@@ -10,7 +10,6 @@ coverage/
 *.gwg.json
 *.pdf
 *.xml
-!docs/**/*.xml
 *.xlsx
 *.csv
 *.db

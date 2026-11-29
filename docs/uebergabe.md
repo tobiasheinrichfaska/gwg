@@ -1,14 +1,14 @@
 # Übergabe (Stand 2026-11-23)
 
 Für einen neuen Chat: zuerst `CLAUDE.md` lesen, dann diese Datei. Die Originalvorgaben (KI-Chatverlauf) und die
-rechtliche Prüfliste liegen im privaten Begleitrepo `gwg-privat` unter `docs/privat/` (lokal auch in diesem
-Checkout als ignorierte Kopie `docs/privat/vorgaben.md`).
+rechtliche Prüfliste liegen im privaten Begleitrepo `gwg-privat` unter `docs/privat/` (lokal in diesem Checkout nur, wenn
+dorthin kopiert).
 
 ## Was es ist
 
 Hilfsmittel für die GwG-Pflichten einer Steuerberatungskanzlei, eine offline HTML-Datei (React/Vite singlefile).
 Stufe 1: **nur Listen und Fristen**, keine Schreiben/PDF. Rein lokal: **kein `device-sync`**; Speicher
-`local-vault` mit Export/Import der Sicherungsdatei; Navigation `rad-navi`.
+`local-vault` (verschlüsselt, Sicherungen/Exporte nicht); Navigation `rad-navi`.
 
 ## Was steht (Commits `b361cbb`, `a237438`)
 
@@ -21,7 +21,8 @@ Stufe 1: **nur Listen und Fristen**, keine Schreiben/PDF. Rein lokal: **kein `de
   `FEATURES_REQUIRED.md`, `manual_tests/`, `CLAUDE.md`, Workspace-Eintrag in beiden `CLAUDE.md`.
 - UI ist nur ein Platzhalter; `rad-navi` und `local-vault` sind **noch nicht eingebunden** (`rad-navi` steht
   in `package.json`; `local-vault` fehlt noch dort).
-- Beide Repos nur lokal, **kein GitHub-Remote**; anlegen/pushen nur auf Tobias' ausdrückliches OK.
+- Beide Repos haben einen GitHub-Remote (`origin`). Pushes auf den Arbeitsbranch und PRs sind der normale Weg; das
+  Hauptrepo ist öffentlich, daher weiter keine echten Mandantendaten.
 
 ## Entscheidungen (Tobias, 2026-11-23)
 
@@ -32,7 +33,8 @@ Stufe 1: **nur Listen und Fristen**, keine Schreiben/PDF. Rein lokal: **kein `de
    letzte Identifizierung, Mandatsende, optional Rundschreibenschlüssel) und Tabelle _Personen_ (Mandantennummer,
    Rolle, Name, Vorname, Geburtsdatum auch teilweise, optional Geburtsort/Staatsangehörigkeit). Risikogruppe und
    PEP führt das Programm selbst. Trennzeichen, Kodierung und Datumsformat des Exports sind noch offen.
-2. **Speicher:** `local-vault` mit Export/Import. Schutz der Sicherungsdatei (Passwort/Verschlüsselung) noch offen.
+2. **Speicher:** `local-vault` (verschlüsselt), wenn möglich. Nur aktive Sicherungen/Exporte verschlüsselt das Tool
+   nicht; das ist Aufgabe des nachgelagerten Prozesses (Ablage/Backup).
 3. **Stufe 1:** nur Listen und Fristen.
 4. **Sanktionsliste:** tagesaktuell, möglichst direkt durch das Programm. Die EU-Datei (26 MB, Stand im Dateinamen
    und `Last-Modified`) hat **keinen CORS-Header**; ein direkter Abruf aus dem Browser scheitert. Geplant: ein

@@ -27,8 +27,9 @@
 
     <h2>1 Gespeicherte Form (Wurzel)</h2>
     <p>
-      Noch nicht festgelegt: Die Speicherung (Browser-Speicher und Sicherungsdatei, ohne Verschlüsselung durch
-      eine Tresor-Bibliothek) ist offen und kommt mit den Bildschirmen. Bis dahin besteht das Modell aus der
+      Die Speicherung erfolgt, wenn möglich, im verschlüsselten Tresor (<code>local-vault</code>), noch nicht
+      eingebunden; sie kommt mit den Bildschirmen. Aktive Sicherungen und Exporte verschlüsselt das Tool nicht;
+      das ist Aufgabe des nachgelagerten Prozesses (Ablage/Backup). Bis dahin besteht das Modell aus der
       Mandantenliste (<code>Mandate[]</code>) und der Konfiguration (Abschnitt 3), die als Daten in
       <code>src/logic/config.ts</code> liegt.
     </p>
@@ -103,6 +104,8 @@
       <tr><td>normalizeName</td><td>(name) =&gt; string</td><td>Kleinschreibung, Umlaute, ß und ø/ł/đ/æ/œ aufgelöst, Satzzeichen entfernt; Buchstaben anderer Schriften bleiben erhalten</td></tr>
       <tr><td>nameSimilarity</td><td>(a, b) =&gt; number</td><td>0 bis 1, Wortreihenfolge egal (Levenshtein)</td></tr>
       <tr><td>classifyMatch</td><td>(similarity, clientBirth, listBirth) =&gt; SanctionClass</td><td>Ampel gruen, gelb, rot; nur ein eindeutig anderes Geburtsjahr entlastet automatisch</td></tr>
+      <tr><td>daysInMonth</td><td>(year, month) =&gt; number</td><td>Anzahl der Tage eines Monats (Schaltjahr beachtet)</td></tr>
+      <tr><td>MAX_REASON_LENGTH</td><td>500 (Konstante)</td><td>Höchstlänge der Begründung <code>riskReason</code>; länger ergibt <code>bad-risk-reason</code></td></tr>
       <tr><td>addDays, addMonths, daysBetween, isDateKey</td><td>Kalenderrechnung</td><td>Ohne Zeitzone; „heute“ ist immer ein Parameter</td></tr>
     </table>
 

@@ -13,7 +13,8 @@ sanctions-list screening with a traffic light, the yearly audit (exception lists
 deadlines. One offline HTML file (React/Vite singlefile), data only on the device. Created 2026-11-23.
 
 **Scope decision (Tobias, 2026-11-23):** purely local. **No `device-sync`.** Storage is `local-vault`
-(encrypted) with export/import of a backup file; navigation is `rad-navi`. Stage 1: lists and deadlines
+(encrypted) where possible; only active backups/exports are **not** encrypted by the tool, protecting them is the
+job of the downstream process (storage/backup); navigation is `rad-navi`. Stage 1: lists and deadlines
 only (no letters/PDF). Data comes in via the DATEV worker (see `docs/uebergabe-datev.md`); CSV export (mandates + persons) is the fallback. The tool decides nothing legally: it tracks, reminds and
 documents; a human signs off.
 
@@ -24,12 +25,14 @@ maths; "today" is always a parameter, errors are codes) and a thin UI `src/ui/`.
 
 ## Key rules
 
+- **Remote:** `origin` exists on GitHub; pushes to the working branch and PRs are the normal way. The repo is
+  public, so still no real client data.
 - **Public repo (AGPLv3 + commercial):** no real client data, no private project names, in files and in
   git history. `.gitignore` blocks `*.gwg.json`, `*.pdf`, `*.xml`, `*.csv`, `*.xlsx`.
 - The numbers in `src/logic/config.ts` (36/24/12 months, 14/28/42 days, similarity 0.85/0.9) are a
   **starting proposal, not law**. The statute names none of them; each firm fixes them in its risk
   analysis. Never present them as legal requirements.
-- Requirements source: `docs/privat/vorgaben.md` (companion repo). It is an AI chat transcript with
+- Requirements source: `docs/privat/vorgaben.md` (in the companion repo; locally only if copied here). It is an AI chat transcript with
   unverified legal claims — verify before building each rule (see Known Limitations).
 
 ---
@@ -78,8 +81,8 @@ session the model changes.
 
 - Only the logic foundation exists: no screens, no storage, no import of the DATEV master data, no PDF
   letters, no `local-vault` or `rad-navi` wiring yet. Dunning, audit, retention and sanctions are rules, not workflows.
-- Storage uses `local-vault` (not wired yet); the backup file's protection (password/encryption) must be
-  decided when it is built.
+- Storage uses `local-vault` (encrypted, not wired yet). Active backups/exports are not encrypted by the tool;
+  protecting them is the job of the downstream process (storage/backup).
 - **No roles or secret vault in a local single file.** The requirements ask for an officer-only area for
   suspicious-activity reports (tipping-off ban). A local file cannot enforce that; plan: keep report
   details outside the tool, store at most a reference.
@@ -102,8 +105,9 @@ session the model changes.
   ('Hans Müller' → 'Hans Peter Müller'; pinned by a test). A `null` entry in the mandate list throws a
   `TypeError`: the caller must validate the list first.
 - **Legal claims in the requirements are unverified** (identification-expiry handling, § 23a reporting
-  cases, retention start, goAML dates, AMLR transition 2027, treatment of a plain GbR). Check against the
-  BStBK interpretation notes before each rule goes live.
+  cases, goAML dates, AMLR transition 2027, treatment of a plain GbR). Check against the
+  BStBK interpretation notes before each rule goes live. The retention rule (5 years after the end of the
+  termination year) was checked legally by Tobias on 2026-11-29.
 - The firm's data comes from DATEV; which fields DATEVconnect delivers and which gwg must keep itself is
   measured in [`docs/datev-stammdaten.md`](docs/datev-stammdaten.md) (2026-11-27). Whether the browser may call
-  DATEVconnect directly (CORS/Negotiate) is not checked; fallback CSV.
+  DATEVconnect directly (CORS/authentication) is not checked; fallback CSV.
