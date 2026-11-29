@@ -1,0 +1,283 @@
+/* All styles of the UI. Light and dark through prefers-color-scheme; text never carries meaning by colour alone
+   (notices start with a word: "Achtung:", "Fehler:", "Hinweis:"). Layout holds down to 360 px width. */
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6f8;
+  --fg: #1d232a;
+  --muted: #4a5560;
+  --line: #8a95a0;
+  --surface: #ffffff;
+  --primary: #0b5cad;
+  --primary-fg: #ffffff;
+  --danger: #a4001a;
+  --danger-fg: #ffffff;
+  --err-bg: #fdecee;
+  --err-line: #a4001a;
+  --warn-bg: #fff4d6;
+  --warn-line: #8a5a00;
+  --info-bg: #e8f1fb;
+  --info-line: #0b5cad;
+  --focus: #b35900;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14181d;
+    --fg: #e8ecf0;
+    --muted: #b4bec8;
+    --line: #7f8a96;
+    --surface: #1d232a;
+    --primary: #7db7f2;
+    --primary-fg: #0a1a2b;
+    --danger: #ff9aa8;
+    --danger-fg: #2b0008;
+    --err-bg: #3b1219;
+    --err-line: #ff9aa8;
+    --warn-bg: #3a2e10;
+    --warn-line: #e0b04a;
+    --info-bg: #14283d;
+    --info-line: #7db7f2;
+    --focus: #ffb454;
+  }
+}
+
+/* rad-navi draws the pages of the app on a light sheet (always white, dark text): the page keeps the light values there. */
+[data-sheet='light'] {
+  --bg: #ffffff;
+  --fg: #1d232a;
+  --muted: #4a5560;
+  --line: #8a95a0;
+  --surface: #ffffff;
+  --primary: #0b5cad;
+  --primary-fg: #ffffff;
+  --danger: #a4001a;
+  --danger-fg: #ffffff;
+  --err-bg: #fdecee;
+  --err-line: #a4001a;
+  --warn-bg: #fff4d6;
+  --warn-line: #8a5a00;
+  --info-bg: #e8f1fb;
+  --info-line: #0b5cad;
+  --focus: #b35900;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+body {
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.95em;
+}
+
+/* ---- buttons (touch targets of at least 44 px), also those of local-vault's gate */
+.btn,
+.gwg-gate button:not(.btn) {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 16px;
+  margin: 4px 8px 4px 0;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn:disabled,
+.gwg-gate button:not(.btn):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+  font-weight: 600;
+}
+
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-fg);
+  font-weight: 600;
+}
+
+/* local-vault's gate draws with inline styles: bring its fields and error colour up to the same standard */
+.gwg-gate input {
+  min-height: 44px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+
+.gwg-gate p[role='alert'][style] {
+  color: var(--danger) !important;
+  font-weight: 600;
+}
+
+/* ---- screens that replace the app */
+.screen {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.app-name {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.screen h1,
+.page h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin: 0.25em 0 0.5em;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 1.25em 0 0.4em;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---- boxes: border and heading text carry the meaning, not only the colour */
+.box {
+  border: 2px solid var(--line);
+  border-left-width: 8px;
+  border-radius: 8px;
+  padding: 8px 14px;
+  margin: 12px 0;
+  background: var(--surface);
+}
+
+.box-error {
+  background: var(--err-bg);
+  border-color: var(--err-line);
+}
+
+.box-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+
+.box-info {
+  background: var(--info-bg);
+  border-color: var(--info-line);
+}
+
+/* ---- pages inside the navigation (on rad-navi's light sheet) */
+.page {
+  padding: 8px 16px 16px;
+  color: var(--fg);
+}
+
+.badge {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 2px 10px;
+  border: 2px solid var(--warn-line);
+  border-radius: 999px;
+  background: var(--warn-bg);
+  font-weight: 600;
+}
+
+.facts {
+  margin: 12px 0;
+}
+
+.facts > div {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.facts dt {
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+/* ---- notice bar over the navigation (rad-navi's frame sits at z-index 1000) */
+.notices {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2000;
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: env(safe-area-inset-top) 8px 0;
+}
+
+.notice {
+  margin: 6px 0;
+  padding: 6px 12px;
+  border: 2px solid var(--line);
+  border-left-width: 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.notice p {
+  margin: 4px 0;
+}
+
+.notice-error {
+  background: var(--err-bg);
+  border-color: var(--err-line);
+}
+
+.notice-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+
+.notice-info {
+  background: var(--info-bg);
+  border-color: var(--info-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

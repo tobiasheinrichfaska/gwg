@@ -11,11 +11,13 @@ nur, was eine Person sehen muss.
 
 ## Stand
 
-Die Bildschirme sind noch nicht gebaut. Bis dahin gibt es nur den Test MT-01. Neue Fälle kommen mit den
-Bildschirmen (Mandantenliste, Aufgaben, Audit, Sicherung).
+Das Gerüst der Oberfläche steht (Tresor, Navigation, Infoseite); alle anderen Seiten sind Platzhalter. Neue Fälle
+kommen mit den Bildschirmen (Mandantenliste, Aufgaben, Audit, Sicherung). Der Browsertest `node tests/e2e/smoke.mjs`
+prüft vieles davon automatisch (Chromium); die Tests hier prüfen, was nur ein Mensch am Gerät sieht (Gesten, Handy).
 
 ## Dateien
 
-| Datei         | Inhalt              |
-| ------------- | ------------------- |
-| `01_start.md` | Start der Anwendung |
+| Datei                         | Inhalt                                                         |
+| ----------------------------- | -------------------------------------------------------------- |
+| `01_start.md`                 | Start der Anwendung                                            |
+| `02_tresor_und_navigation.md` | Tresor, Sperre, Neustart, zweiter Tab, Seitenwechsel per Geste |
