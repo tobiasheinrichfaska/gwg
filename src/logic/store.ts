@@ -1,7 +1,10 @@
 import {
   DEFAULT_RISK_GROUPS,
   MAX_AUDIT_LOG,
+  MAX_AUDIT_LOG_CHARS,
   MAX_AUDIT_LOG_DATA_KEYS,
+  MAX_AUDIT_LOG_DATA_TEXT,
+  MAX_AUDIT_LOG_JSON,
   MAX_AUDIT_LOG_TEXT,
   MAX_BACKUP_CHARS,
   MAX_FIELD_LENGTH,
@@ -10,6 +13,7 @@ import {
   MAX_STATE_PART_CHARS,
   MAX_STORE_KEY_LENGTH,
   REVIEW_INTERVAL_MONTHS,
+  STORE_LOCK_NAME,
 } from './config.ts';
 import {
   fail,
@@ -26,7 +30,10 @@ import {
   emptyLegalFormBook,
   parseLegalFormBook,
   serializeLegalFormBook,
+  type FormChange,
   type LegalFormBook,
+  type QuestionLog,
+  type RemoveResult,
 } from './legalforms.ts';
 import {
   parseDecisions,
@@ -36,6 +43,7 @@ import {
   type DecisionFile,
   type KindRule,
   type RelevanceDecision,
+  type WithdrawLog,
 } from './relations.ts';
 import { isDateKey } from './time.ts';
 
@@ -73,6 +81,33 @@ export interface DocumentStore {
   delete(key: string): Promise<void>;
   /** Sorted keys, optionally only those starting with `prefix`. */
   keys(prefix?: string): Promise<string[]>;
+  /**
+   * OPTIONAL exclusive lock: runs `fn` while no other caller (in this tab or, with Web Locks, in another tab of the same
+   * origin) runs a function under the same `name`. `saveState` and `startStore` use it when the store has it. A store
+   * without it (or an adapter in a browser without Web Locks) gives NO protection between tabs: one tab per app.
+   * Rejections of `fn` pass through; a failure of the lock itself is a `StoreError`.
+   */
+  withExclusive?<T>(name: string, fn: () => Promise<T>): Promise<T>;
+}
+
+/**
+ * Exclusive lock inside one process: calls with the same name run one after the other, in the order of the calls; a
+ * failing call does not block the next. `MemoryStore` uses it, and an adapter without Web Locks may (it covers one tab
+ * only).
+ */
+export function createSerialLock(): <T>(name: string, fn: () => Promise<T>) => Promise<T> {
+  const tails = new Map<string, Promise<void>>();
+  return <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+    const run = (tails.get(name) ?? Promise.resolve()).then(fn);
+    tails.set(
+      name,
+      run.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return run;
+  };
 }
 
 /** Failure of a store; `reason` is 'storage-full' (quota) or 'storage-failed' (everything else, also a bad key or a closed vault). */
@@ -85,11 +120,17 @@ export class StoreError extends Error {
   }
 }
 
+const isStorageReason = (r: Reason): boolean => r === 'storage-failed' || r === 'storage-full';
+
 const reasonOf = (e: unknown): Reason => (e instanceof StoreError ? e.reason : 'storage-failed');
 
 /** In-memory store for tests (and as a reference for adapters): same key rules as the real one. */
 export class MemoryStore implements DocumentStore {
   readonly data = new Map<string, string>();
+  private readonly lock = createSerialLock();
+  withExclusive<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    return this.lock(name, fn);
+  }
   get(key: string): Promise<string | null> {
     if (!isStoreKey(key)) return Promise.reject(new StoreError('storage-failed', 'bad key'));
     return Promise.resolve(this.data.get(key) ?? null);
@@ -204,7 +245,8 @@ function checkLogEntry(e: unknown): Result<AuditLogEntry> {
     if (!LOG_DATA_KEY.test(k)) return fail('bad-response');
     if (typeof v === 'string') {
       if (hasControl(v)) return fail('bad-response');
-      if (v.length > MAX_AUDIT_LOG_TEXT) return fail('too-large');
+      if (v.length > (k === 'json' ? MAX_AUDIT_LOG_JSON : MAX_AUDIT_LOG_DATA_TEXT))
+        return fail('too-large');
     } else if (typeof v === 'number') {
       if (!Number.isFinite(v)) return fail('bad-response');
     } else if (typeof v !== 'boolean' && v !== null) return fail('bad-response');
@@ -213,7 +255,18 @@ function checkLogEntry(e: unknown): Result<AuditLogEntry> {
   return ok({ at, kind, text, data: out });
 }
 
-/** A new list with the entry appended; a full log (`MAX_AUDIT_LOG`) refuses with 'too-large', old entries are never dropped. */
+/** Size of one entry as stored (characters of its JSON text). */
+const entryChars = (e: AuditLogEntry): number => JSON.stringify(e).length + 1;
+
+/** Characters the log takes in the stored part (sum of the entries as stored): compare with `MAX_AUDIT_LOG_CHARS`. */
+export const auditLogChars = (logs: readonly AuditLogEntry[]): number =>
+  logs.reduce((n, e) => n + entryChars(e), 0);
+
+/**
+ * A new list with the entry appended. A full log (`MAX_AUDIT_LOG` entries or `MAX_AUDIT_LOG_CHARS` characters) refuses with
+ * 'too-large': old entries are never dropped. The way out is `rotateAuditLog` (the oldest entries go into an archive the
+ * caller exports), then append again. Costs one pass over the log per call.
+ */
 export function appendAuditLog(
   logs: readonly AuditLogEntry[],
   entry: AuditLogEntry,
@@ -221,7 +274,82 @@ export function appendAuditLog(
   const r = checkLogEntry(entry);
   if (!r.ok) return r;
   if (logs.length >= MAX_AUDIT_LOG) return fail('too-large');
+  if (auditLogChars(logs) + entryChars(r.value) > MAX_AUDIT_LOG_CHARS) return fail('too-large');
   return ok([...logs, r.value]);
+}
+
+/**
+ * Splits a log: the newest `keep` entries stay in `logs`, the OLDER ones come back in `archived` (oldest first). Nothing is
+ * deleted here: the CALLER must export `archived` (a file with the entries, kept by the downstream process) before it
+ * saves the shortened log, otherwise those entries are gone. `keep` is a whole number from 0; a `keep` of the length or
+ * more archives nothing. Pure.
+ */
+export function rotateAuditLog(
+  logs: readonly AuditLogEntry[],
+  keep: number,
+): Result<{ logs: AuditLogEntry[]; archived: AuditLogEntry[] }> {
+  if (!Number.isSafeInteger(keep) || keep < 0 || !Array.isArray(logs)) return fail('bad-response');
+  const cut = Math.max(0, logs.length - keep);
+  return ok({ logs: logs.slice(cut), archived: logs.slice(0, cut) });
+}
+
+/* ---- records of the other modules as audit-log entries (the caller calls these and stores the logs with the state) */
+
+function recordEntry(
+  at: DateKey,
+  kind: string,
+  text: string,
+  record: unknown,
+): Result<AuditLogEntry> {
+  let json: string;
+  try {
+    // canonical (sorted keys); DEL is escaped so that the text passes the control-character check and stays valid JSON
+    json = stable(record).replace(/\u007f/g, '\\u007f');
+  } catch {
+    return fail('bad-response');
+  }
+  if (typeof json !== 'string') return fail('bad-response');
+  if (json.length > MAX_AUDIT_LOG_JSON) return fail('too-large');
+  return checkLogEntry({ at, kind, text: text.slice(0, 200), data: { json } });
+}
+
+/** `FormChange` of `changeCustomForm` as an entry of kind 'form-change' (the whole record in `data.json`, lossless). */
+export const logFormChange = (c: FormChange): Result<AuditLogEntry> =>
+  recordEntry(c?.changedOn, 'form-change', `Rechtsform ${String(c?.formKey)} geändert`, c);
+
+/** `QuestionLog` of `resolveLegalFormQuestion` as an entry of kind 'form-question'. */
+export const logQuestion = (q: QuestionLog): Result<AuditLogEntry> =>
+  recordEntry(
+    q?.decidedOn,
+    'form-question',
+    `Rechtsform-Frage ${String(q?.action)}: ${String(q?.formKey)}`,
+    q,
+  );
+
+/** `WithdrawLog` of `withdrawDecision` as an entry of kind 'decision-withdrawn'. */
+export const logWithdraw = (w: WithdrawLog): Result<AuditLogEntry> =>
+  recordEntry(w?.decidedOn, 'decision-withdrawn', 'Entscheidung zurückgenommen', w);
+
+/** What `removeCustomForm` hands the caller to store (`removed`, `removedAliases`, `freedSpellings`) as an entry of kind 'form-removed'; `at` = day of the removal. */
+export const logFormRemoval = (
+  r: Pick<RemoveResult, 'removed' | 'removedAliases' | 'freedSpellings'>,
+  at: DateKey,
+): Result<AuditLogEntry> =>
+  !isRecord(r) ||
+  !isRecord(r.removed) ||
+  !Array.isArray(r.removedAliases) ||
+  !Array.isArray(r.freedSpellings)
+    ? fail('bad-response')
+    : recordEntry(at, 'form-removed', `Rechtsform ${String(r?.removed?.key)} entfernt`, {
+        removed: r?.removed,
+        removedAliases: r?.removedAliases,
+        freedSpellings: r?.freedSpellings,
+      });
+
+/** The record behind an entry made by the `log...` functions above (parsed from `data.json`), `bad-response` for any other entry. */
+export function auditRecordOf(entry: AuditLogEntry): Result<unknown> {
+  const json = entry?.data?.json;
+  return typeof json === 'string' ? parseJson(json, MAX_AUDIT_LOG_JSON) : fail('bad-response');
 }
 
 /* ---------------------------------------------------------------- parts: serialize and parse */
@@ -332,9 +460,12 @@ function parseLogs(text: string): Result<AuditLogEntry[]> {
     return fail('bad-response');
   if (d.entries.length > MAX_AUDIT_LOG) return fail('too-large');
   const out: AuditLogEntry[] = [];
+  let chars = 0;
   for (const e of d.entries as unknown[]) {
     const r = checkLogEntry(e);
     if (!r.ok) return r;
+    chars += entryChars(r.value);
+    if (chars > MAX_AUDIT_LOG_CHARS) return fail('too-large');
     out.push(r.value);
   }
   return ok(out);
@@ -541,8 +672,9 @@ async function loadGeneration(store: DocumentStore, manifest: Manifest): Promise
 
 /**
  * Reads the stored state. `ok(null)` = nothing stored yet (start with `emptyAppState`). Every part is checked against
- * the pointer's checksum and the strict parsers; a damaged current generation falls back to the previous one and says
- * so in `recoveredFrom`. If neither is usable the code of the current one comes back: no partial state, ever.
+ * the pointer's checksum and the strict parsers; a current generation with damaged CONTENT (checksum, missing or invalid
+ * part) falls back to the previous one and says so in `recoveredFrom`; a failing read ('storage-failed', 'storage-full')
+ * is returned as that error and never leads to a fallback. If neither is usable the code of the current one comes back: no partial state, ever.
  * A missing pointer is only "nothing stored" when at most generation 1 left parts behind (a first save that never
  * finished); newer parts without a pointer are 'bad-response' (the pointer was lost, the data may still be there).
  * The returned state carries the stored pointer's generation: pass it as `expectedGeneration` when saving.
@@ -559,6 +691,8 @@ export async function loadState(store: DocumentStore): Promise<Result<LoadedStat
   if (!pointer.ok) return pointer;
   const cur = await loadGeneration(store, pointer.value.current);
   if (cur.ok) return ok({ state: cur.value, recoveredFrom: null });
+  // a failing READ says nothing about the content: no fallback (an app that then saved would throw the good generation away)
+  if (isStorageReason(cur.reason)) return cur;
   const prev = pointer.value.previous;
   if (prev) {
     const r = await loadGeneration(store, prev);
@@ -577,7 +711,11 @@ export async function loadState(store: DocumentStore): Promise<Result<LoadedStat
 export interface SaveOptions {
   /** The generation the caller based its state on (0 = nothing stored). Another value = 'stale-state', nothing written. */
   expectedGeneration?: number;
-  /** Pass `true` when the state came from a `loadState` with `recoveredFrom`: the broken generation is then not kept as the fallback. */
+  /**
+   * Advisory only, kept for callers: `saveState` does NOT rely on it. It reads and checks the stored current generation
+   * itself and keeps the good one as the fallback (a forgotten flag after a recovery, or a flag set after a one-time read
+   * error, can no longer throw a good generation away).
+   */
   recovered?: boolean;
   /** Replace a pointer that cannot be read (the old data is then gone for good). Never set by default. */
   replaceBroken?: boolean;
@@ -591,12 +729,21 @@ export interface SaveInfo {
 }
 
 /**
- * Writes the state as the next generation: all parts first under `state/g<n>/<part>`, then the pointer, then the old
- * generations beyond the previous one are deleted. An error at any write leaves the old state readable (the failed
- * generation's parts are overwritten or removed by the next save). `expectedGeneration` catches a second tab that saved
- * meanwhile; the check and the write are two steps (the store has no atomic compare), so it narrows the window but
- * cannot close it: one tab per app. Codes: 'stale-state', 'storage-full', 'storage-failed', 'bad-response' (pointer
- * unreadable, no `replaceBroken`), and every code of `serializeParts` for a state that could not be loaded again.
+ * Writes the state as the next generation: all parts first under `state/g<n>/<part>`, then the pointer, then old
+ * generations are deleted. An error at any write leaves the old state readable (the failed generation's parts are
+ * overwritten by the next save).
+ *
+ * Concurrency: the whole save runs under `store.withExclusive(STORE_LOCK_NAME, ...)` when the store has it (Web Lock in
+ * the vault adapter, a queue in `MemoryStore`): then two saves never interleave, the second one sees the first one's
+ * pointer and answers 'stale-state' when its `expectedGeneration` is behind. The pointer is also read again directly before
+ * it is written and must be unchanged, the generation number only ever grows (stored current + 1), and the clean-up deletes
+ * only generations BELOW its own, never the previous one, never a newer one. WITHOUT a lock (store without
+ * `withExclusive`, or a browser without Web Locks) two tabs can still collide in the window between the last check and
+ * the pointer write and lose a state: ONE TAB PER APP. The stored current generation is read and verified before it
+ * becomes the fallback: a good one is kept as `previous`; a content-damaged one is replaced by the stored previous (if
+ * that is good); a failing read is an error ('storage-failed'/'storage-full'), nothing is written.
+ * Codes: 'stale-state', 'storage-full', 'storage-failed', 'bad-response' (pointer unreadable, no `replaceBroken`), and every
+ * code of `serializeParts` for a state that could not be loaded again.
  */
 export async function saveState(
   store: DocumentStore,
@@ -607,7 +754,23 @@ export async function saveState(
     return fail('bad-date');
   const parts = serializeParts(state);
   if (!parts.ok) return parts;
+  if (typeof store.withExclusive !== 'function')
+    return saveLocked(store, state, parts.value, options);
+  try {
+    return await store.withExclusive(STORE_LOCK_NAME, () =>
+      saveLocked(store, state, parts.value, options),
+    );
+  } catch (e) {
+    return fail(reasonOf(e));
+  }
+}
 
+async function saveLocked(
+  store: DocumentStore,
+  state: AppState,
+  parts: StateParts,
+  options: SaveOptions,
+): Promise<Result<SaveInfo>> {
   const p = await safeGet(store, POINTER_KEY);
   if (!p.ok) return p;
   let pointer: Pointer | null = null;
@@ -634,19 +797,31 @@ export async function saveState(
   if (options.expectedGeneration !== undefined && options.expectedGeneration !== storedGeneration)
     return fail('stale-state');
 
+  // which stored generation becomes the fallback: decided by reading, not by what the caller says
+  let previous: Manifest | null = null;
+  if (pointer) {
+    const cur = await loadGeneration(store, pointer.current);
+    if (cur.ok) previous = pointer.current;
+    else if (isStorageReason(cur.reason)) return cur;
+    else if (pointer.previous) {
+      const prev = await loadGeneration(store, pointer.previous);
+      if (prev.ok) previous = pointer.previous;
+      else if (isStorageReason(prev.reason)) return prev;
+      else previous = pointer.current; // neither is good: keep what there is, delete nothing readable
+    } else previous = pointer.current;
+  }
+
   const generation = base + 1;
   const infos: PartInfo[] = [];
   try {
     for (const name of PART_NAMES) {
-      const text = parts.value[name];
+      const text = parts[name];
       infos.push({ name, chars: text.length, sha256: await sha256Hex(text) });
     }
-    for (const name of PART_NAMES) await store.put(partKey(generation, name), parts.value[name]);
-    const previous = pointer
-      ? options.recovered === true
-        ? pointer.previous
-        : pointer.current
-      : null;
+    for (const name of PART_NAMES) await store.put(partKey(generation, name), parts[name]);
+    // directly before the pointer: still the pointer we based everything on?
+    const again = await store.get(POINTER_KEY);
+    if (again !== p.value) return fail('stale-state');
     const next: Pointer = {
       current: { generation, savedOn: state.savedOn, parts: infos },
       previous,
@@ -654,12 +829,14 @@ export async function saveState(
     await store.put(POINTER_KEY, JSON.stringify({ format: 'gwg-state', version: 1, ...next }));
     // from here the new generation is the state: failures below only leave garbage behind
     let leftovers = 0;
-    const keep = new Set([generation, ...(previous ? [previous.generation] : [])]);
+    const keepPrevious = previous ? previous.generation : -1;
     let stale: string[] = [];
     try {
       stale = (await store.keys('state/g')).filter((k) => {
         const m = GEN_KEY.exec(k);
-        return m !== null && !keep.has(Number(m[1]));
+        if (m === null) return false;
+        const g = Number(m[1]);
+        return g < generation && g !== keepPrevious;
       });
     } catch {
       leftovers = 1;

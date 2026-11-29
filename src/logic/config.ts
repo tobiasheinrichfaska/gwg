@@ -382,9 +382,20 @@ export const MAX_RISK_GROUPS = 200;
 /** Most audit-log entries; a full log refuses new entries (`too-large`), it never drops old ones. */
 export const MAX_AUDIT_LOG = 100_000;
 /** Longest text of an audit-log entry (characters). */
-export const MAX_AUDIT_LOG_TEXT = 500;
+export const MAX_AUDIT_LOG_TEXT = 300;
+/** Longest string value in the `data` of an audit-log entry (characters), except the field `json`. */
+export const MAX_AUDIT_LOG_DATA_TEXT = 200;
+/** Longest `json` field (a record of another module, canonically serialized) in the `data` of an entry (characters). */
+export const MAX_AUDIT_LOG_JSON = 20_000;
 /** Most fields in the optional `data` of an audit-log entry. */
 export const MAX_AUDIT_LOG_DATA_KEYS = 20;
+/**
+ * Most characters of the whole audit log (sum of the serialized entries). Far below `MAX_STATE_PART_CHARS`, so a full log
+ * never blocks saving the state: `appendAuditLog` refuses first, `rotateAuditLog` moves the oldest entries to an archive.
+ */
+export const MAX_AUDIT_LOG_CHARS = 20_000_000;
+/** Name of the exclusive lock (`DocumentStore.withExclusive`) around `saveState` and `startStore`. */
+export const STORE_LOCK_NAME = 'store';
 /** Longest single part of the stored state (characters); more = `too-large`. */
 export const MAX_STATE_PART_CHARS = 100_000_000;
 /** Longest backup text `importBackup` reads (characters); more = `too-large`. */

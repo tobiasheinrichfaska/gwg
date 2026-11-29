@@ -7,7 +7,10 @@ import {
   LEGAL_FORMS,
   MAX_ACKNOWLEDGED,
   MAX_AUDIT_LOG,
+  MAX_AUDIT_LOG_CHARS,
   MAX_AUDIT_LOG_DATA_KEYS,
+  MAX_AUDIT_LOG_DATA_TEXT,
+  MAX_AUDIT_LOG_JSON,
   MAX_AUDIT_LOG_TEXT,
   MAX_BACKUP_CHARS,
   MAX_RISK_GROUPS,
@@ -127,6 +130,9 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_AUDIT_LOG', MAX_AUDIT_LOG],
       ['MAX_AUDIT_LOG_TEXT', MAX_AUDIT_LOG_TEXT],
       ['MAX_AUDIT_LOG_DATA_KEYS', MAX_AUDIT_LOG_DATA_KEYS],
+      ['MAX_AUDIT_LOG_DATA_TEXT', MAX_AUDIT_LOG_DATA_TEXT],
+      ['MAX_AUDIT_LOG_JSON', MAX_AUDIT_LOG_JSON],
+      ['MAX_AUDIT_LOG_CHARS', MAX_AUDIT_LOG_CHARS],
       ['MAX_STATE_PART_CHARS', MAX_STATE_PART_CHARS],
       ['MAX_BACKUP_CHARS', MAX_BACKUP_CHARS],
     ];
@@ -228,6 +234,10 @@ describe('docs/data-model.html against the code', () => {
       'MemoryStore',
       'emptyAppState',
       'appendAuditLog',
+      'auditLogChars',
+      'rotateAuditLog',
+      'auditRecordOf',
+      'createSerialLock',
       'saveState',
       'loadState',
       'backupFileName',
@@ -242,6 +252,7 @@ describe('docs/data-model.html against the code', () => {
       'serializeParts, parseParts',
       'exportBackup, importBackup',
       'isStoreKey, isStorePrefix',
+      'logFormChange, logQuestion, logWithdraw, logFormRemoval',
     ])
       expect(html).toContain(`<td>${t}</td>`);
     for (const t of [
@@ -251,6 +262,11 @@ describe('docs/data-model.html against the code', () => {
       'state/current',
       'gwg-backup',
       'NIE geändert',
+      'withExclusive',
+      'gwg-store',
+      'STORE_LOCK_NAME',
+      'Rückfall-Regel',
+      'WEITERHIN ein Tab je App',
     ])
       expect(html).toContain(t);
   });

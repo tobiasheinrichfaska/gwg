@@ -1,12 +1,20 @@
 import {
   BACKUP_FORMAT,
   MAX_AUDIT_LOG,
+  MAX_AUDIT_LOG_CHARS,
+  MAX_AUDIT_LOG_DATA_TEXT,
+  MAX_AUDIT_LOG_JSON,
+  MAX_AUDIT_LOG_TEXT,
   MAX_BACKUP_CHARS,
   MemoryStore,
   PART_NAMES,
   StoreError,
+  addCustomForm,
   appendAuditLog,
+  auditLogChars,
+  auditRecordOf,
   backupFileName,
+  changeCustomForm,
   diffStates,
   emptyAppState,
   emptyLegalFormBook,
@@ -15,12 +23,22 @@ import {
   isStoreKey,
   isStorePrefix,
   loadState,
+  logFormChange,
+  logFormRemoval,
+  logQuestion,
+  logWithdraw,
+  removeCustomForm,
+  resolveLegalFormQuestion,
+  rotateAuditLog,
   saveState,
+  withdrawDecision,
   serializeParts,
   sha256Hex,
   type AppState,
   type AuditLogEntry,
+  type DocumentStore,
 } from '../src/logic/index.ts';
+import { MAX_STATE_PART_CHARS } from '../src/logic/index.ts';
 import { FailingStore, TODAY, randomMandate, randomState, rng, value } from './storeHelpers.ts';
 
 /** The state as the five stored texts: equal texts = equal states, whatever the key order of the objects. */
@@ -354,6 +372,223 @@ describe('saveState / loadState', () => {
       });
     });
   });
+
+  describe('two tabs under the exclusive lock (B1)', () => {
+    const tick = async (n: number) => {
+      for (let i = 0; i < n; i++) await Promise.resolve();
+    };
+    /** One tab: waits a random number of ticks, then saves from the generation it loaded. */
+    const tab = async (store: DocumentStore, base: AppState, delay: number) => {
+      await tick(delay);
+      return saveState(store, base, { expectedGeneration: base.generation });
+    };
+
+    it('200 random parallel saves of two tabs: exactly one wins per base generation, the other is stale, nothing is lost', async () => {
+      const rnd = rng(4242);
+      for (let run = 0; run < 200; run++) {
+        const store = new MemoryStore();
+        value(await saveState(store, stateOf(100 + run)));
+        const a = (await loaded(store)).state;
+        const b = (await loaded(store)).state;
+        const A = { ...stateOf(300 + run), generation: a.generation };
+        const B = { ...stateOf(500 + run), generation: b.generation };
+        const [ra, rb] = await Promise.all([
+          tab(store, A, Math.floor(rnd() * 40)),
+          tab(store, B, Math.floor(rnd() * 40)),
+        ]);
+        const oks = [ra, rb].filter((r) => r.ok);
+        expect(oks).toHaveLength(1);
+        const loser = ra.ok ? rb : ra;
+        expect(loser).toEqual({ ok: false, reason: 'stale-state' });
+        const l = await loaded(store);
+        expect(l.recoveredFrom).toBeNull();
+        expect(l.state.generation).toBe(2);
+        sameState(l.state, ra.ok ? A : B);
+      }
+    });
+
+    it('B1 scenario: tab B read g1, tab A saves g2 and g3, B then saves: stale, the generation never runs backwards, g3 survives', async () => {
+      const store = new MemoryStore();
+      value(await saveState(store, stateOf(60)));
+      const bState = (await loaded(store)).state; // generation 1
+      const A2 = stateOf(61);
+      const A3 = stateOf(62);
+      value(await saveState(store, A2, { expectedGeneration: 1 }));
+      value(await saveState(store, A3, { expectedGeneration: 2 }));
+      expect(
+        await saveState(store, stateOf(63), { expectedGeneration: bState.generation }),
+      ).toEqual({ ok: false, reason: 'stale-state' });
+      const l = await loaded(store);
+      expect(l.state.generation).toBe(3);
+      sameState(l.state, A3);
+    });
+
+    it('both tabs save five times with reload and retry: every save lands, generations only grow', async () => {
+      const store = new MemoryStore();
+      value(await saveState(store, stateOf(70)));
+      const seen: number[] = [];
+      const worker = async (seed: number) => {
+        let done = 0;
+        while (done < 5) {
+          const { state } = await loaded(store);
+          const r = await saveState(store, stateOf(seed + done), {
+            expectedGeneration: state.generation,
+          });
+          if (r.ok) {
+            done++;
+            seen.push(r.value.generation);
+          } else expect(r.reason).toBe('stale-state');
+        }
+      };
+      await Promise.all([worker(1000), worker(2000)]);
+      expect([...seen].sort((x, y) => x - y)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+      expect((await loaded(store)).state.generation).toBe(11);
+      expect((await loaded(store)).recoveredFrom).toBeNull();
+    });
+
+    it('the pointer is read again directly before it is written: a change in between is stale', async () => {
+      const store = new MemoryStore();
+      value(await saveState(store, stateOf(80)));
+      const other = stateOf(81);
+      const racing = new MemoryStore();
+      for (const [k, v] of store.data) racing.data.set(k, v);
+      let injected = false;
+      const origPut = racing.put.bind(racing);
+      racing.put = async (key: string, text: string) => {
+        // the other tab slips its own save in after the first part of ours landed (no lock held by it)
+        if (!injected && key === 'state/g2/decisions') {
+          injected = true;
+          const p = JSON.parse(racing.data.get('state/current')!);
+          p.current.savedOn = '2026-01-01';
+          racing.data.set('state/current', JSON.stringify(p));
+        }
+        return origPut(key, text);
+      };
+      expect(await saveState(racing, other, { expectedGeneration: 1 })).toEqual({
+        ok: false,
+        reason: 'stale-state',
+      });
+      expect(JSON.parse(racing.data.get('state/current')!).current.generation).toBe(1);
+    });
+
+    it('WITHOUT a lock the window stays open (documented limit: one tab per app)', async () => {
+      // both tabs have checked and re-read the pointer, then both write it: a barrier makes the interleaving exact
+      class NoLockStore extends MemoryStore {
+        override withExclusive = undefined as unknown as MemoryStore['withExclusive'];
+        waiting = 0;
+        open!: () => void;
+        readonly gate = new Promise<void>((r) => (this.open = r));
+        override async put(key: string, text: string): Promise<void> {
+          if (key === 'state/current' && this.data.has(key)) {
+            if (++this.waiting === 2) this.open();
+            await this.gate;
+          }
+          return super.put(key, text);
+        }
+      }
+      const store = new NoLockStore();
+      value(await saveState(store, stateOf(90)));
+      const a = (await loaded(store)).state;
+      const rs = await Promise.all([
+        saveState(store, stateOf(91), { expectedGeneration: a.generation }),
+        saveState(store, stateOf(92), { expectedGeneration: a.generation }),
+      ]);
+      // both passed every check with the same base: one state is silently lost. This test pins the LIMIT, not a goal.
+      expect(rs.every((r) => r.ok)).toBe(true);
+      expect((await loaded(store)).state.generation).toBe(2);
+    });
+
+    it('a store without withExclusive still saves and loads (no lock, no warning from the logic)', async () => {
+      class NoLockStore extends MemoryStore {
+        override withExclusive = undefined as unknown as MemoryStore['withExclusive'];
+      }
+      const store = new NoLockStore();
+      const s = stateOf(95);
+      value(await saveState(store, s));
+      sameState((await loaded(store)).state, s);
+    });
+  });
+
+  describe('fallback only for damaged content (B2)', () => {
+    /** A store whose reads of one key fail once. */
+    const flaky = (base: MemoryStore, key: string, reason: 'storage-failed' | 'storage-full') => {
+      let armed = true;
+      const get = base.get.bind(base);
+      base.get = async (k: string) => {
+        if (armed && k === key) {
+          armed = false;
+          throw new StoreError(reason, 'one-time read error');
+        }
+        return get(k);
+      };
+    };
+
+    it('a one-time read error on the current generation is an error, not a recovery; nothing is thrown away', async () => {
+      for (const reason of ['storage-failed', 'storage-full'] as const) {
+        const store = new MemoryStore();
+        const A = stateOf(110);
+        const B = stateOf(111);
+        value(await saveState(store, A));
+        value(await saveState(store, B));
+        const before = new Map(store.data);
+        flaky(store, 'state/g2/logs', reason);
+        expect(await loadState(store)).toEqual({ ok: false, reason });
+        expect(store.data).toEqual(before);
+        sameState((await loaded(store)).state, B); // the error was one-time: the good generation is still there
+      }
+    });
+
+    it('a read error while saving is an error and writes nothing', async () => {
+      const store = new MemoryStore();
+      value(await saveState(store, stateOf(112)));
+      value(await saveState(store, stateOf(113)));
+      const before = new Map(store.data);
+      flaky(store, 'state/g2/mandates', 'storage-failed');
+      expect(await saveState(store, stateOf(114), { expectedGeneration: 2 })).toEqual({
+        ok: false,
+        reason: 'storage-failed',
+      });
+      expect(store.data).toEqual(before);
+    });
+
+    it('the caller forgets `recovered`: the good older generation is still kept as the fallback', async () => {
+      const store = new MemoryStore();
+      const A = stateOf(115);
+      value(await saveState(store, A));
+      value(await saveState(store, stateOf(116)));
+      store.data.set('state/g2/logs', 'kaputt');
+      const l = await loaded(store);
+      expect(l.recoveredFrom?.reason).toBe('bad-checksum');
+      const C = stateOf(117);
+      value(await saveState(store, C, { expectedGeneration: l.state.generation })); // no `recovered`
+      const keys = [...store.data.keys()];
+      expect(keys.some((k) => k.startsWith('state/g1/'))).toBe(true);
+      expect(keys.some((k) => k.startsWith('state/g2/'))).toBe(false);
+      store.data.set('state/g3/logs', 'kaputt');
+      sameState((await loaded(store)).state, A);
+    });
+
+    it('the caller sets `recovered` although the current generation is good (after a one-time read error): the good one stays', async () => {
+      const store = new MemoryStore();
+      value(await saveState(store, stateOf(118)));
+      const B = stateOf(119);
+      value(await saveState(store, B));
+      value(await saveState(store, stateOf(120), { expectedGeneration: 2, recovered: true }));
+      expect([...store.data.keys()].some((k) => k.startsWith('state/g2/'))).toBe(true);
+      store.data.set('state/g3/logs', 'kaputt');
+      const l = await loaded(store);
+      expect(l.recoveredFrom?.generation).toBe(3);
+      sameState(l.state, B);
+    });
+
+    it('current damaged and no good fallback: saving keeps the damaged generation as it is (nothing readable is deleted)', async () => {
+      const store = new MemoryStore();
+      value(await saveState(store, stateOf(121)));
+      store.data.set('state/g1/logs', 'kaputt');
+      value(await saveState(store, stateOf(122), { expectedGeneration: 1 }));
+      expect([...store.data.keys()].some((k) => k.startsWith('state/g1/'))).toBe(true);
+    });
+  });
 });
 
 describe('audit log', () => {
@@ -376,6 +611,215 @@ describe('audit log', () => {
     const full = Array.from({ length: MAX_AUDIT_LOG }, () => e);
     expect(appendAuditLog(full, e)).toEqual({ ok: false, reason: 'too-large' });
     expect(value(appendAuditLog(full.slice(1), e))).toHaveLength(MAX_AUDIT_LOG);
+  });
+});
+
+describe('audit log: size and rotation (B3)', () => {
+  const e: AuditLogEntry = { at: TODAY, kind: 'import', text: 'Import', data: { n: 3 } };
+  const big = (i: number): AuditLogEntry => ({
+    at: TODAY,
+    kind: 'big',
+    text: 'x'.repeat(MAX_AUDIT_LOG_TEXT),
+    data: {
+      i,
+      json: 'y'.repeat(MAX_AUDIT_LOG_JSON),
+      ...Object.fromEntries(
+        Array.from({ length: 18 }, (_, n) => [`k${n}`, 'z'.repeat(MAX_AUDIT_LOG_DATA_TEXT)]),
+      ),
+    },
+  });
+
+  it('the limits per entry are tight: one entry stays well below a part', () => {
+    expect(value(appendAuditLog([], big(0)))).toHaveLength(1);
+    expect(
+      appendAuditLog([], { ...e, data: { json: 'y'.repeat(MAX_AUDIT_LOG_JSON + 1) } }),
+    ).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+    expect(
+      appendAuditLog([], { ...e, data: { k: 'z'.repeat(MAX_AUDIT_LOG_DATA_TEXT + 1) } }),
+    ).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+    expect(MAX_AUDIT_LOG_CHARS).toBeLessThan(MAX_STATE_PART_CHARS / 2);
+  });
+
+  it('a log full by characters is refused (not dropped), the state still saves, rotation frees room', async () => {
+    const one = big(0);
+    const per = auditLogChars([one]);
+    const n = Math.floor(MAX_AUDIT_LOG_CHARS / per);
+    const logs = Array.from({ length: n }, (_, i) => big(i));
+    expect(logs.length).toBeLessThan(MAX_AUDIT_LOG);
+    expect(auditLogChars(logs)).toBeLessThanOrEqual(MAX_AUDIT_LOG_CHARS);
+    expect(appendAuditLog(logs, big(n))).toEqual({ ok: false, reason: 'too-large' });
+    // the full log does not block the save of the state
+    const s = { ...stateOf(130), logs };
+    const store = new MemoryStore();
+    value(await saveState(store, s));
+    sameState((await loaded(store)).state, s);
+    // rotation: the oldest go to the archive, nothing is lost, appending works again
+    const r = value(rotateAuditLog(logs, 100));
+    expect(r.logs).toHaveLength(100);
+    expect(r.archived).toHaveLength(n - 100);
+    expect([...r.archived, ...r.logs]).toEqual(logs);
+    expect(value(appendAuditLog(r.logs, big(n)))).toHaveLength(101);
+  });
+
+  it('an over-full part is refused when serialized, with a code', () => {
+    const per = auditLogChars([big(0)]);
+    const n = Math.floor(MAX_AUDIT_LOG_CHARS / per) + 2;
+    const s = { ...stateOf(131), logs: Array.from({ length: n }, (_, i) => big(i)) };
+    expect(serializeParts(s)).toEqual({ ok: false, reason: 'too-large' });
+  });
+
+  it('rotateAuditLog: keep counts from the end, never deletes, bad numbers are refused', () => {
+    const logs = Array.from({ length: 10 }, (_, i) => ({ ...e, text: `E${i}` }));
+    expect(value(rotateAuditLog(logs, 10))).toEqual({ logs, archived: [] });
+    expect(value(rotateAuditLog(logs, 50))).toEqual({ logs, archived: [] });
+    const r = value(rotateAuditLog(logs, 3));
+    expect(r.logs.map((x) => x.text)).toEqual(['E7', 'E8', 'E9']);
+    expect(r.archived.map((x) => x.text)).toEqual(['E0', 'E1', 'E2', 'E3', 'E4', 'E5', 'E6']);
+    expect(value(rotateAuditLog(logs, 0)).archived).toHaveLength(10);
+    for (const bad of [-1, 1.5, NaN, Infinity]) expect(rotateAuditLog(logs, bad).ok).toBe(false);
+    expect(logs).toHaveLength(10); // the input is untouched
+  });
+});
+
+describe('records of the other modules as log entries (B4)', () => {
+  const book0 = () => {
+    let b = emptyLegalFormBook();
+    b = value(
+      addCustomForm(
+        b,
+        {
+          key: 'muster-form',
+          label: 'Muster Form',
+          checkType: 'C',
+          registerLookup: false,
+          reason: 'Test',
+        },
+        TODAY,
+      ),
+    );
+    return b;
+  };
+  const roundTrip = (entry: AuditLogEntry, record: unknown) => {
+    expect(entry.data?.json).toBeTypeOf('string');
+    expect(entry.text.length).toBeLessThanOrEqual(MAX_AUDIT_LOG_TEXT);
+    expect(auditRecordOf(entry)).toEqual({ ok: true, value: JSON.parse(JSON.stringify(record)) });
+    // survives a save and a load of the state
+    return entry;
+  };
+
+  it('FormChange, QuestionLog, removal and withdrawal are stored losslessly and survive save and load', async () => {
+    const book = book0();
+    const ch = value(
+      changeCustomForm(
+        book,
+        'muster-form',
+        { label: 'Neu "Ü" \\ x' },
+        TODAY,
+        'Grund mit "Anführungszeichen" und Ü',
+      ),
+    );
+    const q = value(
+      resolveLegalFormQuestion(
+        ch.book,
+        { text: 'musterform gesellschaft' },
+        { action: 'zuordnen', formKey: 'muster-form' },
+        TODAY,
+        'Schreibweise der Quelle',
+      ),
+    );
+    const rm = value(removeCustomForm(q.book, 'muster-form', []));
+    const withState = Array.from({ length: 50 }, (_, i) => stateOf(140 + i)).find(
+      (x) => x.decisions.decisions.length > 0,
+    )!;
+    const d = withState.decisions.decisions[0]!;
+    const wd = value(withdrawDecision(withState.decisions.decisions, d, TODAY, 'Zurückgenommen'));
+
+    let logs: AuditLogEntry[] = [];
+    for (const [entry, record] of [
+      [value(logFormChange(ch.change)), ch.change],
+      [value(logQuestion(q.log)), q.log],
+      [
+        value(logFormRemoval(rm, TODAY)),
+        {
+          removed: rm.removed,
+          removedAliases: rm.removedAliases,
+          freedSpellings: rm.freedSpellings,
+        },
+      ],
+      [value(logWithdraw(wd.log)), wd.log],
+    ] as const) {
+      logs = value(appendAuditLog(logs, roundTrip(entry, record)));
+    }
+    expect(logs.map((l) => l.kind)).toEqual([
+      'form-change',
+      'form-question',
+      'form-removed',
+      'decision-withdrawn',
+    ]);
+    const store = new MemoryStore();
+    const s = { ...stateOf(150), logs };
+    value(await saveState(store, s));
+    const back = (await loaded(store)).state.logs;
+    expect(back).toEqual(logs);
+    expect(auditRecordOf(back[0]!)).toEqual({
+      ok: true,
+      value: JSON.parse(JSON.stringify(ch.change)),
+    });
+    expect(auditRecordOf(back[3]!)).toEqual({
+      ok: true,
+      value: JSON.parse(JSON.stringify(wd.log)),
+    });
+  });
+
+  it('the serialization is canonical: key order of the record does not matter', () => {
+    const c = value(
+      changeCustomForm(book0(), 'muster-form', { registerLookup: true }, TODAY, 'Grund'),
+    ).change;
+    const reordered = {
+      reason: c.reason,
+      after: c.after,
+      before: c.before,
+      changedOn: c.changedOn,
+      formKey: c.formKey,
+    };
+    expect(value(logFormChange(c))).toEqual(value(logFormChange(reordered as typeof c)));
+  });
+
+  it('a DEL character in a reason is escaped, not refused: the record stays lossless', () => {
+    const c = value(
+      changeCustomForm(book0(), 'muster-form', { registerLookup: true }, TODAY, 'Grund'),
+    ).change;
+    const odd = { ...c, reason: 'a\u007fb\u0001c' };
+    const entry = value(logFormChange(odd));
+    expect(auditRecordOf(entry)).toEqual({ ok: true, value: odd });
+  });
+
+  it('upper bounds: a record over MAX_AUDIT_LOG_JSON is refused (never cut), bad input is a code, never a throw', () => {
+    const c = value(
+      changeCustomForm(book0(), 'muster-form', { registerLookup: true }, TODAY, 'Grund'),
+    ).change;
+    expect(logFormChange({ ...c, reason: 'r'.repeat(MAX_AUDIT_LOG_JSON) })).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+    expect(logFormChange({ ...c, changedOn: 'x' }).ok).toBe(false);
+    for (const bad of [null, undefined, 5, 'x', []]) {
+      expect(() => logFormChange(bad as never)).not.toThrow();
+      expect(logFormChange(bad as never).ok).toBe(false);
+      expect(logQuestion(bad as never).ok).toBe(false);
+      expect(logWithdraw(bad as never).ok).toBe(false);
+      expect(logFormRemoval(bad as never, TODAY).ok).toBe(false);
+    }
+    expect(auditRecordOf(e0())).toEqual({ ok: false, reason: 'bad-response' });
+    function e0(): AuditLogEntry {
+      return { at: TODAY, kind: 'import', text: 'x' };
+    }
   });
 });
 

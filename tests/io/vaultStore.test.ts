@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { createVault, memoryEnvironment, type Vault, type VaultEnvironment } from 'local-vault';
 import { GWG_VAULT_CONFIG, startStore, vaultDocumentStore } from '../../src/io/vaultStore.ts';
 import {
@@ -210,5 +211,74 @@ describe('state over the vault (end to end)', () => {
     const l = value(await loadState(store));
     expect(l?.recoveredFrom?.generation).toBe(2);
     expect(l?.state.mandates).toEqual(A.mandates);
+  });
+});
+
+describe('exclusive lock of the store (B1)', () => {
+  /** A stand-in for `navigator.locks`: exclusive requests of one name run one after the other. */
+  const fakeLocks = () => {
+    const names: string[] = [];
+    const tails = new Map<string, Promise<unknown>>();
+    const request = (name: string, options: { mode: string }, fn: () => Promise<unknown>) => {
+      names.push(`${name}:${options.mode}`);
+      const run = (tails.get(name) ?? Promise.resolve()).then(fn);
+      tails.set(
+        name,
+        run.catch(() => undefined),
+      );
+      return run;
+    };
+    return { names, locks: { request } };
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('uses the Web Lock "gwg-store" (exclusive) for saveState and startStore', async () => {
+    const { names, locks } = fakeLocks();
+    vi.stubGlobal('navigator', { locks });
+    const vault = await openVault();
+    const { store } = value(await startStore(vault));
+    value(await saveState(store, randomState(rng(200), 3)));
+    expect(names).toEqual(['gwg-store:exclusive', 'gwg-store:exclusive']);
+  });
+
+  it('two stores on the same vault, 30 random parallel saves: one wins, the other is stale, no state is lost', async () => {
+    const { locks } = fakeLocks();
+    vi.stubGlobal('navigator', { locks });
+    const rnd = rng(31);
+    for (let run = 0; run < 30; run++) {
+      const env = memoryEnvironment();
+      const t1 = vaultDocumentStore(await openVault(env));
+      const t2 = vaultDocumentStore(await openVault(env));
+      value(await saveState(t1, randomState(rng(run), 3)));
+      const g = value(await loadState(t1))!.state.generation;
+      const A = randomState(rng(1000 + run), 3);
+      const B = randomState(rng(2000 + run), 3);
+      const wait = async (n: number) => {
+        for (let i = 0; i < n; i++) await Promise.resolve();
+      };
+      const [ra, rb] = await Promise.all([
+        wait(Math.floor(rnd() * 30)).then(() => saveState(t1, A, { expectedGeneration: g })),
+        wait(Math.floor(rnd() * 30)).then(() => saveState(t2, B, { expectedGeneration: g })),
+      ]);
+      expect([ra.ok, rb.ok].filter(Boolean)).toHaveLength(1);
+      expect(ra.ok ? rb : ra).toEqual({ ok: false, reason: 'stale-state' });
+      const l = value(await loadState(t1))!;
+      expect(l.recoveredFrom).toBeNull();
+      expect(l.state.generation).toBe(g + 1);
+      expect(l.state.mandates).toEqual((ra.ok ? A : B).mandates);
+    }
+  }, 120_000);
+
+  it('without Web Locks it falls back to a queue inside the tab (other tabs are not covered)', async () => {
+    vi.stubGlobal('navigator', {});
+    const env = memoryEnvironment();
+    const store = vaultDocumentStore(await openVault(env));
+    const g = 0;
+    const rs = await Promise.all([
+      saveState(store, randomState(rng(1), 2), { expectedGeneration: g }),
+      saveState(store, randomState(rng(2), 2), { expectedGeneration: g }),
+    ]);
+    expect(rs.filter((r) => r.ok)).toHaveLength(1);
+    expect(rs.find((r) => !r.ok)).toEqual({ ok: false, reason: 'stale-state' });
   });
 });
