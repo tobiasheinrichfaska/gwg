@@ -1,8 +1,8 @@
 import {
+  MAX_DECISION_FILE_CHARS,
   MAX_DECISIONS,
   MAX_DEPENDS_ON,
   MAX_FINGERPRINT_LENGTH,
-  MAX_IMPORT_CHARS,
   MAX_KIND_LENGTH,
   MAX_KIND_RULES,
   MAX_PERSON_KEY_LENGTH,
@@ -22,7 +22,9 @@ import { isDateKey } from './time.ts';
  * relation. A decision therefore belongs to (person A, person B, relation text) WITHOUT a mandate; the same
  * relation in two mandates is one decision. A relation whose text maps to a core role is always accepted and
  * can never be ignored. Everything else needs a human decision, which goes stale when a person or the text
- * changes (never reused silently, never deleted silently). Nothing here guesses.
+ * changes (never reused silently, never deleted silently). Nothing here guesses; in doubt a relation stays OPEN.
+ *
+ * Callers must validate their lists first: a `null` entry in `relations`, `decisions` or `rules` throws a TypeError.
  */
 
 /** Stable person identifier: 'datev:<id>' for a worker addressee, else 'name:<surname>|<firstname>|<birth>[|m:<mandate>]'. */
@@ -57,6 +59,8 @@ export interface RelevanceDecision {
   decidedOn: DateKey;
   reason?: string;
   fingerprint: string;
+  /** Explicit confirmation of a 'nicht-relevant' decision on a caution text (`isCautionKind`); without it the decision is never applied. */
+  confirmed?: boolean;
   /** Persons whose data the decision depends on (default [from, to]; for beneficial-owner chains the path persons). */
   dependsOn: PersonKey[];
 }
@@ -71,12 +75,23 @@ export interface KindRule {
   confirmed: boolean;
 }
 
+/** Why a relation stays open: unknown role text, stale decision, unknown person, ambiguous person key, unconfirmed caution decision, relation of a person to itself. */
+export type OpenReason =
+  | 'unbekannte-rolle'
+  | 'veraltet'
+  | 'unbekannte-person'
+  | 'mehrdeutige-person'
+  | 'unbestaetigt'
+  | 'selbstbeziehung';
+
 export interface Resolved {
   accepted: { relation: Relation; role: PersonRole; by: 'rolle' | 'entscheidung' }[];
   ignored: { relation: Relation; by: 'entscheidung' | 'regel'; kind: string }[];
-  open: { relation: Relation; reason: 'unbekannte-rolle' | 'veraltet' | 'unbekannte-person' }[];
-  /** Normalized kind -> number of relations hidden by the rule of that kind (rule hits only). */
+  open: { relation: Relation; reason: OpenReason }[];
+  /** Normalized kind -> number of relations hidden by the rule of that kind (rule hits only). Prototype-free object. */
   ruleCounts: Record<string, number>;
+  /** Every decision whose persons or fingerprint no longer fit (also 'person-fehlt'); nothing stays unseen. */
+  stale: StaleDecision[];
 }
 
 export interface StaleDecision {
@@ -115,14 +130,30 @@ export function coreRoleOf(kind: string): PersonRole | null {
   return personRoleOf(kind) ?? coreIndex.get(normalizeKind(kind)) ?? null;
 }
 
-const cautionTerms = RULE_CAUTION_KINDS.map(normalizeName).filter((t) => t !== '');
-/** Role texts on the caution list: a rule for them needs a confirmation. */
+const compact = (n: string) => n.replace(/ /g, '');
+const cautionTerms = [...new Set(RULE_CAUTION_KINDS.map(normalizeName).filter((t) => t !== ''))];
+// every core role name and alias; up to 3 letters ('gv', 'ges', 'bti', 'wb') only as a whole word, else as a substring
+const coreTerms = [...coreIndex.keys()].filter((t) => t !== '');
+const coreShort = new Set(coreTerms.filter((t) => t.length <= 3));
+const coreLong = coreTerms.filter((t) => t.length > 3);
+/**
+ * Role texts that could be a core role or hold influence: a rule or a 'not relevant' decision for them needs a
+ * confirmation. True if the normalized text contains a term of `RULE_CAUTION_KINDS` or ANY core role alias
+ * (substring, also with the spaces removed; aliases up to 3 letters as a whole word).
+ */
 export const isCautionKind = (kind: string): boolean => {
   const n = normalizeKind(kind);
-  return cautionTerms.some((t) => n.includes(t));
+  const c = compact(n);
+  if (cautionTerms.some((t) => n.includes(t) || c.includes(compact(t)))) return true;
+  if (coreLong.some((t) => n.includes(t) || c.includes(compact(t)))) return true;
+  return n.split(' ').some((w) => coreShort.has(w));
 };
 
-/** Stable key of a person. Without a DATEV id and without a birth date the mandate number is added: two people are never merged. */
+/**
+ * Stable key of a person. Without a DATEV id and without a birth date the mandate number is added. The key alone
+ * does NOT keep two people apart (father and son of the same name and no birth date in one mandate, or two people
+ * of the same name and birth year, get the same key): use `buildPersonKeys`, which reports such collisions.
+ */
 export function personKeyOf(input: {
   datevId?: string | null;
   surname: string;
@@ -137,23 +168,87 @@ export function personKeyOf(input: {
   return birth === null ? `${base}|m:${input.mandateId ?? ''}` : base;
 }
 
-const segmentOf = (p: PersonIdentity): string =>
-  `${normalizeName(String(p.surname))}|${normalizeName(String(p.firstname))}|${p.birth ?? ''}`;
+/** Per-call memo of the normalization work (relations repeat the same persons and texts many times). */
+interface Memo {
+  seg: Map<PersonIdentity, string>;
+  kind: Map<string, string>;
+}
+const newMemo = (): Memo => ({ seg: new Map(), kind: new Map() });
+const kindOf = (kind: string, memo?: Memo): string => {
+  if (!memo) return normalizeKind(kind);
+  let n = memo.kind.get(kind);
+  if (n === undefined) memo.kind.set(kind, (n = normalizeKind(kind)));
+  return n;
+};
+const segmentOf = (p: PersonIdentity, memo?: Memo): string => {
+  const hit = memo?.seg.get(p);
+  if (hit !== undefined) return hit;
+  const s = `${normalizeName(String(p.surname))}|${normalizeName(String(p.firstname))}|${p.birth ?? ''}`;
+  memo?.seg.set(p, s);
+  return s;
+};
+
+export interface PersonSource {
+  /** Identifies the source record; entries with the same non-empty id are ONE record (default: each entry is its own record). */
+  recordId?: string;
+  datevId?: string | null;
+  surname: string;
+  firstname?: string;
+  birth?: PartialDate;
+  mandateId?: string;
+}
+
+export interface PersonKeys {
+  /** One key per input entry, same order. */
+  keys: PersonKey[];
+  /** Keys that stand for more than one source record: relations on them stay open ('mehrdeutige-person'), never merged, never ignored. */
+  ambiguous: Set<PersonKey>;
+}
+
+/**
+ * Keys for a list of person records plus the collisions: a key shared by several different records is ambiguous
+ * unless it is safe to treat them as one person: the same DATEV id with the same name and birth date, or a name key
+ * with a COMPLETE birth date (YYYY-MM-DD). Year-only or missing birth dates are never enough to call two records
+ * the same person (without a birth date the key holds the mandate number, so only same-mandate records collide).
+ * The same person in two mandates with only a birth year therefore shows up as ambiguous: complete the date.
+ */
+export function buildPersonKeys(persons: readonly PersonSource[]): PersonKeys {
+  const keys = persons.map((p) => personKeyOf(p));
+  const records = new Map<PersonKey, Set<string>>();
+  const idents = new Map<PersonKey, Set<string>>();
+  persons.forEach((p, i) => {
+    const k = keys[i] as PersonKey;
+    const rid = p.recordId !== undefined && p.recordId !== '' ? `r:${p.recordId}` : `i:${i}`;
+    const recs = records.get(k) ?? new Set<string>();
+    records.set(k, recs.add(rid));
+    const id = { surname: p.surname, firstname: p.firstname ?? '', birth: p.birth ?? null };
+    const ids = idents.get(k) ?? new Set<string>();
+    idents.set(k, ids.add(segmentOf(id)));
+  });
+  const ambiguous = new Set<PersonKey>();
+  for (const [k, recs] of records) {
+    if (k.startsWith('datev:')) {
+      if ((idents.get(k)?.size ?? 0) > 1) ambiguous.add(k); // same id, different name or birth date
+    } else if (recs.size > 1 && !/\|\d{4}-\d{2}-\d{2}$/.test(k)) ambiguous.add(k);
+  }
+  return { keys, ambiguous };
+}
 
 /** Deterministic fingerprint over the relation text and the identity fields of all `dependsOn` persons (in that order); null if one person is unknown. */
 export function fingerprintOf(
   kind: string,
   dependsOn: readonly PersonKey[],
   identities: Readonly<Record<PersonKey, PersonIdentity>>,
+  memo?: Memo,
 ): string | null {
   const segs: string[] = [];
   for (const k of dependsOn) {
     if (!has(identities, k)) return null;
     const p = identities[k];
     if (!p) return null;
-    segs.push(segmentOf(p));
+    segs.push(segmentOf(p, memo));
   }
-  return ['v1', normalizeKind(kind), ...segs].join(';');
+  return ['v1', kindOf(kind, memo), ...segs].join(';');
 }
 
 const decisionKey = (from: string, to: string, nk: string) => JSON.stringify([from, to, nk]);
@@ -170,7 +265,11 @@ function cleanReason(reason: string | undefined): Result<string | undefined> {
 const validKey = (k: unknown): k is string =>
   typeof k === 'string' && k !== '' && k.length <= MAX_PERSON_KEY_LENGTH && !hasControl(k);
 
-/** Creates a validated decision. Relevant needs `asRole`; a relation with a core role cannot be decided (it is always accepted). */
+/**
+ * Creates a validated decision. Relevant needs `asRole`; a relation with a core role cannot be decided (it is always
+ * accepted); a relation of a person to itself is refused. 'nicht-relevant' on a caution text (`isCautionKind`)
+ * needs `confirmed = true` (else `needs-confirmation`).
+ */
 export function decide(
   relation: Relation,
   relevance: Relevance,
@@ -179,6 +278,7 @@ export function decide(
   reason: string | undefined,
   identities: Readonly<Record<PersonKey, PersonIdentity>>,
   dependsOn?: readonly PersonKey[],
+  confirmed = false,
 ): Result<RelevanceDecision> {
   if (!isDateKey(today)) return fail('bad-date');
   if (!isRecord(relation) || !validKey(relation.from) || !validKey(relation.to))
@@ -186,10 +286,14 @@ export function decide(
   if (typeof relation.kind !== 'string') return fail('bad-decision');
   const nk = normalizeKind(relation.kind);
   if (nk === '' || nk.length > MAX_KIND_LENGTH) return fail('bad-decision');
+  if (relation.from === relation.to) return fail('bad-decision'); // a person is not related to itself
   if (relation.role !== null || coreRoleOf(relation.kind) !== null) return fail('bad-decision');
   if (relevance !== 'relevant' && relevance !== 'nicht-relevant') return fail('bad-decision');
   if (relevance === 'relevant' ? !isRole(asRole) : asRole !== undefined)
     return fail('bad-decision');
+  if (typeof confirmed !== 'boolean') return fail('bad-decision');
+  if (relevance === 'nicht-relevant' && isCautionKind(nk) && !confirmed)
+    return fail('needs-confirmation');
   const r = cleanReason(reason);
   if (!r.ok) return r;
   const deps = dependsOn === undefined ? [relation.from, relation.to] : [...dependsOn];
@@ -214,6 +318,7 @@ export function decide(
     decidedOn: today,
     ...(r.value !== undefined && { reason: r.value }),
     fingerprint,
+    ...(confirmed && relevance === 'nicht-relevant' && { confirmed: true }),
     dependsOn: unique,
   });
 }
@@ -250,10 +355,18 @@ export function makeRule(
 
 /**
  * Sorts every relation into exactly one of accepted / ignored / open (one output entry per input relation).
+ * 0. A relation of a person to itself -> open 'selbstbeziehung'; a person whose key is in `ambiguous`
+ *    (`buildPersonKeys`) -> open 'mehrdeutige-person'.
  * 1. A core role (relation.role, or the text maps to one) is always accepted.
- * 2. Unknown role: a person missing from `identities` -> open 'unbekannte-person'; then the single decision
- *    (only valid with a matching fingerprint, else open 'veraltet'); then a rule (a caution text only if
- *    confirmed); else open 'unbekannte-rolle'.
+ * 2. Unknown role: a person missing from `identities` -> open 'unbekannte-person'; then the single decision for
+ *    (from, to, text) (only valid with a matching fingerprint, else open 'veraltet'; a 'nicht-relevant' decision on a
+ *    caution text without `confirmed` -> open 'unbestaetigt'); a decision of the SAME pair with another text whose own
+ *    relation is gone (text changed) -> open 'veraltet'; a stale decision with the same text that shares a person
+ *    and has a missing person (person renamed, key changed) -> open 'veraltet'; only then a rule (a caution text
+ *    only if confirmed); else open 'unbekannte-rolle'.
+ * Without a DATEV id a renamed person cannot be matched to the old decision automatically: the old decision shows
+ * up in `stale` and the relation is clarified again. If BOTH persons of a pair were renamed at once, no shared
+ * person is left to connect them and a rule may apply (known limit).
  * If a decision key appears twice in the input, the last one counts (the file reader refuses duplicates).
  */
 export function resolveRelations(
@@ -261,14 +374,53 @@ export function resolveRelations(
   identities: Readonly<Record<PersonKey, PersonIdentity>>,
   decisions: readonly RelevanceDecision[],
   rules: readonly KindRule[],
+  ambiguous: ReadonlySet<PersonKey> = new Set(),
 ): Resolved {
-  const out: Resolved = { accepted: [], ignored: [], open: [], ruleCounts: {} };
+  const out: Resolved = {
+    accepted: [],
+    ignored: [],
+    open: [],
+    ruleCounts: Object.create(null) as Record<string, number>,
+    stale: [],
+  };
+  const memo = newMemo();
+  const cautionMemo = new Map<string, boolean>();
+  const caution = (nk: string): boolean => {
+    let c = cautionMemo.get(nk);
+    if (c === undefined) cautionMemo.set(nk, (c = isCautionKind(nk)));
+    return c;
+  };
+  out.stale = staleDecisions(decisions, identities, memo);
   const byKey = new Map<string, RelevanceDecision>();
-  for (const d of decisions) byKey.set(decisionKey(d.from, d.to, d.kind), d);
+  const byPair = new Map<string, RelevanceDecision[]>();
+  for (const d of decisions) {
+    byKey.set(decisionKey(d.from, d.to, d.kind), d);
+    const pk = JSON.stringify([d.from, d.to]);
+    const list = byPair.get(pk);
+    if (list) list.push(d);
+    else byPair.set(pk, [d]);
+  }
+  const present = new Set<string>();
+  for (const r of relations) present.add(decisionKey(r.from, r.to, kindOf(r.kind, memo)));
+  const staleByKind = new Map<string, RelevanceDecision[]>();
+  for (const s of out.stale)
+    if (s.why === 'person-fehlt') {
+      const list = staleByKind.get(s.decision.kind);
+      if (list) list.push(s.decision);
+      else staleByKind.set(s.decision.kind, [s.decision]);
+    }
   const byKind = new Map<string, KindRule>();
   for (const r of rules) byKind.set(r.kind, r);
 
   for (const relation of relations) {
+    if (relation.from === relation.to) {
+      out.open.push({ relation, reason: 'selbstbeziehung' });
+      continue;
+    }
+    if (ambiguous.has(relation.from) || ambiguous.has(relation.to)) {
+      out.open.push({ relation, reason: 'mehrdeutige-person' });
+      continue;
+    }
     const role = relation.role ?? coreRoleOf(relation.kind);
     if (role !== null) {
       out.accepted.push({ relation, role, by: 'rolle' });
@@ -278,23 +430,41 @@ export function resolveRelations(
       out.open.push({ relation, reason: 'unbekannte-person' });
       continue;
     }
-    const nk = normalizeKind(relation.kind);
+    const nk = kindOf(relation.kind, memo);
     const d = byKey.get(decisionKey(relation.from, relation.to, nk));
     if (d) {
-      const now = fingerprintOf(relation.kind, d.dependsOn, identities);
+      const now = fingerprintOf(relation.kind, d.dependsOn, identities, memo);
       if (now === null || now !== d.fingerprint) {
         out.open.push({ relation, reason: 'veraltet' });
       } else if (d.relevance === 'relevant' && d.asRole !== undefined) {
         out.accepted.push({ relation, role: d.asRole, by: 'entscheidung' });
       } else if (d.relevance === 'nicht-relevant') {
-        out.ignored.push({ relation, by: 'entscheidung', kind: nk });
+        if (caution(nk) && d.confirmed !== true)
+          out.open.push({ relation, reason: 'unbestaetigt' });
+        else out.ignored.push({ relation, by: 'entscheidung', kind: nk });
       } else {
         out.open.push({ relation, reason: 'veraltet' }); // relevant without a role: unusable record
       }
       continue;
     }
+    // no decision under this text: a decision of the same pair under a text that no relation carries any more
+    const orphan = (byPair.get(JSON.stringify([relation.from, relation.to])) ?? []).some(
+      (x) => !present.has(decisionKey(x.from, x.to, x.kind)),
+    );
+    // a decision with the same text that lost a person (rename) and shares a person with this relation
+    const renamed = (staleByKind.get(nk) ?? []).some(
+      (x) =>
+        x.from === relation.from ||
+        x.from === relation.to ||
+        x.to === relation.from ||
+        x.to === relation.to,
+    );
+    if (orphan || renamed) {
+      out.open.push({ relation, reason: 'veraltet' });
+      continue;
+    }
     const rule = byKind.get(nk);
-    if (rule && rule.relevance === 'nicht-relevant' && (rule.confirmed || !isCautionKind(nk))) {
+    if (rule && rule.relevance === 'nicht-relevant' && (rule.confirmed || !caution(nk))) {
       out.ignored.push({ relation, by: 'regel', kind: nk });
       out.ruleCounts[nk] = (out.ruleCounts[nk] ?? 0) + 1;
       continue;
@@ -308,6 +478,7 @@ export function resolveRelations(
 export function staleDecisions(
   decisions: readonly RelevanceDecision[],
   identities: Readonly<Record<PersonKey, PersonIdentity>>,
+  memo: Memo = newMemo(),
 ): StaleDecision[] {
   const out: StaleDecision[] = [];
   for (const decision of decisions) {
@@ -316,12 +487,12 @@ export function staleDecisions(
       out.push({ decision, why: 'person-fehlt', persons: missing });
       continue;
     }
-    const now = fingerprintOf(decision.kind, decision.dependsOn, identities);
+    const now = fingerprintOf(decision.kind, decision.dependsOn, identities, memo);
     if (now === decision.fingerprint) continue;
     const old = decision.fingerprint.split(';').slice(2);
     const changed = decision.dependsOn.filter((k, i) => {
       const p = identities[k];
-      return !p || segmentOf(p) !== old[i];
+      return !p || segmentOf(p, memo) !== old[i];
     });
     out.push({
       decision,
@@ -365,6 +536,7 @@ export function serializeDecisions(
     decidedOn: x.decidedOn,
     ...(x.reason !== undefined && { reason: x.reason }),
     fingerprint: x.fingerprint,
+    ...(x.confirmed === true && { confirmed: true }),
     dependsOn: [...x.dependsOn],
   }));
   const r = sortBy(rules, (x) => x.kind).map((x) => ({
@@ -397,12 +569,14 @@ function readDecision(v: unknown): Result<RelevanceDecision> {
       'decidedOn',
       'reason',
       'fingerprint',
+      'confirmed',
       'dependsOn',
     ])
   )
     return fail('bad-decision');
-  const { from, to, kind, relevance, asRole, decidedOn, fingerprint, dependsOn } = v;
-  if (!validKey(from) || !validKey(to)) return fail('bad-decision');
+  const { from, to, kind, relevance, asRole, decidedOn, fingerprint, dependsOn, confirmed } = v;
+  if (confirmed !== undefined && typeof confirmed !== 'boolean') return fail('bad-decision');
+  if (!validKey(from) || !validKey(to) || from === to) return fail('bad-decision');
   if (typeof kind !== 'string' || kind === '' || kind.length > MAX_KIND_LENGTH)
     return fail('bad-decision');
   if (kind !== normalizeKind(kind) || coreRoleOf(kind) !== null) return fail('bad-decision');
@@ -436,6 +610,7 @@ function readDecision(v: unknown): Result<RelevanceDecision> {
     decidedOn,
     ...(r.value !== undefined && { reason: r.value }),
     fingerprint,
+    ...(confirmed === true && relevance === 'nicht-relevant' && { confirmed: true }),
     dependsOn: deps,
   });
 }
@@ -469,7 +644,7 @@ function readRule(v: unknown): Result<KindRule> {
 export function parseDecisions(input: unknown): Result<DecisionFile> {
   let data = input;
   if (typeof input === 'string') {
-    if (input.length > MAX_IMPORT_CHARS) return fail('too-large');
+    if (input.length > MAX_DECISION_FILE_CHARS) return fail('too-large');
     try {
       data = JSON.parse(input);
     } catch {

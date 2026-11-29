@@ -1,6 +1,10 @@
 import {
   decide,
+  buildPersonKeys,
   fingerprintOf,
+  isCautionKind,
+  MAX_DECISION_FILE_CHARS,
+  MAX_DECISIONS,
   makeRule,
   parseDecisions,
   personKeyOf,
@@ -158,9 +162,9 @@ describe('resolveRelations', () => {
       i[kH] = { ...husband, birth: '1971-03-04' };
       expect(resolveRelations([r], i, [make()], []).open[0]?.reason).toBe('veraltet');
     });
-    it('a changed relation text is a different decision key: open unbekannte-rolle', () => {
+    it('a changed relation text: the old decision of the pair is orphaned, the relation is open veraltet', () => {
       const res = resolveRelations([rel(kH, kW, 'Lebensgefährtin')], ids(), [make()], []);
-      expect(res.open[0]?.reason).toBe('unbekannte-rolle');
+      expect(res.open[0]?.reason).toBe('veraltet');
     });
     it('a tampered fingerprint is stale', () => {
       const d = { ...make(), fingerprint: 'v1;ehefrau;x|y|' };
@@ -284,7 +288,8 @@ describe('resolveRelations', () => {
       expect(seen.size).toBe(new Set(relations).size);
       for (const x of res.ignored) expect(x.relation.role).toBeNull();
       for (const r of relations)
-        if (r.role !== null) expect(res.accepted.filter((a) => a.relation === r)).toHaveLength(1);
+        if (r.role !== null && r.from !== r.to)
+          expect(res.accepted.filter((a) => a.relation === r)).toHaveLength(1);
     }
   });
 });
@@ -483,4 +488,294 @@ describe('serialization', () => {
         ).toBe(decisions.length + rules.length);
     }
   });
+});
+
+describe('audit round: caution texts', () => {
+  const risky = [
+    'Gesellschafterin',
+    'Nicht Gesellschafter',
+    'Ehegatte und Gesellschafter',
+    'Mitgesellschafter',
+    'Gesellschafter 50%',
+    'Inhaberin',
+    'Wirtschaftlich berechtigte Person',
+    'Wirtschaftlich Berechtigter (WB)',
+    'Gesetzl. Vertreter',
+    'Kommanditist',
+    'Komplementär',
+    'Treuhänder',
+    'GV Stellvertreter',
+  ];
+  it('a rule on a role-like text needs the confirmation', () => {
+    for (const k of risky) {
+      expect(isCautionKind(k), k).toBe(true);
+      expect(makeRule(k, TODAY, undefined, false), k).toEqual({
+        ok: false,
+        reason: 'needs-confirmation',
+      });
+      expect(makeRule(k, TODAY, undefined, true).ok, k).toBe(true);
+    }
+  });
+  it('spaces inside a stem do not hide it', () => {
+    expect(isCautionKind('Treu händer')).toBe(true);
+    expect(isCautionKind('Kommandit ist')).toBe(true);
+  });
+  it('real non-core texts stay hideable without confirmation', () => {
+    for (const k of ['Ehefrau', 'Bekannter', 'Rechtsanwalt', 'Schwager', 'Angestellter']) {
+      expect(isCautionKind(k), k).toBe(false);
+      expect(makeRule(k, TODAY, undefined, false).ok, k).toBe(true);
+    }
+  });
+  it('an unconfirmed rule record is never applied to a caution text', () => {
+    const r = rel(kH, kW, 'Gesellschafterin');
+    const rule: KindRule = {
+      kind: 'gesellschafterin',
+      relevance: 'nicht-relevant',
+      decidedOn: TODAY,
+      confirmed: false,
+    };
+    expect(resolveRelations([r], ids(), [], [rule]).open[0]?.reason).toBe('unbekannte-rolle');
+    expect(resolveRelations([r], ids(), [], [{ ...rule, confirmed: true }]).ignored).toHaveLength(
+      1,
+    );
+  });
+  it('decide() with nicht-relevant on a caution text needs the confirmation', () => {
+    const r = rel(kH, kW, 'Kommanditist');
+    expect(decide(r, 'nicht-relevant', undefined, TODAY, undefined, ids())).toEqual({
+      ok: false,
+      reason: 'needs-confirmation',
+    });
+    const d = value(
+      decide(r, 'nicht-relevant', undefined, TODAY, undefined, ids(), undefined, true),
+    );
+    expect(d.confirmed).toBe(true);
+    expect(resolveRelations([r], ids(), [d], []).ignored).toHaveLength(1);
+    // relevant needs none
+    expect(decide(r, 'relevant', 'gesellschafter', TODAY, undefined, ids()).ok).toBe(true);
+  });
+  it('resolve never applies an unconfirmed decision record on a caution text', () => {
+    const r = rel(kH, kW, 'Kommanditist');
+    const d = value(
+      decide(r, 'nicht-relevant', undefined, TODAY, undefined, ids(), undefined, true),
+    );
+    const bare: RelevanceDecision = { ...d };
+    delete bare.confirmed;
+    const res = resolveRelations([r], ids(), [bare], []);
+    expect(res.ignored).toEqual([]);
+    expect(res.open[0]?.reason).toBe('unbestaetigt');
+  });
+  it('the confirmation survives the file round trip', () => {
+    const r = rel(kH, kW, 'Kommanditist');
+    const d = value(
+      decide(r, 'nicht-relevant', undefined, TODAY, undefined, ids(), undefined, true),
+    );
+    const back = value(parseDecisions(serializeDecisions([d], [])));
+    expect(back.decisions[0]?.confirmed).toBe(true);
+  });
+  it('a plain decision on Ehefrau needs no confirmation', () => {
+    const r = rel(kH, kW, 'Bekannter');
+    expect(decide(r, 'nicht-relevant', undefined, TODAY, undefined, ids()).ok).toBe(true);
+  });
+});
+
+describe('audit round: decisions lost on rename or text change', () => {
+  const eva = { surname: 'Meier', firstname: 'Eva', birth: null };
+  const boss = { surname: 'Chef', firstname: 'Max', birth: '1970' };
+  const rule: KindRule = {
+    kind: 'bekannter',
+    relevance: 'nicht-relevant',
+    decidedOn: TODAY,
+    confirmed: false,
+  };
+  it('a renamed person: the relation is not hidden by the rule, the old decision is reported', () => {
+    const k1 = personKeyOf({ ...eva, mandateId: '1' });
+    const kb = personKeyOf(boss);
+    const d = value(
+      decide(
+        { from: k1, to: kb, kind: 'Bekannter', role: null },
+        'relevant',
+        'gesellschafter',
+        TODAY,
+        undefined,
+        { [k1]: eva, [kb]: boss },
+      ),
+    );
+    const eva2 = { ...eva, surname: 'Schmidt' };
+    const k2 = personKeyOf({ ...eva2, mandateId: '1' });
+    const res = resolveRelations(
+      [{ from: k2, to: kb, kind: 'Bekannter', role: null }],
+      { [k2]: eva2, [kb]: boss },
+      [d],
+      [rule],
+    );
+    expect(res.ignored).toEqual([]);
+    expect(res.open[0]?.reason).toBe('veraltet');
+    expect(res.stale).toEqual([{ decision: d, why: 'person-fehlt', persons: [k1] }]);
+  });
+  it('a changed relation text does not fall through to a rule on the new text', () => {
+    const k1 = personKeyOf({ ...eva, mandateId: '1' });
+    const kb = personKeyOf(boss);
+    const i = { [k1]: eva, [kb]: boss };
+    const d = value(
+      decide(
+        { from: k1, to: kb, kind: 'Bekannter', role: null },
+        'relevant',
+        'gesellschafter',
+        TODAY,
+        undefined,
+        i,
+      ),
+    );
+    const res = resolveRelations(
+      [{ from: k1, to: kb, kind: 'Bekannter2', role: null }],
+      i,
+      [d],
+      [{ ...rule, kind: 'bekannter2' }],
+    );
+    expect(res.ignored).toEqual([]);
+    expect(res.open[0]?.reason).toBe('veraltet');
+  });
+  it('a second relation of the pair with another still-present text keeps its rule', () => {
+    const k1 = personKeyOf({ ...eva, mandateId: '1' });
+    const kb = personKeyOf(boss);
+    const i = { [k1]: eva, [kb]: boss };
+    const rA = { from: k1, to: kb, kind: 'Bekannter', role: null };
+    const rB = { from: k1, to: kb, kind: 'Nachbar', role: null };
+    const d = value(decide(rA, 'relevant', 'gesellschafter', TODAY, undefined, i));
+    const res = resolveRelations([rA, rB], i, [d], [{ ...rule, kind: 'nachbar' }]);
+    expect(res.accepted).toHaveLength(1);
+    expect(res.ignored).toHaveLength(1);
+  });
+  it('stale lists changed decisions too', () => {
+    const d = value(
+      decide(rel(kH, kW, 'Bekannter'), 'nicht-relevant', undefined, TODAY, undefined, ids()),
+    );
+    const i = ids();
+    i[kW] = { ...wife, surname: 'Neumann' };
+    expect(resolveRelations([], i, [d], []).stale[0]?.why).toBe('geaendert');
+  });
+});
+
+describe('audit round: person keys', () => {
+  it('father and son without birth date in one mandate collide and are reported', () => {
+    const { keys, ambiguous } = buildPersonKeys([
+      { surname: 'Muster', firstname: 'Paul', mandateId: '1', recordId: 'a' },
+      { surname: 'Muster', firstname: 'Paul', mandateId: '1', recordId: 'b' },
+      { surname: 'Muster', firstname: 'Paul', mandateId: '2', recordId: 'c' },
+    ]);
+    expect(keys[0]).toBe(keys[1]);
+    expect(ambiguous.has(keys[0]!)).toBe(true);
+    expect(ambiguous.has(keys[2]!)).toBe(false);
+  });
+  it('same name and birth year: ambiguous; complete birth date or the same record: not', () => {
+    const y = buildPersonKeys([
+      { surname: 'Muster', firstname: 'Paul', birth: '1990' },
+      { surname: 'Muster', firstname: 'Paul', birth: '1990' },
+    ]);
+    expect(y.ambiguous.size).toBe(1);
+    const full = buildPersonKeys([
+      { surname: 'Muster', firstname: 'Paul', birth: '1990-02-03', mandateId: '1' },
+      { surname: 'Muster', firstname: 'Paul', birth: '1990-02-03', mandateId: '2' },
+    ]);
+    expect(full.ambiguous.size).toBe(0);
+    const same = buildPersonKeys([
+      { surname: 'Muster', firstname: 'Paul', mandateId: '1', recordId: 'x' },
+      { surname: 'Muster', firstname: 'Paul', mandateId: '1', recordId: 'x' },
+    ]);
+    expect(same.ambiguous.size).toBe(0);
+  });
+  it('one DATEV id with two different names is ambiguous', () => {
+    const { ambiguous } = buildPersonKeys([
+      { datevId: '7', surname: 'A', firstname: 'B' },
+      { datevId: '7', surname: 'A', firstname: 'B' },
+      { datevId: '8', surname: 'C', firstname: 'D' },
+      { datevId: '8', surname: 'X', firstname: 'D' },
+    ]);
+    expect([...ambiguous]).toEqual(['datev:8']);
+  });
+  it('relations on an ambiguous person stay open, never accepted or ignored', () => {
+    const rules: KindRule[] = [
+      { kind: 'bekannter', relevance: 'nicht-relevant', decidedOn: TODAY, confirmed: true },
+    ];
+    const res = resolveRelations(
+      [rel(kH, kW, 'Bekannter'), rel(kH, kW, 'Ehefrau')],
+      ids(),
+      [],
+      rules,
+      new Set([kW]),
+    );
+    expect(res.open.map((o) => o.reason)).toEqual(['mehrdeutige-person', 'mehrdeutige-person']);
+    expect(res.ignored).toEqual([]);
+    expect(res.accepted).toEqual([]);
+  });
+});
+
+describe('audit round: smaller points', () => {
+  it('ruleCounts has no prototype: a text called constructor counts as a number', () => {
+    const rule: KindRule = {
+      kind: 'constructor',
+      relevance: 'nicht-relevant',
+      decidedOn: TODAY,
+      confirmed: false,
+    };
+    const res = resolveRelations([rel(kH, kW, 'constructor')], ids(), [], [rule]);
+    expect(res.ruleCounts['constructor']).toBe(1);
+    expect(res.ruleCounts['toString']).toBeUndefined();
+  });
+  it('a relation of a person to itself is refused and stays open', () => {
+    expect(
+      decide(rel(kH, kH, 'Bekannter'), 'nicht-relevant', undefined, TODAY, undefined, ids()),
+    ).toEqual({
+      ok: false,
+      reason: 'bad-decision',
+    });
+    const res = resolveRelations([rel(kH, kH, 'Ehefrau')], ids(), [], []);
+    expect(res.open).toEqual([{ relation: rel(kH, kH, 'Ehefrau'), reason: 'selbstbeziehung' }]);
+  });
+  it('a decision file with the maximum number of typical decisions is readable', () => {
+    const path = Array.from({ length: 4 }, (_, i) =>
+      personKeyOf({ datevId: String(i), surname: '' }),
+    );
+    const i: Record<PersonKey, PersonIdentity> = {};
+    path.forEach((k, n) => (i[k] = { surname: `S${n}`, firstname: 'F', birth: '1970' }));
+    const base = value(
+      decide(
+        { from: path[0]!, to: path[1]!, kind: 'Bekannter', role: null },
+        'relevant',
+        'gesellschafter',
+        TODAY,
+        undefined,
+        i,
+        path,
+      ),
+    );
+    const list: RelevanceDecision[] = Array.from({ length: MAX_DECISIONS }, (_, n) => ({
+      ...base,
+      kind: `k${n}`,
+    }));
+    const text = serializeDecisions(list, []);
+    expect(text.length).toBeLessThanOrEqual(MAX_DECISION_FILE_CHARS);
+    expect(
+      value(parseDecisions(text)).decisions.length + value(parseDecisions(text)).rejected.length,
+    ).toBe(MAX_DECISIONS);
+    expect(parseDecisions(' '.repeat(MAX_DECISION_FILE_CHARS + 1))).toEqual({
+      ok: false,
+      reason: 'too-large',
+    });
+  });
+  it('100 000 relations over 42-person paths resolve in a few seconds', () => {
+    const path = Array.from({ length: 42 }, (_, i) =>
+      personKeyOf({ datevId: String(i), surname: '' }),
+    );
+    const i: Record<PersonKey, PersonIdentity> = {};
+    path.forEach((k, n) => (i[k] = { surname: `S${n}`, firstname: 'F', birth: '1970' }));
+    const rels = Array.from({ length: 100_000 }, (_, n) => rel(path[0]!, path[1]!, `Rel${n}`));
+    const decs = rels.map((r) =>
+      value(decide(r, 'relevant', 'gesellschafter', TODAY, undefined, i, path)),
+    );
+    const t0 = Date.now();
+    const res = resolveRelations(rels, i, decs, []);
+    expect(res.accepted).toHaveLength(100_000);
+    expect(Date.now() - t0).toBeLessThan(6000);
+  }, 60_000);
 });

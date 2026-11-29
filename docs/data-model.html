@@ -103,6 +103,7 @@
       <tr><td>MAX_IMPORT_COLUMNS</td><td>100</td><td>meiste Spalten einer CSV-Datei</td></tr>
       <tr><td>MAX_FIELD_LENGTH</td><td>1000</td><td>längstes CSV-Feld (Zeichen); längere Zeilen werden mit <code>too-large</code> abgelehnt</td></tr>
       <tr><td>MAX_DECISIONS</td><td>100000</td><td>meiste Einzelentscheidungen in der Entscheidungsdatei; mehr = <code>too-large</code></td></tr>
+      <tr><td>MAX_DECISION_FILE_CHARS</td><td>60000000</td><td>längster Text der Entscheidungsdatei in Zeichen (passt zu MAX_DECISIONS Einträgen mit bis etwa 10 abhängigen Personen, gemessen eingerückt 36 MB bei 2, 54 MB bei 8 Personen); mehr = <code>too-large</code></td></tr>
       <tr><td>MAX_KIND_RULES</td><td>5000</td><td>meiste Regeln je Beziehungstext in der Entscheidungsdatei; mehr = <code>too-large</code></td></tr>
       <tr><td>MAX_KIND_LENGTH</td><td>200</td><td>längster (normalisierter) Beziehungstext einer Entscheidung oder Regel</td></tr>
       <tr><td>MAX_DEPENDS_ON</td><td>50</td><td>meiste Personen, von denen eine Entscheidung abhängt (Pfadpersonen einer Kette)</td></tr>
@@ -150,7 +151,9 @@
       <tr><td>personKeyOf</td><td>({datevId?, surname, firstname?, birth?, mandateId?}) =&gt; PersonKey</td><td>Stabiler Personenschlüssel: <code>datev:&lt;id&gt;</code> beim Worker-Adressaten, sonst Name|Vorname|Geburtsdatum (normalisiert); ohne Geburtsdatum zusätzlich die Mandantennummer, damit nie zwei Personen zusammenfallen</td></tr>
       <tr><td>normalizeKind, coreRoleOf, isCautionKind</td><td>(text) =&gt; …</td><td>Beziehungstext normalisieren; Kernrolle eines Textes (Alias-Tabelle, auch nach Normalisierung) oder null; Text auf der Vorsicht-Liste</td></tr>
       <tr><td>fingerprintOf</td><td>(kind, dependsOn, identities) =&gt; string | null</td><td>Fingerabdruck <code>v1;Text;Name|Vorname|Geburtsdatum;…</code> aller Pfadpersonen in Reihenfolge; null, wenn eine Person unbekannt ist</td></tr>
-      <tr><td>resolveRelations</td><td>(relations, identities, decisions, rules) =&gt; Resolved</td><td>Sortiert jede Beziehung in genau eine Liste: <code>accepted</code> (Kernrolle immer, <code>by: rolle</code>; oder relevante Entscheidung), <code>ignored</code> (Entscheidung oder Regel; nie bei Kernrolle), <code>open</code> (<code>unbekannte-rolle</code>, <code>veraltet</code> bei nicht passendem Fingerabdruck, <code>unbekannte-person</code>). Reihenfolge: Person bekannt, Einzelentscheidung (nur mit passendem Fingerabdruck), Regel (Vorsicht-Texte nur bestätigt). <code>ruleCounts</code>: Treffer je Regel</td></tr>
+      <tr><td>resolveRelations</td><td>(relations, identities, decisions, rules) =&gt; Resolved</td><td>Sortiert jede Beziehung in genau eine Liste: <code>accepted</code> (Kernrolle immer, <code>by: rolle</code>; oder relevante Entscheidung), <code>ignored</code> (Entscheidung oder Regel; nie bei Kernrolle), <code>open</code> (<code>unbekannte-rolle</code>, <code>veraltet</code> bei nicht passendem Fingerabdruck oder verwaister Entscheidung desselben Paars (Text geändert) oder umbenannter Person, <code>unbekannte-person</code>, <code>mehrdeutige-person</code>, <code>unbestaetigt</code> = „nicht relevant“ auf Vorsicht-Text ohne Bestätigung, <code>selbstbeziehung</code>). Fünfter Parameter optional: Menge der mehrdeutigen Personenschlüssel (<code>buildPersonKeys</code>). Reihenfolge: Selbstbezug und mehrdeutige Person offen, Kernrolle, Person bekannt, Einzelentscheidung (nur mit passendem Fingerabdruck), verwaiste/umbenannte Entscheidung (offen), Regel (Vorsicht-Texte nur bestätigt). <code>ruleCounts</code>: Treffer je Regel (Objekt ohne Prototyp). <code>stale</code>: alle Entscheidungen mit nicht mehr passenden Personen oder Fingerabdruck (auch <code>person-fehlt</code>). Ohne DATEV-Id wird eine umbenannte Person nicht automatisch ihrer alten Entscheidung zugeordnet: die Entscheidung steht in <code>stale</code>, die Beziehung wird neu geklärt. <code>null</code>-Einträge in den Listen werfen einen TypeError (Aufrufer prüft vorher)</td></tr>
+      <tr><td>buildPersonKeys</td><td>(persons) =&gt; { keys, ambiguous }</td><td>Schlüssel je Personensatz plus Kollisionen: derselbe Schlüssel für mehrere Quelldatensätze (Vater/Sohn ohne Geburtsdatum im selben Mandat, gleicher Name und gleiches Geburtsjahr, gleiche DATEV-Id mit anderem Namen) ist mehrdeutig; vollständiges Geburtsdatum mit gleichem Namen gilt als dieselbe Person. Relationen daran bleiben offen (<code>mehrdeutige-person</code>)</td></tr>
+      <tr><td>isCautionKind</td><td>(kind) =&gt; boolean</td><td>Vorsicht-Text: enthält (auch ohne Leerzeichen) einen Begriff aus <code>RULE_CAUTION_KINDS</code> oder einen beliebigen Kernrollen-Alias (Aliase bis 3 Buchstaben nur als ganzes Wort). Regel UND „nicht relevant“-Entscheidung darauf brauchen Bestätigung</td></tr>
       <tr><td>decide</td><td>(relation, relevance, asRole, today, reason, identities, dependsOn?) =&gt; Result&lt;RelevanceDecision&gt;</td><td>Erzeugt eine geprüfte Entscheidung (relevant nur mit <code>asRole</code>; nicht auf Kernrollen; Personen müssen bekannt sein); Fehler <code>bad-decision</code>, <code>bad-date</code></td></tr>
       <tr><td>makeRule</td><td>(kind, today, reason, confirmed) =&gt; Result&lt;KindRule&gt;</td><td>Regel „Beziehungstext nicht relevant“; Kernrollen-Text = <code>core-role-rule</code>, Vorsicht-Text ohne Bestätigung = <code>needs-confirmation</code></td></tr>
       <tr><td>staleDecisions</td><td>(decisions, identities) =&gt; StaleDecision[]</td><td>Entscheidungen, deren Fingerabdruck (alle Pfadpersonen) nicht mehr passt, mit Grund (<code>person-fehlt</code>, <code>geaendert</code>) und den betroffenen Personen</td></tr>
@@ -182,7 +185,7 @@
       <tr><td>ambiguous-relationship</td><td>Worker: Beziehung zwischen zwei natürlichen Personen, die Rolle lässt sich keiner Seite zuordnen; wird gemeldet, nicht übernommen</td></tr>
       <tr><td>bad-decision</td><td>Beziehungsentscheidung oder Regel unlesbar oder unzulässig (relevant ohne Rolle, Kernrolle, unbekannte Person, falsche Pfadpersonen, Text leer oder zu lang, Begründung ungültig)</td></tr>
       <tr><td>core-role-rule</td><td>Regel auf einen Beziehungstext, der auf eine Kernrolle zeigt: abgelehnt, eine Kernrolle ist nie ignorierbar</td></tr>
-      <tr><td>needs-confirmation</td><td>Regel auf einen Text der Vorsicht-Liste ohne Bestätigung</td></tr>
+      <tr><td>needs-confirmation</td><td>Regel oder „nicht relevant“-Entscheidung auf einen Text der Vorsicht-Liste ohne Bestätigung</td></tr>
     </table>
 
     <h2>5 Beziehungen</h2>
@@ -212,9 +215,9 @@
       <tr><td>PersonKey</td><td>String: <code>datev:&lt;id&gt;</code> oder <code>name:Name|Vorname|Geburtsdatum[|m:Mandant]</code></td></tr>
       <tr><td>PersonIdentity</td><td>surname, firstname, birth (PartialDate)</td></tr>
       <tr><td>Relation</td><td>from, to (PersonKey), kind (DATEV-Text, roh), role (PersonRole | null)</td></tr>
-      <tr><td>RelevanceDecision</td><td>from, to, kind (normalisiert), relevance (relevant | nicht-relevant), asRole (Pflicht bei relevant), decidedOn, reason?, fingerprint, dependsOn (Standard [from, to])</td></tr>
+      <tr><td>RelevanceDecision</td><td>from, to (verschieden), kind (normalisiert), relevance (relevant | nicht-relevant), asRole (Pflicht bei relevant), decidedOn, reason?, fingerprint, confirmed? (Bestätigung einer „nicht relevant“-Entscheidung auf Vorsicht-Text; <code>decide</code> ohne sie: <code>needs-confirmation</code>), dependsOn (Standard [from, to])</td></tr>
       <tr><td>KindRule</td><td>kind (normalisiert), relevance (nur nicht-relevant), decidedOn, reason?, confirmed</td></tr>
-      <tr><td>Resolved</td><td>accepted, ignored, open, ruleCounts</td></tr>
+      <tr><td>Resolved</td><td>accepted, ignored, open, ruleCounts, stale</td></tr>
       <tr><td>DecisionFile</td><td>decisions, rules, rejected (section, index, reason)</td></tr>
     </table>
 

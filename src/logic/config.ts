@@ -212,11 +212,13 @@ export const WORKER_NATURAL_PERSON_TYPES: readonly string[] = ['natural_person']
 export const WORKER_NATURAL_PERSON_LEGAL_FORM = 'natuerliche-person';
 
 /**
- * Relations clarification list (`relations.ts`). STARTING PROPOSAL, not law: role texts for which a rule
- * "this kind of relation is not relevant" is only applied after an explicit confirmation (`KindRule.confirmed`),
- * because such a person may be a representative or have real influence. Compared after `normalizeName`; a
- * relation text that CONTAINS one of these terms counts (stems allowed). Texts that map to a core role
- * (`PERSON_ROLE_ALIASES`) never get a rule at all.
+ * Relations clarification list (`relations.ts`). STARTING PROPOSAL, not law: role stems for which a rule
+ * "this kind of relation is not relevant" (or a single "not relevant" decision) is only applied after an
+ * explicit confirmation (`confirmed`), because such a person may be a partner, owner, representative or have
+ * real influence. Compared after `normalizeName` (NFKC, umlauts, case) as a SUBSTRING of the normalized relation
+ * text, also with the spaces removed ('Gesell schafter'). On top of this list `isCautionKind` also checks every
+ * alias of the core roles (`PERSON_ROLE_ALIASES`); short aliases (up to 3 letters, 'GV', 'GES', 'BTI') only as a
+ * whole word. Texts that map exactly to a core role never get a rule at all.
  */
 export const RULE_CAUTION_KINDS: readonly string[] = [
   'Prokurist',
@@ -229,10 +231,26 @@ export const RULE_CAUTION_KINDS: readonly string[] = [
   'Beirat',
   'Aufsichtsrat',
   'Verwaltungsrat',
+  'Gesellschaft',
+  'Gesellschaf',
+  'Inhaber',
+  'Berechtigt',
+  'Wirtschaftlich',
+  'Vertret',
+  'Kommandit',
+  'Komplement',
+  'Treuhand',
+  'Treuhänd',
+  'Eigentümer',
+  'Beteilig',
+  'Anteil',
+  'Bevollmächtig',
 ];
 
 /** Limits of the decision file and of a decision (a file over a limit is refused or its entries rejected, never cut silently). */
 export const MAX_DECISIONS = 100_000;
+/** Longest decision file text (characters) `parseDecisions` reads: fits MAX_DECISIONS entries of up to about 10 dependsOn persons each (measured pretty-printed: 36 MB with 2, 42 MB with 4, 54 MB with 8 persons); more = 'too-large'. */
+export const MAX_DECISION_FILE_CHARS = 60_000_000;
 export const MAX_KIND_RULES = 5_000;
 export const MAX_KIND_LENGTH = 200;
 export const MAX_DEPENDS_ON = 50;
