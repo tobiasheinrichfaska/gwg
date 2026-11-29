@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import {
   acquireTabLock,
   ensureTabLock,
@@ -34,7 +35,15 @@ describe('tab lock', () => {
   });
 
   it('no Web Locks: "unavailable" (the caller warns but does not block)', async () => {
-    expect(await acquireTabLock(undefined)).toBe('unavailable');
+    // The default argument reads the global `navigator.locks`; Node 24 (CI) has it, Node 22 does not:
+    // state the environment instead of depending on it.
+    vi.stubGlobal('navigator', {});
+    try {
+      expect(await acquireTabLock()).toBe('unavailable');
+      expect(await acquireTabLock(undefined)).toBe('unavailable');
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(await acquireTabLock({} as unknown as LockManager)).toBe('unavailable');
   });
 
