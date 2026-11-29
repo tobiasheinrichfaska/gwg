@@ -1,9 +1,51 @@
-# Übergabe (Stand 2026-11-28)
+# Übergabe (Stand 2026-11-29)
 
-**Update 2026-11-28:** Punkte 3 (Rückfall CSV), 4 (Bildschirme), 5 (Abgleich im Programm, Liste manuell) sind gebaut;
-siehe [`ENTSCHEIDUNGEN_2026-11-28.md`](ENTSCHEIDUNGEN_2026-11-28.md). **Relay entfällt vorerst (Tobias 2026-11-28): geführter Download statt Relay (gebaut).** Offen bleiben: DATEV-Worker-Abruf (3),
-rechtliche Prüfliste (6), geführter Audit-Assistent, `local-vault`. Nächster Schritt laut Auftrag 2026-11-27: Audit,
-Widerlegung, Behebung, erneutes Audit.
+Für einen neuen Chat: zuerst `CLAUDE.md`, dann diese Datei, dann `docs/ENTSCHEIDUNGEN_2026-11-28.md` (14 Entscheidungen
+mit Rückweg). Die älteren Abschnitte unten (Stand 2026-11-23) sind Hintergrund; wo sie widersprechen, gilt dieser Kopf.
+
+## Stand
+
+- **Gebaut (Branch `ccr-4cb326a6-vubd4i`, PR #2 offen gegen `main`, CI grün zuletzt auf `65c240a`):** Logikschicht
+  (Regeln, Änderungen mit Protokoll, Aufgaben, Audit-Bericht, CSV-Import, Sanktionsliste und Abgleich, DATEV-Abruf
+  gegen ein Testdouble, Daten-Prüfung, verschlüsselte Sicherung), Oberfläche mit `rad-navi` und `local-vault`
+  (Users-Modus): Aufgaben, Mandanten, geführtes Jahresaudit, Sanktionen (geführter Download), Daten (DATEV, CSV,
+  Sicherung), Benutzer/Passwort, Hilfe (14 Themen, auch `docs/hilfe.md`). 212 Tests; Typecheck, Lint, Format, Build grün.
+- **Nicht gemergt.** `main` ist noch der Stand vom 27.11. Mergen darf nur Tobias.
+- **Entschieden (Tobias):** kein Relay vorerst, stattdessen geführter Download der EU-Liste; Speicher `local-vault`
+  (nachträglich berichtigt: erst war irrtümlich eigene Verschlüsselung gebaut worden); Rest des Repos umsetzen.
+
+## Audit-Runden (Auftrag 2026-11-27): Runde 1 wurde GESTARTET UND ABGEBROCHEN
+
+Tobias hat die Runde sofort nach dem Start beendet. Sechs schreibgeschützte Audit-Agenten wurden gestoppt, **es liegen
+keine Befunde vor, nichts wurde behoben**. Ablauf bei Wiederaufnahme: (1) Audit, (2) Widerlegung jedes Befunds gegen den
+Quellcode, (3) Behebung mit Regressionstest, (4) erneutes Audit, (5) Tobias fragen, ob eine weitere Runde folgt.
+Geplante Bereiche (je ein kleiner Agent, lesend): Regeln/Änderungen/Aufgaben; CSV- und DATEV-Import; Sanktionen
+(Schwerpunkt Falsch-Negative: Transliteration, Vorfilter, Geburtsdatum-Logik, Zusammenführen alter Entscheidungen);
+Daten/Krypto/Tresor/Sicherheit (Datenverlust beim Speichern, Schlüssel nie in Sicherung, keine Netzaufrufe in `dist/index.html`);
+Oberfläche (Abläufe im Browser, Bestätigungen, 420-px-Breite); Doku gegen Code und Testintegrität (FEATURES_REQUIRED).
+
+## Offen
+
+1. **Audit-Runden** (oben).
+2. **Rechtliche Prüfliste** (`gwg-privat/docs/privat/rechtspruefung.md`, 16 Punkte) vor dem Scharfschalten jeder Regel.
+   Alle Zahlen in `config.ts` und die Audit-Checkliste (`AUDIT_CHECKLIST`) sind Startvorschläge ohne geprüfte Rechtsgrundlage.
+3. **Ungeprüft gegen die Wirklichkeit:** Format der EU-Sanktionsliste (Parser nur mit erfundenen Daten), Adresse
+   `SANCTION_LIST_SOURCE` (`config.ts`), Schnittstelle des DATEV-Workers (Worker existiert nicht; Annahmen in
+   Entscheidung 13), Gesten und Handy-Layout von `rad-navi` (nur Desktop-Screenshot).
+4. **Hilfe-Themen `aufgaben`** gegen die Regeln in `tasks.ts` gegenlesen (vom Hilfe-Agenten aus eigener Lesart).
+5. **Nicht gebaut:** PDF-Schreiben, Relay, Rollen/Geheimbereich für Verdachtsmeldungen (nur Verweis, nie Inhalte).
+6. **Öffentliches Repo:** vor einer Veröffentlichung des Standes bereinigen: Arbeitspfad `c:\skripte\…` in `CLAUDE.md`
+   und `.gitattributes`, Projektname `Zeitstempel` in dieser Datei, Kontaktadresse in Dateien und Commits (Tobias entscheidet).
+
+## Arbeitsregeln für den nächsten Chat
+
+- Vor jedem Weitermachen die ganze Reihe: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`,
+  `npm run build`, Ergebnis lesen (nie Zahlen übernehmen).
+- Beim Committen **nur eigene Dateien** hinzufügen, nicht blind `git add -A`, solange Agenten arbeiten (so kam es zu
+  zwei roten CI-Läufen am 2026-11-28).
+- Gebautes Programm per Playwright prüfen: `dist/index.html`, Anlegen mit Benutzer + Passwort, Bereiche per Klick auf
+  `svg >> text=<Bereich>` (`force: true`).
+- Öffentliches Repo: keine echten Mandantendaten, keine privaten Projektnamen in Dateien und Commit-Texten.
 
 # (Stand 2026-11-23, unten ergänzt)
 

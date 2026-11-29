@@ -61,7 +61,7 @@ maths; "today" is always a parameter, errors are codes) and a thin UI `src/ui/`.
 | `src/ui/*.tsx`, `src/main.tsx`                                          | `local-vault` gate (`vault.ts`, `vaultTexts.ts`), store, `rad-navi` shell, pages (tasks, mandates, audit, sanctions, data, help) |
 | `src/ui/helpTexts.ts`, `docs/hilfe.md`                                  | Help content as data (numbers from config); `.md` is generated and tested equal                                                  |
 | `docs/ENTSCHEIDUNGEN_2026-11-28.md`                                     | Decisions taken without asking while Tobias was away (with way back)                                                             |
-| `tests/`                                                                | Vitest: `time`, `rules`, `sanctions`, `docs`; `helpers.ts`                                                                       |
+| `tests/`                                                                | Vitest per logic module and `docs`/`helpTexts`; `helpers.ts`                                                                     |
 | `index.html`, `vite.config.ts`                                          | Single-file build (`vite-plugin-singlefile`), dev port 5178                                                                      |
 | `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json` | Toolchain                                                                                                                        |
 | `.github/workflows/tests.yml`                                           | Check "Tests": typecheck, lint, format, tests, build                                                                             |
@@ -85,7 +85,7 @@ session the model changes.
 
 - Screens exist since 2026-11-28 (tasks, mandates, audit, sanctions, import/backup, help) but are only checked by
   unit tests of the logic and one headless smoke run; gestures of `rad-navi` and phone layout need a human on a device
-  (`manual_tests/02_bedienung.md`). no PDF letters,
+  (`manual_tests/02_bedienung.md`). No PDF letters. Audit rounds: see `docs/uebergabe.md` (round 1 started and aborted, no findings).
 - Storage is `local-vault` (users mode, pinned to a commit) with German texts; the backup file is a separate
   password-sealed format (`seal.ts`). A lost password loses the data (no reset).
 - **No roles or secret vault in a local single file.** The requirements ask for an officer-only area for
