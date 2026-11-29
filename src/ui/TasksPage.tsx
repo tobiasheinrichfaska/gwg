@@ -4,19 +4,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DUE_SOON_DAYS,
   DUNNING_STEPS,
+  RETENTION_YEARS,
   REVIEW_INTERVAL_MONTHS,
   effectiveRiskClass,
   type AppState,
   type DateKey,
+  type Reason,
 } from '../logic/index.ts';
 import { QuickActions, SavedView } from './EditPage.tsx';
+import { editErrorText } from './editText.ts';
 import { MandateViews } from './MandateViews.tsx';
 import { Windowed } from './Windowed.tsx';
 import { useApp } from './state/context.ts';
 import { useToday } from './state/useToday.ts';
 import { taskDunningLine, taskMainLine } from './taskText.ts';
 import { LIST_UI as L, NAV_TEXTS, TASK_UI as T, EDIT_UI as E } from './texts.ts';
-import type { Saved } from './viewmodel/editFlow.ts';
+import { reasonOk, saveRetentionHandled, type Saved } from './viewmodel/editFlow.ts';
 import {
   DEFAULT_TASK_QUERY,
   TASK_FILTERS,
@@ -98,7 +101,74 @@ type View =
   | { kind: 'list' }
   | { kind: 'task'; task: Task }
   | { kind: 'mandate'; id: string }
-  | { kind: 'saved'; saved: Saved };
+  | { kind: 'saved'; saved: Saved }
+  | { kind: 'handled'; id: string; generation: number };
+
+/** "Löschung/Prüfung erledigt vermerken": only a note in the log, gwg deletes nothing. Offered once the retention date is reached. */
+function RetentionAction({ task, onSaved }: { task: Task; onSaved: (generation: number) => void }) {
+  const { controller } = useApp();
+  const [reason, setReason] = useState<string>(T.retentionReasonDefault);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<Reason | null>(null);
+  const reached = (task.days ?? 1) <= 0;
+  const run = async () => {
+    if (!reasonOk(reason) || saving) return;
+    setSaving(true);
+    setError(null);
+    const r = await saveRetentionHandled(controller, task.id, reason);
+    setSaving(false);
+    if (r.ok) onSaved(r.value.info.generation);
+    else setError(r.reason);
+  };
+  return (
+    <section aria-labelledby="retention-action-title" data-testid="retention-action">
+      <h3 id="retention-action-title">{T.retentionActionTitle}</h3>
+      <p className="box box-warn" data-testid="retention-action-warn">
+        {T.retentionActionWarn}
+      </p>
+      {!reached ? (
+        <p className="muted" data-testid="retention-not-yet">
+          {T.retentionNotYet}
+        </p>
+      ) : (
+        <>
+          <label>
+            {T.retentionReasonLabel}
+            <input
+              type="text"
+              value={reason}
+              maxLength={500}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setError(null);
+              }}
+              data-testid="retention-reason"
+            />
+          </label>
+          {error !== null && (
+            <p
+              role="alert"
+              className="box box-error"
+              data-testid="retention-error"
+              data-reason={error}
+            >
+              <strong>{T.retentionFailed}:</strong> {editErrorText(error)}
+            </p>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!reasonOk(reason) || saving}
+            onClick={() => void run()}
+            data-testid="retention-confirm"
+          >
+            {saving ? T.retentionSaving : T.retentionConfirm}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
 
 function TaskPanel({
   state,
@@ -107,6 +177,7 @@ function TaskPanel({
   onBack,
   onOpenMandate,
   onSaved,
+  onHandled,
 }: {
   state: AppState;
   task: Task;
@@ -114,6 +185,7 @@ function TaskPanel({
   onBack: () => void;
   onOpenMandate: () => void;
   onSaved: (s: Saved) => void;
+  onHandled: (generation: number) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -157,8 +229,38 @@ function TaskPanel({
           <QuickActions state={state} mandate={m} today={today} onSaved={onSaved} only={quick} />
         </>
       )}
-      {m && quick.length === 0 && <p className="muted">{T.noQuick}</p>}
+      {m && task.kind === 'retention' && <RetentionAction task={task} onSaved={onHandled} />}
+      {m && quick.length === 0 && task.kind !== 'retention' && <p className="muted">{T.noQuick}</p>}
     </section>
+  );
+}
+
+function HandledView({
+  id,
+  generation,
+  onContinue,
+}: {
+  id: string;
+  generation: number;
+  onContinue: () => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <>
+      <p role="status" aria-live="polite" data-testid="edit-live" className="live">
+        {`${T.retentionSavedTitle}. ${T.retentionSaved(generation, id)}`}
+      </p>
+      <section data-testid="retention-done" aria-labelledby="handled-title">
+        <h2 id="handled-title" ref={heading} tabIndex={-1} data-testid="retention-done-title">
+          {T.retentionSavedTitle}
+        </h2>
+        <p>{T.retentionSaved(generation, id)}</p>
+        <button type="button" className="btn btn-primary" onClick={onContinue}>
+          {T.savedBack}
+        </button>
+      </section>
+    </>
   );
 }
 
@@ -188,11 +290,15 @@ export function TasksPage() {
               onBack={toList}
               onOpenMandate={() => setView({ kind: 'mandate', id: view.task.id })}
               onSaved={(saved) => setView({ kind: 'saved', saved })}
+              onHandled={(generation) => setView({ kind: 'handled', id: view.task.id, generation })}
             />
           </>
         )}
         {view.kind === 'mandate' && (
-          <MandateViews state={state} id={view.id} today={today} onBack={toList} />
+          <MandateViews state={state} id={view.id} today={today} onBack={toList} focusHeading />
+        )}
+        {view.kind === 'handled' && (
+          <HandledView id={view.id} generation={view.generation} onContinue={toList} />
         )}
         {view.kind === 'saved' && (
           <>
@@ -213,6 +319,9 @@ export function TasksPage() {
       <p className="box box-info">{T.noSend}</p>
       <p className="muted" data-testid="task-proposal">
         {PROPOSAL}
+      </p>
+      <p className="muted" data-testid="task-retention-rule">
+        {T.retentionRule(RETENTION_YEARS)}
       </p>
       {all.noMandates ? (
         <section className="box box-info">

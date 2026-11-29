@@ -123,7 +123,7 @@ describe('quick action from a task leaves the task list', () => {
       ),
     );
     const kinds = (d: string) => value(taskList(st(c), d)).tasks.map((t) => t.kind);
-    expect(kinds(TODAY)).toEqual(['unclassified']);
+    expect(kinds(TODAY)).toEqual(['incomplete', 'unclassified']);
     expect(kinds(addDays(TODAY, 14))).toContain('remind');
     expect(kinds(addDays(TODAY, 28))).toContain('warn');
     expect(kinds(addDays(TODAY, 42))).toContain('escalate');

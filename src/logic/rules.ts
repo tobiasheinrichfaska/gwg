@@ -148,13 +148,20 @@ export interface AuditExceptions {
   invalid: Mandate[];
 }
 
-/** The five exception lists (incl. invalid) of the yearly audit; all must be empty before it can be closed. */
+/**
+ * The five exception lists (incl. invalid) of the yearly audit; all must be empty before it can be closed. `today` is the
+ * reference date the deadlines are measured against. `computedOn` is the day the list is really computed (default `today`):
+ * dates after the LATER of both days are typos and make a record 'invalid'; a date between the reference date and `computedOn`
+ * is an ordinary record (a past reference date must not turn orderly mandates invalid).
+ */
 export function auditExceptions(
   mandates: readonly Mandate[],
   today: DateKey,
   groups: readonly RiskGroup[] = DEFAULT_RISK_GROUPS,
   forms: readonly LegalForm[] = LEGAL_FORMS,
+  computedOn: DateKey = today,
 ): AuditExceptions {
+  const limit = isDateKey(computedOn) && computedOn > today ? computedOn : today;
   // Fail closed: only an explicit `false` is exempt; undefined/null/0/'false' are looked at and land in `invalid`.
   const valid: Mandate[] = [];
   const invalid: Mandate[] = [];
@@ -165,7 +172,7 @@ export function auditExceptions(
       continue;
     }
     // Dates after `today` are typos (e.g. 2052 for 2025); `checkMandate` has no `today` and accepts them.
-    const future = (d: DateKey | null) => d !== null && d > today;
+    const future = (d: DateKey | null) => d !== null && d > limit;
     const noReviewDate =
       m.idStatus === 'vollstaendig' && m.riskGroupId !== null && nextReviewDate(m, groups) === null;
     (future(m.lastCheckOn) || future(m.firstRequestOn) || noReviewDate ? invalid : valid).push(m);

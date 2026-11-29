@@ -170,9 +170,15 @@ describe('closeAudit: exceptions', () => {
     const st = stateOf([mandate({ id: 'p', lastCheckOn: '2024-12-01' })]); // review 2026-12-01
     expect(exc(st, '2026-11-30').overdue).toHaveLength(0);
     expect(exc(st, '2026-12-02').overdue).toHaveLength(1);
-    const c = value(closeAudit(st, '2026-11-30', exc(st, '2026-11-30'), {}, '2026-12-02'));
+    // round 29: a past reference date needs the explicit confirmation
+    const c = value(
+      closeAudit(st, '2026-11-30', exc(st, '2026-11-30'), {}, '2026-12-02', {
+        acknowledgePast: true,
+      }),
+    );
     expect(c.stichtag).toBe('2026-11-30');
     expect(c.clean).toBe(true);
+    expect(c.pastStichtag).toBe(true);
   });
   it('a reason with a __proto__ key does not leak', () => {
     const r = JSON.parse('{"__proto__": {"x": "yyyyy"}}') as Record<string, string>;

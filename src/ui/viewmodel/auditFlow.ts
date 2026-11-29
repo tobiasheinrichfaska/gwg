@@ -22,6 +22,7 @@ import {
   type AuditExceptions,
   type AuditListKey,
   type AuditReasons,
+  type CloseAuditOptions,
   type ClosedAudit,
   type DateKey,
   type Mandate,
@@ -42,6 +43,8 @@ export interface AuditView {
   /** Lists empty AND no open finding AND at least one mandate: the only case the page says "in order". */
   clean: boolean;
   inPeriod: boolean;
+  /** The reference date lies before today: the lists use the stand stored TODAY (`closeAudit` needs the tick). */
+  pastStichtag: boolean;
 }
 
 /** The lists for a reference date (not after today), computed from the stored state. */
@@ -52,6 +55,7 @@ export function auditView(state: AppState, stichtag: DateKey, today: DateKey): R
     stichtag,
     state.riskGroups,
     effectiveLegalForms(state.legalFormBook),
+    today,
   );
   const total = auditTotal(exceptions);
   return ok({
@@ -63,6 +67,7 @@ export function auditView(state: AppState, stichtag: DateKey, today: DateKey): R
     openIssues: state.issues.length,
     clean: total === 0 && state.issues.length === 0 && state.mandates.length > 0,
     inPeriod: inAuditPeriod(today),
+    pastStichtag: stichtag < today,
   });
 }
 
@@ -95,10 +100,13 @@ export function invalidWhy(
   state: AppState,
   m: Mandate,
   stichtag: DateKey,
+  today: DateKey = stichtag,
 ): { kind: 'check'; reason: Reason } | { kind: 'future-date' } | { kind: 'no-review-date' } {
   const c = checkMandate(m, state.riskGroups, effectiveLegalForms(state.legalFormBook));
   if (!c.ok) return { kind: 'check', reason: c.reason };
-  const future = (d: DateKey | null) => d !== null && d > stichtag;
+  // dates are judged against TODAY (the day of computing), not against a reference date in the past
+  const limit = today > stichtag ? today : stichtag;
+  const future = (d: DateKey | null) => d !== null && d > limit;
   if (future(m.lastCheckOn) || future(m.firstRequestOn)) return { kind: 'future-date' };
   return nextReviewDate(m, state.riskGroups) === null
     ? { kind: 'no-review-date' }
@@ -119,10 +127,11 @@ export async function saveAudit(
   stichtag: DateKey,
   seen: AuditExceptions,
   reasons: AuditReasons,
+  options: CloseAuditOptions = {},
 ): Promise<Result<SavedAudit>> {
   let close: AuditClose | null = null;
   const r = await committer.commitChecked((cur) => {
-    const c = closeAudit(cur, stichtag, seen, reasons, committer.todayKey());
+    const c = closeAudit(cur, stichtag, seen, reasons, committer.todayKey(), options);
     if (!c.ok) return c;
     close = c.value;
     return ok(c.value.state);
@@ -137,7 +146,8 @@ export function previousAudits(state: AppState): { audits: ClosedAudit[]; unread
   return { audits: [...r.audits].reverse(), unreadable: r.unreadable };
 }
 
-/** The export of a reference date (JSON text and file name). */
-export const exportFor = auditReport;
+/** The export of a reference date (JSON text and file name); `computedOn` = today, so a past reference date is marked as such. */
+export const exportFor = (state: AppState, stichtag: DateKey, computedOn: DateKey = stichtag) =>
+  auditReport(state, stichtag, computedOn);
 
 export { AUDIT_LISTS };

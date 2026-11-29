@@ -10,6 +10,7 @@ import {
   fail,
   markIdentified,
   markReviewed,
+  markRetentionHandled,
   ok,
   previewEdit,
   recordFirstRequest,
@@ -19,6 +20,7 @@ import {
   type IdStatus,
   type Mandate,
   type MandateEdit,
+  type RetentionHandled,
   type Reason,
   type Result,
   type SaveInfo,
@@ -171,4 +173,32 @@ export async function saveQuick(
   });
   if (!r.ok) return r;
   return edit === null ? fail('bad-response') : ok({ info: r.value, edit });
+}
+
+/* ---------------------------------------------------------------- retention note */
+
+export interface SavedRetention {
+  info: SaveInfo;
+  handled: RetentionHandled;
+}
+
+/**
+ * Saves the note 'deleted/checked outside gwg' for a retention task (same queue as every save). gwg deletes nothing; the note is
+ * a log entry. A note that already exists answers 'stale-state' (the stand is not what the task was shown with).
+ */
+export async function saveRetentionHandled(
+  committer: Committer,
+  id: string,
+  reason: string,
+): Promise<Result<SavedRetention>> {
+  let handled: RetentionHandled | null = null;
+  const r = await committer.commitChecked((cur) => {
+    const h = markRetentionHandled(cur, id, committer.todayKey(), reason);
+    if (!h.ok) return h;
+    if (!h.value.changed) return fail('stale-state');
+    handled = h.value;
+    return ok(h.value.state);
+  });
+  if (!r.ok) return r;
+  return handled === null ? fail('bad-response') : ok({ info: r.value, handled });
 }

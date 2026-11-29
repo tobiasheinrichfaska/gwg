@@ -6,6 +6,9 @@
 // moved forward (steps of at most 20 days): Erinnern -> Mahnen -> Eskalieren, review due/overdue, retention reached -> "Prüfung erledigt"
 // makes the task disappear -> "Pflege > Jahresaudit": lists, reasons, closing, download of the reference-date file, earlier audit after
 // reload -> console without problems, only same-origin requests, 360 px without horizontal scrolling.
+// Round 29 adds: the retention note (task disappears, comes back after a changed end date), drafts of audit reasons survive a change of
+// page (and warn before a reload), focus after "Mandat öffnen"/"Zurück", a reference date in the past (tick box, "gerechnet am"),
+// a step back to "leer" drops the review task.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -134,6 +137,27 @@ try {
   };
   const taskRow = (id, kind) =>
     page.getByTestId('task-row').and(page.locator(`[data-id="${id}"][data-kind="${kind}"]`));
+  const importCsv = async (csv) => {
+    await gotoPage(page, 'Mandanten', 'Import');
+    await page.getByRole('heading', { name: 'Mandanten einlesen' }).waitFor({ timeout: 10000 });
+    await page.getByTestId('file-mandates').setInputFiles({
+      name: 'mandanten.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csv, 'utf8'),
+    });
+    await page.getByTestId('import-result').waitFor({ timeout: 5000 });
+    await page.getByTestId('preview-button').click();
+    await page.getByTestId('merge-preview').waitFor({ timeout: 5000 });
+    await page.getByTestId('confirm').check();
+    await page.getByTestId('apply-button').click();
+    await page.getByTestId('import-done').waitFor({ timeout: 15000 });
+  };
+  const activeInfo = () =>
+    page.evaluate(() => ({
+      testid: document.activeElement?.getAttribute('data-testid') ?? null,
+      row: document.activeElement?.closest('li')?.getAttribute('data-id') ?? null,
+      tag: document.activeElement?.tagName ?? null,
+    }));
   const openTasks = async () => {
     await gotoPage(page, 'Pflege', 'Aufgaben');
     await page.getByRole('heading', { name: 'Aufgaben', level: 1 }).waitFor({ timeout: 5000 });
@@ -355,6 +379,80 @@ try {
     (await taskRow('40002', 'review').count()) === 0 && (await counts()).review === 0,
   );
 
+  // ---- 5b. retention: the note "Löschung/Prüfung erledigt vermerken" (gwg deletes nothing)
+  check(
+    'task page names the retention rule as a firm rule, not as law',
+    /Löschfrist: 5 Jahre nach Ende des Beendigungsjahres \(Regel der Kanzlei, rechtlich geprüft; weitere Aufbewahrungspflichten bleiben Sache der Kanzlei\)/.test(
+      await text(page, 'task-retention-rule'),
+    ),
+    await text(page, 'task-retention-rule'),
+  );
+  check(
+    'the retention card marks its date as a firm rule',
+    /Löschfrist erreicht seit 15 Tagen \(01\.01\.2027; Regel der Kanzlei\)/.test(
+      await taskRow('40004', 'retention').innerText(),
+    ),
+    (await taskRow('40004', 'retention').innerText()).replace(/\n/g, ' | '),
+  );
+  await taskRow('40004', 'retention').click();
+  await page.getByTestId('task-panel').waitFor();
+  const retPanel = await text(page, 'task-panel');
+  check(
+    'retention panel: no misleading "Bearbeiten" hint, the note action says gwg deletes nothing',
+    !/Bearbeiten/.test(retPanel) &&
+      (await text(page, 'retention-action-warn')) ===
+        'gwg löscht nichts; dieser Vermerk hält fest, dass Sie die Daten außerhalb des Tools geprüft und gelöscht haben.',
+    retPanel.replace(/\n/g, ' | '),
+  );
+  await scrollTo(page, page.getByTestId('retention-action'));
+  await shot(page, 'retention-action-360');
+  await page.getByTestId('retention-reason').fill('ab');
+  check(
+    'the note needs a reason (2 characters: disabled)',
+    await page.getByTestId('retention-confirm').isDisabled(),
+  );
+  await page.getByTestId('retention-reason').fill('Daten in DATEV und Ablage gelöscht');
+  await page.getByTestId('retention-confirm').click();
+  await page.getByTestId('retention-done').waitFor({ timeout: 10000 });
+  check(
+    'saved: focus on the heading, live region says it, the mandate stays in gwg',
+    (await focusedId(page)) === 'retention-done-title' &&
+      /Das Mandat bleibt in gwg bestehen|das Mandat bleibt in gwg bestehen/.test(
+        await text(page, 'edit-live'),
+      ),
+    await text(page, 'edit-live'),
+  );
+  await page.getByRole('button', { name: 'Zurück zur Aufgabenliste' }).click();
+  await page.getByTestId('task-counts').waitFor();
+  check(
+    'with the note the retention task is gone',
+    (await taskRow('40004', 'retention').count()) === 0 && (await counts()).retention === 0,
+    JSON.stringify(await counts()),
+  );
+  // an import that changes the end date WITHIN the same year keeps the same retention date: still hidden
+  const csvEnd = (end) =>
+    CSV.replace(
+      '40004;Alte Firma GmbH;GmbH;inaktiv;2021-03-31',
+      `40004;Alte Firma GmbH;GmbH;inaktiv;${end}`,
+    );
+  await importCsv(csvEnd('2021-09-30'));
+  await openTasks();
+  check(
+    'end date moved inside the same year (same retention date): the task stays hidden',
+    (await taskRow('40004', 'retention').count()) === 0,
+  );
+  // an import that moves the end date to another year changes the retention date: the task comes back
+  await importCsv(csvEnd('2020-12-31'));
+  await openTasks();
+  const back = await taskRow('40004', 'retention')
+    .innerText()
+    .catch(() => '');
+  check(
+    'end date moved to another year (retention date 01.01.2026): the task is back',
+    /Löschfrist erreicht seit \d+ Tagen \(01\.01\.2026; Regel der Kanzlei\)/.test(back),
+    back.replace(/\n/g, ' | '),
+  );
+
   // ---- 6. yearly audit
   await gotoPage(page, 'Pflege', 'Jahresaudit');
   await page.getByRole('heading', { name: 'Jahresaudit', level: 1 }).waitFor({ timeout: 5000 });
@@ -413,10 +511,78 @@ try {
     'one real reason: 3 missing',
     /Es fehlen noch 3/.test(await text(page, 'audit-close-status')),
   );
-  // jump into a mandate and back: the reasons stay
+  // drafts survive a change of page (not a reload) and say so; a warning is armed while a draft exists
+  const unloadBlocked = () =>
+    page.evaluate(() => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    });
+  check(
+    'a draft shows "Entwurf: geht beim Neuladen verloren" and arms the beforeunload warning',
+    /Entwurf: geht beim Neuladen verloren/.test(await text(page, 'audit-drafts')) &&
+      (await unloadBlocked()),
+    await text(page, 'audit-drafts'),
+  );
+  await gotoPage(page, 'Pflege', 'Aufgaben');
+  await page.getByTestId('task-counts').waitFor({ timeout: 5000 });
+  check('the warning stays armed on another page', await unloadBlocked());
+  await gotoPage(page, 'Pflege', 'Jahresaudit');
+  await page.getByTestId('audit-drafts').waitFor({ timeout: 5000 });
+  await page.getByTestId('audit-list-unclassified').click();
+  check(
+    'after a change of page the reason is still there and the draft hint is shown',
+    (await page.getByTestId('audit-row').first().getByTestId('audit-reason').inputValue()) ===
+      'Einstufung nach Risikoanalyse folgt' &&
+      (await page.getByTestId('audit-drafts').count()) === 1,
+  );
+  await page.getByTestId('audit-drafts-discard').click();
+  check(
+    '"Entwürfe verwerfen" empties the reasons, hides the hint and removes the warning',
+    (await page.getByTestId('audit-row').first().getByTestId('audit-reason').inputValue()) === '' &&
+      (await page.getByTestId('audit-drafts').count()) === 0 &&
+      !(await unloadBlocked()),
+  );
+  await page
+    .getByTestId('audit-row')
+    .first()
+    .getByTestId('audit-reason')
+    .fill('Einstufung nach Risikoanalyse folgt');
+  // jump into a mandate and back: the reasons stay, the focus goes to the heading and back to the button
   await page.getByTestId('audit-row').first().getByTestId('audit-open').click();
   await page.getByTestId('mandate-detail').waitFor();
+  check(
+    'after "Mandat öffnen" the focus is on the heading of the mandate (not on BODY)',
+    (await activeInfo()).testid === 'mandate-detail-title',
+    JSON.stringify(await activeInfo()),
+  );
+  const openedId = await page
+    .getByTestId('audit-row')
+    .first()
+    .getAttribute('data-id')
+    .catch(() => null);
   await page.getByTestId('audit-back').click();
+  const f1 = await activeInfo();
+  check(
+    'after "Zurück zum Jahresaudit" the focus is back on the button that opened the mandate',
+    f1.testid === 'audit-open' && f1.tag === 'BUTTON' && f1.row !== null,
+    JSON.stringify(f1),
+  );
+  // the other way back: the detail's own "Zurück" button
+  await page.getByTestId('audit-list-unclassified').click();
+  await page.getByTestId('audit-row').first().getByTestId('audit-open').click();
+  await page.getByTestId('mandate-detail').waitFor();
+  await page
+    .getByTestId('mandate-detail')
+    .getByRole('button', { name: 'Zurück zur Liste' })
+    .click();
+  const f2 = await activeInfo();
+  check(
+    "after the detail's own back button the focus is on the opening button too",
+    f2.testid === 'audit-open' && f2.row === f1.row,
+    JSON.stringify(f2),
+  );
+  void openedId;
   await page.getByTestId('audit-list-unclassified').click();
   check(
     'after the jump into a mandate and back the reason is still there',
@@ -529,6 +695,128 @@ try {
   check(
     'after reload the reasons are empty again (they are only kept until the audit is closed)',
     (await page.getByTestId('audit-reason').first().inputValue()) === '',
+  );
+
+  // ---- 7. a reference date in the past: the proof says it used today's stand
+  if ((await page.getByTestId('audit-stichtag').count()) === 0)
+    await gotoPage(page, 'Pflege', 'Jahresaudit');
+  await page.getByTestId('audit-stichtag').waitFor({ timeout: 10000 });
+  check(
+    'after the reload the stichtag is today again (no stale draft date)',
+    (await page.getByTestId('audit-stichtag').inputValue()) === '2027-01-16',
+  );
+  check(
+    'with today as reference date there is no past-date warning',
+    (await page.getByTestId('audit-past').count()) === 0,
+  );
+  await page.getByTestId('audit-stichtag').fill('2026-12-01');
+  await page.getByTestId('audit-past').waitFor({ timeout: 5000 });
+  const pastBox = await text(page, 'audit-past');
+  check(
+    'past reference date: a warning names both dates and the stored stand of today, the tick box is empty',
+    /Stichtag liegt in der Vergangenheit/.test(pastBox) &&
+      /01\.12\.2026/.test(pastBox) &&
+      /16\.01\.2027/.test(pastBox) &&
+      /heute gespeicherten Stand/.test(pastBox) &&
+      !(await page.getByTestId('audit-past-ack').isChecked()),
+    pastBox.replace(/\n/g, ' | '),
+  );
+  await scrollTo(page, page.getByTestId('audit-past'));
+  await shot(page, 'audit-past-360');
+  check(
+    '40002 (last check 16.01.2027, after the stichtag but before today) is an orderly record: invalid 0, overdue 0',
+    (await lc('invalid')) === 0 && (await lc('overdue')) === 0,
+    `invalid ${await lc('invalid')}, overdue ${await lc('overdue')}`,
+  );
+  for (const k of ['unclassified', 'unidentified', 'stalled']) {
+    await page.getByTestId(`audit-list-${k}`).click();
+    await page.getByTestId('audit-fill-text').fill('Stand zum Stichtag nicht rekonstruierbar');
+    await page.getByTestId('audit-fill').click();
+  }
+  check(
+    'all reasons given, but the box is empty: closing stays disabled and says why',
+    (await page.getByTestId('audit-close').isDisabled()) &&
+      /Kontrollkästchen/.test(await text(page, 'audit-close-status')),
+    await text(page, 'audit-close-status'),
+  );
+  await page.getByTestId('audit-past-ack').check();
+  check(
+    'with the box ticked closing is enabled',
+    await page.getByTestId('audit-close').isEnabled(),
+  );
+  await page.getByTestId('audit-stichtag').fill('2026-12-02');
+  check(
+    'another reference date clears the tick again',
+    !(await page.getByTestId('audit-past-ack').isChecked()) &&
+      (await page.getByTestId('audit-close').isDisabled()),
+  );
+  await page.getByTestId('audit-stichtag').fill('2026-12-01');
+  await page.getByTestId('audit-past-ack').check();
+  await page.getByTestId('audit-close').click();
+  await page.getByTestId('audit-closed').waitFor({ timeout: 10000 });
+  const closedPast = await text(page, 'audit-closed-past');
+  check(
+    'closed: "Stichtag 01.12.2026, gerechnet am 16.01.2027" and the note about the stand of today',
+    /Stichtag 01\.12\.2026, gerechnet am 16\.01\.2027/.test(closedPast) &&
+      /nicht mit dem Stand am Stichtag/.test(closedPast),
+    closedPast,
+  );
+  await page.getByTestId('audit-closed-back').click();
+  const earlierPast = await text(page, 'audit-earlier-past');
+  check(
+    'the list of earlier audits shows it too, the first (older) audit does not',
+    /Stichtag 01\.12\.2026, gerechnet am 16\.01\.2027 \(Stand von heute, nicht vom Stichtag\)/.test(
+      earlierPast,
+    ) && (await page.getByTestId('audit-earlier-past').count()) === 1,
+    earlierPast,
+  );
+  await page.getByTestId('audit-stichtag').fill('2026-12-01');
+  const [dl2] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('audit-export').click(),
+  ]);
+  const json2 = JSON.parse(readFileSync(await dl2.path(), 'utf8'));
+  check(
+    'the export of the past date carries computedOn, pastStichtag and the note; the closed audit too',
+    json2.stichtag === '2026-12-01' &&
+      json2.computedOn === '2027-01-16' &&
+      json2.pastStichtag === true &&
+      /nicht mit dem Stand am Stichtag/.test(json2.stichtagNote) &&
+      json2.closedAudits.length === 1 &&
+      json2.closedAudits[0].pastStichtag === true &&
+      json2.closedAudits[0].computedOn === '2027-01-16',
+  );
+
+  // ---- 8. a step back to "leer" removes the review task; the audit lists the mandate only as "leer"
+  await jump('2029-02-01T10:00:00');
+  await openTasks();
+  check(
+    '01.02.2029: 40002 has an overdue review task (review date 16.01.2029)',
+    (await taskRow('40002', 'review').count()) === 1 &&
+      (await taskRow('40002', 'review').getAttribute('data-urgency')) === 'ueberfaellig',
+  );
+  await gotoPage(page, 'Mandanten', 'Liste');
+  await page.getByTestId('list-count').waitFor({ timeout: 5000 });
+  await rowOf(page, '40002').click();
+  await page.getByTestId('edit-open').click();
+  await page.getByTestId('mandate-edit').waitFor();
+  await page.getByTestId('edit-status').selectOption('leer');
+  await page.getByTestId('edit-reason').fill('Ausweis ungültig geworden, neu identifizieren');
+  await page.getByTestId('edit-save').click();
+  await page.getByTestId('edit-done').waitFor({ timeout: 10000 });
+  await openTasks();
+  check(
+    'after the step back to "leer" the review task is gone and "Identifizierung fehlt" stands in its place',
+    (await taskRow('40002', 'review').count()) === 0 &&
+      (await taskRow('40002', 'id-missing').count()) === 1,
+    JSON.stringify(await counts()),
+  );
+  await gotoPage(page, 'Pflege', 'Jahresaudit');
+  await page.getByTestId('audit-stichtag').waitFor({ timeout: 5000 });
+  check(
+    'the audit agrees: nothing overdue, 40002 only under "Identifizierung leer"',
+    (await lc('overdue')) === 0 && (await lc('unidentified')) === 2,
+    `overdue ${await lc('overdue')}, leer ${await lc('unidentified')}`,
   );
 
   const origin = new globalThis.URL(URL).origin;

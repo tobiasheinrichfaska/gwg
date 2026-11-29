@@ -40,7 +40,10 @@ Alle Zahlen (Mahnleiter 14/28/42 Tage, „fällig“ ab 30 Tagen vor dem Termin,
 **Erwartet:**
 
 - Ein identifiziertes Mandat mit nahem Prüftermin erscheint als „Periodische Prüfung: FÄLLIG in … Tagen“, nach dem Termin als „ÜBERFÄLLIG seit …“. „Periodische Prüfung heute erledigt“ lässt die Aufgabe verschwinden.
-- Ein beendetes Mandat erscheint wenige Wochen vor dem Löschtermin („Löschfrist naht“), danach „Löschfrist erreicht“. Die Aufgabe hat keine Schnellaktion und sagt, dass „Prüfen und löschen“ ein Schritt für einen Menschen ist.
+- Ein beendetes Mandat erscheint wenige Wochen vor dem Löschtermin („Löschfrist naht“), danach „Löschfrist erreicht“; die Texte tragen „(Regel der Kanzlei)“, die Seite nennt „Löschfrist: 5 Jahre nach Ende des Beendigungsjahres (Regel der Kanzlei, rechtlich geprüft; …)“, keine gesetzliche Aussage. Die Aufgabe sagt, dass „Prüfen und löschen“ ein Schritt für einen Menschen ist.
+- Ab dem Löschtermin bietet die Aufgabe „Löschung/Prüfung erledigt vermerken“ (Begründung Pflicht; der Hinweis sagt: „gwg löscht nichts; dieser Vermerk hält fest, dass Sie die Daten außerhalb des Tools geprüft und gelöscht haben“). Nach dem Vermerk ist die Aufgabe weg, das Mandat bleibt in gwg stehen (sein Protokoll zeigt den Vermerk). Ändert ein neuer Import das Enddatum in ein anderes Jahr, kommt die Aufgabe zurück. Vor dem Löschtermin ist der Vermerk nicht möglich.
+- Wird ein identifiziertes Mandat auf „leer“ zurückgesetzt, verschwindet seine Prüfaufgabe; es steht dann nur unter „Identifizierung fehlt“ (wie im Audit). „Identifizierung unvollständig“ erscheint für Mandate, die schon angefordert, aber noch nicht an der ersten Mahnstufe sind.
+- Mehrere Aufgaben je Mandat sind gewollt (z. B. „Identifizierung fehlt“ und „Nicht eingestuft“).
 
 ## MT-21: Jahresaudit
 
@@ -59,9 +62,25 @@ Alle Zahlen (Mahnleiter 14/28/42 Tage, „fällig“ ab 30 Tagen vor dem Termin,
 - Nach dem Abschluss steht die Meldung mit der Generation; „Frühere Audits“ zeigt Datum, Zahlen und „Ausnahmen begründet: n“. Nach dem Neuladen ist es noch da. Ein zweiter Lauf legt einen zweiten Eintrag an.
 - Die Exportdatei heißt `gwg-audit-<Stichtag>.gwg.json`, ist unverschlüsselt (Hinweis steht auf der Seite und in der Datei) und enthält Listen, Zahlen und die abgeschlossenen Audits mit Begründungen. Es gibt weder CSV noch PDF.
 - Alle Knöpfe lassen sich mit dem Daumen treffen, nichts ist abgeschnitten, kein seitliches Wischen.
+- Angefangene Begründungen bleiben beim Seitenwechsel (z. B. zu „Aufgaben“ und zurück) erhalten; ein Hinweis „Entwurf: geht beim Neuladen verloren“ mit „Entwürfe verwerfen“ ist sichtbar. Beim Neuladen mit angefangenen Begründungen fragt der Browser nach. Nach Abschluss oder „Sperren“ sind die Entwürfe weg. (Bei der automatischen Sperre nach Inaktivität kann diese Rückfrage das Neuladen aufhalten, bis Sie antworten.)
+- Mit dem Screenreader: nach „Mandat … öffnen“ liest er die Überschrift des Mandats, nach „Zurück“ steht der Fokus wieder auf dem Knopf, der das Mandat geöffnet hat.
+
+## MT-21b: Stichtag in der Vergangenheit
+
+**Schritte:** Im Jahresaudit einen Stichtag vor heute wählen, alle Ausnahmen begründen, „Audit abgeschlossen“ ansehen, dann das Kontrollkästchen ankreuzen und abschließen. Export herunterladen.
+
+**Erwartet:**
+
+- Ein Kasten „Stichtag liegt in der Vergangenheit“ sagt, dass mit dem heute gespeicherten Stand gerechnet wird. „Audit abgeschlossen“ bleibt grau, bis das Kontrollkästchen „Mir ist klar: gerechnet wird mit dem heute gespeicherten Stand, nicht mit dem Stand am Stichtag“ angekreuzt ist; ein anderer Stichtag löscht das Häkchen.
+- Nach dem Abschluss und in „Frühere Audits“ steht „Stichtag 01.06.2019, gerechnet am 29.11.2026“; die Exportdatei trägt `computedOn`, `pastStichtag` und einen Hinweis. Ein Mandat, dessen letzte Prüfung nach dem Stichtag, aber vor heute liegt, ist nicht „ungültig“.
 
 ## MT-22: Tageswechsel bei offener Seite
 
 **Schritte:** Die Aufgabenseite offen lassen, das Gerätedatum über Mitternacht stellen (oder über Nacht offen lassen).
 
 **Erwartet:** Nach spätestens einer Minute oder beim Zurückkehren in den Tab folgen die Aufgaben dem neuen Tag (Stufen, „fällig/überfällig“).
+
+## Bekannte Grenzen (nur dokumentiert)
+
+- Die Vorschau eines Imports geht beim Seitenwechsel verloren (die Datei muss neu gewählt werden).
+- Nach „Zurück zur Aufgabenliste“ steht der Fokus nicht wieder auf der Karte (die Liste ist gefenstert).

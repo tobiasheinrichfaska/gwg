@@ -28,6 +28,8 @@ export function taskMainLine(t: Task): string {
     }
     case 'id-missing':
       return t.note === 'ohne-anforderung' ? T.idMissingNoRequest : T.idMissing;
+    case 'incomplete':
+      return T.incomplete;
     case 'unclassified':
       return T.unclassified;
     case 'invalid':

@@ -34,9 +34,16 @@ import {
   effectiveRiskClass,
   mandateDunningStage,
   nextReviewDate,
+  retentionDueFrom,
 } from './rules.ts';
-import { appendAuditLog, recordEntry, type AppState, type AuditLogEntry } from './store.ts';
-import { isDateKey } from './time.ts';
+import {
+  appendAuditLog,
+  auditRecordOf,
+  recordEntry,
+  type AppState,
+  type AuditLogEntry,
+} from './store.ts';
+import { daysBetween, isDateKey } from './time.ts';
 
 /*
  * Editing the fields gwg keeps itself (round 27, decision Tobias): risk group, reason, PEP, identification status, first request and
@@ -52,7 +59,11 @@ import { isDateKey } from './time.ts';
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 // eslint-disable-next-line no-control-regex
-const hasControl = (s: string) => /[\u0000-\u001f\u007f]/.test(s);
+const hasControl = (s: string) => /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(s);
+/** Bidi control characters (embeddings, overrides, isolates, marks): they can make a text read differently from what is stored. */
+const hasBidiControl = (s: string) => /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(s);
+/** Invisible format characters (category Cf: zero-width space and joiners, soft hyphen, BOM, ...). */
+const FORMAT_CHARS = /\p{Cf}/gu;
 
 const GWG_FIELD_SET: ReadonlySet<string> = new Set(GWG_MANDATE_FIELDS);
 const ID_STATUSES = Object.keys(ID_STATUS_TRANSITIONS) as IdStatus[];
@@ -120,11 +131,14 @@ export interface MandateEditRecord {
 
 /**
  * A reason: text of at least `EDIT_REASON_MIN_ALNUM` letters or digits (a '.' is no reason), at most `MAX_REASON_LENGTH`
- * characters, no control characters. Returns the trimmed text; 'bad-edit-reason' otherwise.
+ * characters, no control characters and no bidi control characters (U+202A-202E, U+2066-2069, marks: 'bad-edit-reason'). Other
+ * invisible format characters (zero-width space/joiner, soft hyphen, BOM: category Cf) are REMOVED before the checks, so they
+ * neither count nor get stored. Returns the cleaned, trimmed text; 'bad-edit-reason' otherwise.
  */
 export function checkEditReason(reason: unknown): Result<string> {
-  if (typeof reason !== 'string' || hasControl(reason)) return fail('bad-edit-reason');
-  const text = reason.trim();
+  if (typeof reason !== 'string' || hasControl(reason) || hasBidiControl(reason))
+    return fail('bad-edit-reason');
+  const text = reason.replace(FORMAT_CHARS, '').trim();
   if (text.length > MAX_REASON_LENGTH) return fail('bad-edit-reason');
   if ((text.match(/[\p{L}\p{N}]/gu) ?? []).length < EDIT_REASON_MIN_ALNUM)
     return fail('bad-edit-reason');
@@ -580,4 +594,101 @@ export function previewRiskGroups(
   today: DateKey,
 ): GroupsEditResult {
   return editRiskGroups(state, newGroups, today, PREVIEW_REASON);
+}
+
+/* ---------------------------------------------------------------- retention: "deleted outside gwg" note */
+
+/** The record behind a 'retention-handled' entry (`data.json`, read back with `auditRecordOf`). */
+export interface RetentionHandledRecord {
+  mandateId: string;
+  endedOn: DateKey;
+  retentionDue: DateKey;
+  handledOn: DateKey;
+  reason: string;
+}
+
+export interface RetentionHandled {
+  /** The new state (the SAME object when the note already exists). `generation` is not raised: `saveState` does that. */
+  state: AppState;
+  /** The log entry appended; null when the note already existed (nothing to save). */
+  entry: AuditLogEntry | null;
+  changed: boolean;
+  record: RetentionHandledRecord;
+}
+
+/** Key of one note in `retentionHandledKeys`: mandate number and retention date (both must match, the end date may change). */
+export const retentionKey = (id: string, retentionDue: DateKey): string => `${id}|${retentionDue}`;
+
+/**
+ * The notes 'deleted/checked outside gwg' found in the log, as a set of `retentionKey`s. One pass over the log; only entries of kind
+ * 'retention-handled' are parsed; entries that do not read back as a note are ignored (they hide nothing). Pure.
+ */
+export function retentionHandledKeys(logs: readonly AuditLogEntry[]): Set<string> {
+  const keys = new Set<string>();
+  if (!Array.isArray(logs)) return keys;
+  for (const e of logs) {
+    if (e?.kind !== 'retention-handled') continue;
+    const r = auditRecordOf(e);
+    if (!r.ok || !isRecord(r.value)) continue;
+    const { mandateId, retentionDue, endedOn } = r.value;
+    if (
+      typeof mandateId === 'string' &&
+      isDateKey(retentionDue) &&
+      isDateKey(endedOn) &&
+      retentionDueFrom(endedOn) === retentionDue
+    )
+      keys.add(retentionKey(mandateId, retentionDue));
+  }
+  return keys;
+}
+
+/**
+ * Notes that the retention period of an INACTIVE mandate has been dealt with OUTSIDE gwg (data checked and deleted in DATEV and the
+ * file storage). gwg deletes nothing and does not remove the mandate: this only writes the log entry 'retention-handled' (number,
+ * end date, retention date, day, reason; canonical in `data.json`). The task list then hides the 'Löschfrist' task for exactly this
+ * number and this retention date; when an import changes the end date, the task comes back. Results in this order: 'bad-response'
+ * (shape), 'bad-date' (today), 'bad-id'/'unknown-mandate'/'duplicate-id', 'bad-end' (the mandate is active or has no valid end
+ * date), 'retention-not-reached' (retention date after `today`: nothing to note yet), 'bad-edit-reason' (`checkEditReason`),
+ * 'too-large' (log full: nothing applied). A note that already exists for this number and date changes nothing (`changed` false).
+ */
+export function markRetentionHandled(
+  state: AppState,
+  id: string,
+  today: DateKey,
+  reason: string,
+): Result<RetentionHandled> {
+  if (!stateShapeOk(state)) return fail('bad-response');
+  if (!isDateKey(today)) return fail('bad-date');
+  const found = findMandate(state, id);
+  if (!found.ok) return found;
+  const m = found.value;
+  const due = m.active === false ? retentionDueFrom(m.endedOn) : null;
+  if (due === null || m.endedOn === null) return fail('bad-end');
+  if (daysBetween(today, due) > 0) return fail('retention-not-reached');
+  const why = checkEditReason(reason);
+  if (!why.ok) return why;
+  const record: RetentionHandledRecord = {
+    mandateId: m.id,
+    endedOn: m.endedOn,
+    retentionDue: due,
+    handledOn: today,
+    reason: why.value,
+  };
+  if (retentionHandledKeys(state.logs).has(retentionKey(m.id, due)))
+    return ok({ state, entry: null, changed: false, record });
+  const entry = recordEntry(
+    today,
+    'retention-handled',
+    `Löschung außerhalb von gwg vermerkt: Mandat ${m.id}, Löschfrist ab ${due}`,
+    record,
+  );
+  if (!entry.ok) return entry;
+  const logs = appendAuditLog(state.logs, entry.value);
+  if (!logs.ok) return logs;
+  return ok({
+    state: { ...state, logs: logs.value },
+    entry: logs.value[logs.value.length - 1] as AuditLogEntry,
+    changed: true,
+    record,
+  });
 }

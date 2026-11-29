@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { VaultGate } from 'local-vault';
 import { WheelNav } from 'rad-navi';
 import { startStore } from '../io/vaultStore.ts';
+import { clearDrafts } from './drafts.ts';
 import type { TabLockResult } from '../io/tabLock.ts';
 import { readLastPage, writeLastPage } from './lastPage.ts';
 import { NAV_TREE, PAGES } from './navTree.ts';
@@ -83,6 +84,7 @@ export function App() {
   // "Lock now": close the vault (keys and data leave memory), then the gate starts again under a new key.
   const [gate, setGate] = useState(0);
   const lock = useCallback(() => {
+    clearDrafts();
     void vault.close().then(() => setGate((g) => g + 1));
   }, []);
   return (

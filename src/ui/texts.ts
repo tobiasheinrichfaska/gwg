@@ -307,6 +307,7 @@ export const REASON_TEXTS: Readonly<Record<Reason, string>> = {
   'bad-edit-reason': 'Eine gespeicherte Begründung einer Änderung ist ungültig.',
   'bad-risk-group': 'Eine gespeicherte Risikogruppe ist ungültig.',
   'group-in-use': 'Gespeicherte Daten entfernen eine noch benutzte Risikogruppe.',
+  'retention-not-reached': 'Ein gespeicherter Löschvermerk steht vor dem Löschtermin.',
 };
 
 const STORAGE_ACTION =
@@ -383,6 +384,8 @@ export const IMPORT_REASON_TEXTS: Readonly<Record<Reason, string>> = {
   'bad-edit-reason': 'Die Begründung fehlt oder ist ungültig.',
   'bad-risk-group': 'Die Risikogruppe ist ungültig.',
   'group-in-use': 'Die Risikogruppe wird noch benutzt.',
+  'retention-not-reached':
+    'Die Löschfrist ist noch nicht erreicht: ein Vermerk „erledigt“ ist erst ab dem Löschtermin möglich.',
   'stale-state':
     'Der gespeicherte Stand hat sich seit der Vorschau geändert. Nichts wurde gespeichert. Bitte die Datei erneut einlesen.',
   'storage-failed': 'Der Speicher dieses Geräts antwortet nicht. Nichts wurde gespeichert.',
@@ -415,6 +418,8 @@ export const EDIT_REASON_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
   'bad-date': 'Ein Datum ist ungültig oder liegt nach dem heutigen Tag.',
   'bad-risk-reason': 'Die Begründung zur Risikogruppe ist zu lang oder enthält Steuerzeichen.',
   'unknown-mandate': 'Dieses Mandat gibt es nicht (mehr).',
+  'bad-end':
+    'Für diesen Vermerk muss das Mandat beendet sein und ein gültiges Enddatum haben (Enddatum kommt aus DATEV).',
   'too-large':
     'Zu groß: Das Protokoll ist voll (oder die Liste zu lang). Es wurde nichts gespeichert. Das Archivieren des Protokolls hat noch keinen Bildschirm.',
   'stale-state':
@@ -630,7 +635,7 @@ export const LIST_UI = {
   } as Record<string, string>,
   dunningLabel: (stage: string) => `Mahnung: ${stage}`,
   retention: (date: string, due: boolean) =>
-    due ? `LÖSCHFÄLLIG seit ${date}` : `Löschen ab ${date}`,
+    due ? `LÖSCHFÄLLIG seit ${date} (Regel der Kanzlei)` : `Löschen ab ${date} (Regel der Kanzlei)`,
   openRow: (id: string, name: string) => `Mandat ${id} ${name}: Einzelheiten öffnen`,
   editHint:
     'Name, Rechtsform, Status und Mandatsende kommen aus DATEV und lassen sich hier nicht ändern. Die Felder, die gwg selbst pflegt, ändert „Bearbeiten“.',
@@ -841,7 +846,7 @@ export const RISK_UI = {
 export const TASK_UI = {
   title: 'Aufgaben',
   intro:
-    'Hier steht, wer heute dran ist: fehlende Identifizierungen, Erinnerungen, Mahnstufen, Prüfungen, Löschfristen, nicht eingestufte Mandate und offene Fälle. Die dringendsten stehen oben.',
+    'Hier steht, wer heute dran ist: fehlende und unvollständige Identifizierungen, Erinnerungen, Mahnstufen, Prüfungen, Löschfristen, nicht eingestufte Mandate und offene Fälle. Die dringendsten stehen oben.',
   noSend:
     'gwg versendet nichts und schreibt keine Briefe: Die Liste zeigt nur den Stand. Erinnern, Mahnen und Eskalieren geschieht außerhalb von gwg; hier tragen Sie danach ein, was geschehen ist.',
   proposal: (steps: string, dueSoon: number, months: string) =>
@@ -868,6 +873,7 @@ export const TASK_UI = {
     review: 'Periodische Prüfung',
     retention: 'Löschfrist',
     'id-missing': 'Identifizierung fehlt',
+    incomplete: 'Identifizierung unvollständig',
     unclassified: 'Nicht eingestuft',
     invalid: 'Datensatz ungültig',
     issue: 'Offener Fall',
@@ -898,14 +904,32 @@ export const TASK_UI = {
     `Prüftermin ${date}: FÄLLIG in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`,
   retentionReached: (date: string, days: number) =>
     days === 0
-      ? `Löschfrist heute erreicht (${date})`
-      : `Löschfrist erreicht seit ${days} ${days === 1 ? 'Tag' : 'Tagen'} (${date})`,
+      ? `Löschfrist heute erreicht (${date}; Regel der Kanzlei)`
+      : `Löschfrist erreicht seit ${days} ${days === 1 ? 'Tag' : 'Tagen'} (${date}; Regel der Kanzlei)`,
   retentionSoon: (date: string, days: number) =>
-    `Löschfrist naht: ab ${date}, in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`,
+    `Löschfrist naht: ab ${date}, in ${days} ${days === 1 ? 'Tag' : 'Tagen'} (Regel der Kanzlei)`,
   retentionHuman:
-    'Prüfen und löschen ist ein Schritt für einen Menschen: gwg löscht nie selbst. Prüfen Sie, ob noch eine Aufbewahrungspflicht besteht, und löschen Sie in DATEV und in der Ablage.',
+    'Prüfen und löschen ist ein Schritt für einen Menschen: gwg löscht nie selbst. Prüfen Sie, ob noch eine Aufbewahrungspflicht besteht, und löschen Sie in DATEV und in der Ablage. Danach können Sie hier vermerken, dass das erledigt ist; das Mandat bleibt in gwg bestehen.',
+  retentionRule: (years: number) =>
+    `Löschfrist: ${years} Jahre nach Ende des Beendigungsjahres (Regel der Kanzlei, rechtlich geprüft; weitere Aufbewahrungspflichten bleiben Sache der Kanzlei).`,
+  retentionNotYet:
+    'Die Löschfrist ist noch nicht erreicht: ein Vermerk „erledigt“ ist erst ab dem Löschtermin möglich.',
+  retentionActionTitle: 'Löschung/Prüfung erledigt vermerken',
+  retentionActionButton: 'Löschung/Prüfung erledigt vermerken',
+  retentionActionWarn:
+    'gwg löscht nichts; dieser Vermerk hält fest, dass Sie die Daten außerhalb des Tools geprüft und gelöscht haben.',
+  retentionReasonLabel: 'Begründung (mindestens 3 Buchstaben oder Ziffern)',
+  retentionReasonDefault: 'Daten geprüft und außerhalb von gwg gelöscht',
+  retentionConfirm: 'Vermerk speichern',
+  retentionSaving: 'Wird gespeichert …',
+  retentionFailed: 'Vermerk nicht gespeichert',
+  retentionSavedTitle: 'Löschung vermerkt',
+  retentionSaved: (generation: number, id: string) =>
+    `Vermerk zu Mandat ${id} im Protokoll gespeichert (Generation ${generation}). Die Aufgabe ist weg; das Mandat bleibt in gwg bestehen. Ändert sich sein Enddatum, erscheint die Aufgabe wieder.`,
+  retentionAlready: 'Zu dieser Nummer und diesem Löschtermin gibt es schon einen Vermerk.',
   idMissing: 'Identifizierung fehlt (Status „leer“)',
   idMissingNoRequest: 'Identifizierung offen, aber ohne Datum der ersten Anforderung',
+  incomplete: 'Identifizierung unvollständig oder eskaliert, noch keine Mahnstufe erreicht',
   unclassified: 'Keine Risikogruppe gewählt: ohne Gruppe gibt es keinen Prüftermin',
   invalid: 'Datensatz ungültig: für ihn werden keine Fristen berechnet',
   issue: (kind: string, since: string, text: string) => `${kind} seit ${since}: ${text}`,
@@ -937,6 +961,22 @@ export const AUDIT_UI = {
   stichtagHint:
     'Nicht nach heute. Gerechnet wird mit dem heute gespeicherten Stand der Mandate für diesen Tag; ein früherer Stand wird nicht wiederhergestellt.',
   stichtagBad: 'Der Stichtag ist kein gültiges Datum oder liegt nach heute.',
+  pastTitle: 'Stichtag liegt in der Vergangenheit',
+  pastWarn: (stichtag: string, today: string) =>
+    `Der Stichtag ${stichtag} liegt vor heute (${today}). gwg kann den Stand am Stichtag nicht wiederherstellen: Gerechnet wird mit dem heute gespeicherten Stand der Mandate. Der Nachweis sagt das ausdrücklich.`,
+  pastCheckbox:
+    'Mir ist klar: gerechnet wird mit dem heute gespeicherten Stand, nicht mit dem Stand am Stichtag',
+  pastNeedsConfirm:
+    'Der Stichtag liegt vor heute: bitte zuerst das Kontrollkästchen ankreuzen (gerechnet wird mit dem heute gespeicherten Stand). Es wurde nichts gespeichert.',
+  pastNeedsBox:
+    'Zum Abschließen fehlt noch das Kontrollkästchen zum Stichtag in der Vergangenheit.',
+  pastLine: (stichtag: string, computedOn: string) =>
+    `Stichtag ${stichtag}, gerechnet am ${computedOn}`,
+  pastClosedNote: (computedOn: string) =>
+    `Gerechnet mit dem am ${computedOn} gespeicherten Stand, nicht mit dem Stand am Stichtag.`,
+  draftsNote: 'Entwurf: geht beim Neuladen verloren',
+  draftsDiscard: 'Entwürfe verwerfen',
+  draftsCount: (n: number) => `${n} angefangene ${n === 1 ? 'Begründung' : 'Begründungen'}`,
   countsTitle: 'Ausnahmelisten',
   lists: {
     unclassified: 'Ohne Risikogruppe',
@@ -951,7 +991,7 @@ export const AUDIT_UI = {
     stalled: 'Aktive Mandate mit unvollständiger oder eskalierter Identifizierung.',
     overdue: 'Aktive, identifizierte Mandate, deren Prüftermin am Stichtag überschritten ist.',
     invalid:
-      'Aktive Mandate, deren Datensatz nicht stimmt (unbekannte Gruppe, Datum nach dem Stichtag, kein Prüftermin berechenbar …): für sie werden keine Fristen berechnet.',
+      'Aktive Mandate, deren Datensatz nicht stimmt (unbekannte Gruppe, Datum nach heute (bzw. nach dem Stichtag, wenn der später liegt), kein Prüftermin berechenbar …): für sie werden keine Fristen berechnet.',
   } as Record<string, string>,
   listCount: (label: string, n: number) => `${label} (${n})`,
   openIssues: (n: number) =>
@@ -989,7 +1029,8 @@ export const AUDIT_UI = {
   noGroup: 'nicht eingestuft',
   reviewLine: (date: string) => `Prüftermin ${date}`,
   invalidWhy: {
-    'future-date': 'Datum der ersten Anforderung oder letzten Prüfung liegt nach dem Stichtag',
+    'future-date':
+      'Datum der ersten Anforderung oder letzten Prüfung liegt nach heute (bzw. nach dem Stichtag, wenn der später liegt)',
     'no-review-date': 'identifiziert, aber kein Prüftermin berechenbar',
   } as Record<string, string>,
   closeTitle: 'Abschließen',
@@ -1024,6 +1065,8 @@ export const AUDIT_UI = {
     `${n} Protokolleintrag${n === 1 ? '' : 'e'} zu Audits ließ${n === 1 ? '' : 'en'} sich nicht lesen.`,
   earlierLine: (closedOn: string, stichtag: string) =>
     `Audit vom ${closedOn} (Stichtag ${stichtag})`,
+  earlierPast: (stichtag: string, computedOn: string) =>
+    `Stichtag ${stichtag}, gerechnet am ${computedOn} (Stand von heute, nicht vom Stichtag)`,
   earlierNumbers: (counts: string) => `Zahlen: ${counts}`,
   earlierReasoned: (n: number) => `Ausnahmen begründet: ${n}`,
   earlierIssues: (n: number) => `offene Fälle: ${n}`,
@@ -1046,4 +1089,5 @@ export const AUDIT_UI = {
 export const AUDIT_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
   'stale-state': AUDIT_UI.staleState,
   'bad-date': 'Der Stichtag ist ungültig oder liegt nach heute.',
+  'needs-confirmation': AUDIT_UI.pastNeedsConfirm,
 };

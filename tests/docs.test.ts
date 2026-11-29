@@ -106,6 +106,7 @@ const REASONS: Record<Reason, true> = {
   'bad-edit-reason': true,
   'bad-risk-group': true,
   'group-in-use': true,
+  'retention-not-reached': true,
 };
 
 describe('docs/data-model.html against the code', () => {
@@ -460,11 +461,15 @@ describe('docs/data-model.html against the code', () => {
       'auditsOf',
       'auditReport, auditReportFileName',
       'auditCounts, auditTotal, auditKey, missingReasons, inAuditPeriod',
+      'markRetentionHandled, retentionHandledKeys, retentionKey',
     ])
       expect(html).toContain(`<td>${f}</td>`);
     for (const k of [
       'audit-closed',
       'audit-exceptions',
+      'retention-handled',
+      'pastStichtag',
+      'incomplete',
       'escalate',
       'warn',
       'remind',

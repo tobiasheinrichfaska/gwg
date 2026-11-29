@@ -306,7 +306,12 @@ export function mandateDetail(state: AppState, id: string, today: DateKey): Mand
   if (!row) return null;
   const log: DetailLogEntry[] = [];
   for (const e of state.logs) {
-    if (!e.kind.startsWith('import-merge-') && e.kind !== 'mandate-edit') continue;
+    if (
+      !e.kind.startsWith('import-merge-') &&
+      e.kind !== 'mandate-edit' &&
+      e.kind !== 'retention-handled'
+    )
+      continue;
     const rec = recordMentions(e, id);
     if (rec !== undefined) log.push({ at: e.at, kind: e.kind, text: e.text, record: rec });
   }

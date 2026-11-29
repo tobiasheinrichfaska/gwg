@@ -43,8 +43,9 @@ describe('taskList: dunning ladder (14/28/42, starting proposal from config)', (
     expect(DUNNING_STEPS.map((s) => s.day)).toEqual([14, 28, 42]);
   });
   it.each([
-    [0, []],
-    [13, []],
+    // round 29: open identification before the first step is a task of its own (the audit lists it under 'offen')
+    [0, ['incomplete']],
+    [13, ['incomplete']],
     [14, ['remind']],
     [27, ['remind']],
     [28, ['warn']],

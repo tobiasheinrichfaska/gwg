@@ -132,6 +132,16 @@ export interface AuditClose {
   fingerprint: string;
   /** Empty lists AND no open finding AND at least one mandate: the only case in which the page may say "in order". */
   clean: boolean;
+  /** The reference date lies before today (the user confirmed that the stored stand of today was used). */
+  pastStichtag: boolean;
+}
+
+export interface CloseAuditOptions {
+  /**
+   * Required (true) when the reference date lies before `today`: the lists are computed from the state stored TODAY, gwg cannot
+   * rebuild the stand of the reference date. Without it: 'needs-confirmation', nothing written.
+   */
+  acknowledgePast?: boolean;
 }
 
 /** The record behind an 'audit-closed' entry (`data.json`). The exceptions in `exceptions` are the first part; `exceptionParts` entries follow. */
@@ -146,6 +156,10 @@ export interface AuditClosedRecord {
   reasonedCount: number;
   openIssues: number;
   clean: boolean;
+  /** The day the lists were really computed (the closing day): the stored state of THAT day, never a rebuilt past stand. */
+  computedOn: DateKey;
+  /** The reference date lies before the day of computing: the proof does not show the stand of the reference date. */
+  pastStichtag: boolean;
   exceptions: AuditExceptionRecord[];
   exceptionParts: number;
 }
@@ -188,8 +202,12 @@ function chunkExceptions(list: readonly AuditExceptionRecord[]): AuditExceptionR
  * ('stale-state' otherwise, nothing written: a stand that changed since the lists were shown cannot be signed off blind).
  * `reasons` holds one reason per exception (`auditKey(list, mandate number)`, at least `EDIT_REASON_MIN_ALNUM` letters or
  * digits); with empty lists none is needed. Results in this order: 'bad-response' (shape), 'bad-date' (reference date or today
- * invalid, or the reference date after today), 'stale-state', 'bad-edit-reason' (an exception without a usable reason: the
- * audit is NOT closed), 'too-large' (log full or one exception too large: nothing applied).
+ * invalid, or the reference date after today), 'needs-confirmation' (reference date before today without
+ * `options.acknowledgePast`), 'stale-state', 'bad-edit-reason' (an exception without a usable reason: the audit is NOT
+ * closed), 'too-large' (log full or one exception too large: nothing applied).
+ *
+ * A reference date before today (`pastStichtag`): the deadlines are measured against the reference date, but the data is the stand
+ * stored TODAY (`computedOn`); dates after TODAY (not after the reference date) make a record 'invalid'. Entry and export say so.
  *
  * The entry 'audit-closed' holds: reference date, closing day, generation of the state, number of mandates, checksum of the
  * mandate list, numbers per list, the exceptions with their reasons (canonical `data.json`), the number of open findings
@@ -204,11 +222,15 @@ export function closeAudit(
   seen: AuditExceptions,
   reasons: AuditReasons,
   today: DateKey,
+  options: CloseAuditOptions = {},
 ): Result<AuditClose> {
   if (!stateShapeOk(state) || !isRecord(seen) || !isRecord(reasons)) return fail('bad-response');
   if (!isDateKey(today) || !isDateKey(stichtag) || stichtag > today) return fail('bad-date');
+  const pastStichtag = stichtag < today;
+  if (pastStichtag && !(isRecord(options) && options.acknowledgePast === true))
+    return fail('needs-confirmation');
   const forms = effectiveLegalForms(state.legalFormBook);
-  const now = auditExceptions(state.mandates, stichtag, state.riskGroups, forms);
+  const now = auditExceptions(state.mandates, stichtag, state.riskGroups, forms, today);
   if (!sameExceptions(now, seen)) return fail('stale-state');
   if (missingReasons(now, reasons).length > 0) return fail('bad-edit-reason');
 
@@ -239,6 +261,8 @@ export function closeAudit(
     reasonedCount: exceptions.length,
     openIssues,
     clean,
+    computedOn: today,
+    pastStichtag,
     exceptions: first,
     exceptionParts: rest.length,
   };
@@ -246,7 +270,9 @@ export function closeAudit(
   const main = recordEntry(
     today,
     'audit-closed',
-    `Jahresaudit abgeschlossen, Stichtag ${stichtag}: ${exceptions.length} Ausnahmen begründet`,
+    pastStichtag
+      ? `Jahresaudit abgeschlossen, Stichtag ${stichtag}, gerechnet am ${today} (Stand von heute, nicht vom Stichtag): ${exceptions.length} Ausnahmen begründet`
+      : `Jahresaudit abgeschlossen, Stichtag ${stichtag}: ${exceptions.length} Ausnahmen begründet`,
     record,
   );
   if (!main.ok) return main;
@@ -280,6 +306,7 @@ export function closeAudit(
     mandateCount,
     fingerprint,
     clean,
+    pastStichtag,
   });
 }
 
@@ -299,6 +326,9 @@ export interface ClosedAudit {
   reasonedCount: number;
   openIssues: number;
   clean: boolean;
+  /** The day the lists were computed (entries from before round 29 have none stored: the closing day) and whether the reference date lay before it. */
+  computedOn: DateKey;
+  pastStichtag: boolean;
   /** The exceptions with their reasons; when `complete` is false some continuation entries are missing (e.g. archived by a rotation). */
   exceptions: AuditExceptionRecord[];
   complete: boolean;
@@ -358,6 +388,8 @@ function closedRecordOf(r: unknown): AuditClosedRecord | null {
     reasonedCount: r.reasonedCount,
     openIssues: r.openIssues,
     clean: r.clean,
+    computedOn: isDateKey(r.computedOn) ? r.computedOn : r.closedOn,
+    pastStichtag: typeof r.pastStichtag === 'boolean' ? r.pastStichtag : r.stichtag < r.closedOn,
     exceptions,
     exceptionParts: r.exceptionParts,
   };
@@ -415,6 +447,8 @@ export function auditsOf(logs: readonly AuditLogEntry[]): {
       reasonedCount: rec.reasonedCount,
       openIssues: rec.openIssues,
       clean: rec.clean,
+      computedOn: rec.computedOn,
+      pastStichtag: rec.pastStichtag,
       exceptions,
       complete,
     });
@@ -436,6 +470,10 @@ export interface AuditReportData {
   version: typeof AUDIT_REPORT_VERSION;
   notice: string;
   stichtag: DateKey;
+  /** The day the lists were computed (the stored stand of that day); `pastStichtag`: the reference date lies before it. */
+  computedOn: DateKey;
+  pastStichtag: boolean;
+  stichtagNote: string | null;
   basedOnGeneration: number;
   savedOn: DateKey;
   mandateCount: number;
@@ -446,6 +484,8 @@ export interface AuditReportData {
   openIssues: Pick<MergeIssue, 'id' | 'kind' | 'since' | 'lastSeen' | 'text'>[];
   closedAudits: {
     closedOn: DateKey;
+    computedOn: DateKey;
+    pastStichtag: boolean;
     mandateCount: number;
     fingerprint: string;
     counts: AuditCounts;
@@ -472,21 +512,31 @@ export interface AuditReport {
   data: AuditReportData;
 }
 
+export const AUDIT_PAST_NOTE =
+  'Der Stichtag liegt vor dem Tag der Berechnung. Gerechnet wurde mit dem am Berechnungstag gespeicherten Stand der Mandate, nicht mit dem Stand am Stichtag; gwg kann einen früheren Stand nicht wiederherstellen.';
+
 export const AUDIT_REPORT_NOTICE =
   'Dieser Export ist UNVERSCHLÜSSELT (Entscheidung): er enthält Mandantennummern und -namen. Für den Schutz der Datei (Ablage, Sicherung, Weitergabe) ist der nachgelagerte Prozess zuständig. Die Zahlen und Fristen rechnet gwg nach den Einstellungen der Kanzlei (Startvorschlag, keine gesetzliche Vorgabe); der Export entscheidet nichts rechtlich, ein Mensch zeichnet ab.';
 
 /**
  * Export for a reference date: the five exception lists as computed for `stichtag` from the stored state, the open findings, the
  * audits already closed for this reference date (with their reasons) and the settings the numbers come from. Pure and
- * deterministic (no clock: the state's generation and `savedOn` say which stand it is). 'bad-date' for an invalid reference
- * date, 'bad-response' for a state of the wrong shape, 'too-large' above `MAX_AUDIT_REPORT_CHARS`. The file is a JSON
- * text, never a CSV or a PDF.
+ * deterministic (no clock: the state's generation and `savedOn` say which stand it is). `computedOn` is the day of computing
+ * (default: the reference date); when it lies after the reference date the report says so (`pastStichtag`, `stichtagNote`).
+ * 'bad-date' for an invalid reference date or a `computedOn` that is invalid or before it, 'bad-response' for a state of the
+ * wrong shape, 'too-large' above `MAX_AUDIT_REPORT_CHARS`. The file is a JSON text, never a CSV or a PDF.
  */
-export function auditReport(state: AppState, stichtag: DateKey): Result<AuditReport> {
+export function auditReport(
+  state: AppState,
+  stichtag: DateKey,
+  computedOn: DateKey = stichtag,
+): Result<AuditReport> {
   if (!stateShapeOk(state)) return fail('bad-response');
-  if (!isDateKey(stichtag)) return fail('bad-date');
+  if (!isDateKey(stichtag) || !isDateKey(computedOn) || computedOn < stichtag)
+    return fail('bad-date');
+  const pastStichtag = stichtag < computedOn;
   const forms = effectiveLegalForms(state.legalFormBook);
-  const e = auditExceptions(state.mandates, stichtag, state.riskGroups, forms);
+  const e = auditExceptions(state.mandates, stichtag, state.riskGroups, forms, computedOn);
   const counts = auditCounts(e);
   const lists = {} as AuditReportData['lists'];
   for (const k of AUDIT_LISTS) lists[k] = e[k].map((m) => ({ id: m.id, name: m.name }));
@@ -496,6 +546,9 @@ export function auditReport(state: AppState, stichtag: DateKey): Result<AuditRep
     version: AUDIT_REPORT_VERSION,
     notice: AUDIT_REPORT_NOTICE,
     stichtag,
+    computedOn,
+    pastStichtag,
+    stichtagNote: pastStichtag ? AUDIT_PAST_NOTE : null,
     basedOnGeneration: state.generation,
     savedOn: state.savedOn,
     mandateCount: state.mandates.length,
@@ -514,6 +567,8 @@ export function auditReport(state: AppState, stichtag: DateKey): Result<AuditRep
       .filter((a) => a.stichtag === stichtag)
       .map((a) => ({
         closedOn: a.closedOn,
+        computedOn: a.computedOn,
+        pastStichtag: a.pastStichtag,
         mandateCount: a.mandateCount,
         fingerprint: a.fingerprint,
         counts: a.counts,

@@ -16,6 +16,7 @@ import {
 } from '../logic/index.ts';
 import { downloadText } from '../io/download.ts';
 import { editErrorText } from './editText.ts';
+import { clearDrafts, draftCount, getDraft, hasDrafts, setDraft } from './drafts.ts';
 import { MandateViews } from './MandateViews.tsx';
 import { useApp } from './state/context.ts';
 import { useToday } from './state/useToday.ts';
@@ -41,9 +42,15 @@ const PAGE_SIZE = 20;
 
 const errorText = (r: Reason): string => AUDIT_ERROR_TEXTS[r] ?? editErrorText(r);
 
-function factsLine(state: AppState, m: Mandate, list: AuditListKey, stichtag: DateKey): string {
+function factsLine(
+  state: AppState,
+  m: Mandate,
+  list: AuditListKey,
+  stichtag: DateKey,
+  today: DateKey,
+): string {
   if (list === 'invalid') {
-    const why = invalidWhy(state, m, stichtag);
+    const why = invalidWhy(state, m, stichtag, today);
     return why.kind === 'check' ? editErrorText(why.reason) : (A.invalidWhy[why.kind] ?? why.kind);
   }
   const cls = effectiveRiskClass(m, state.riskGroups);
@@ -58,6 +65,7 @@ function AuditRow({
   m,
   list,
   stichtag,
+  today,
   reason,
   onReason,
   onOpen,
@@ -66,6 +74,7 @@ function AuditRow({
   m: Mandate;
   list: AuditListKey;
   stichtag: DateKey;
+  today: DateKey;
   reason: string;
   onReason: (text: string) => void;
   onOpen: () => void;
@@ -75,7 +84,7 @@ function AuditRow({
       <strong>
         {m.id} · {m.name}
       </strong>
-      <span className="muted">{factsLine(state, m, list, stichtag)}</span>
+      <span className="muted">{factsLine(state, m, list, stichtag, today)}</span>
       <label>
         {A.reasonLabel(m.id)}
         <input
@@ -101,16 +110,38 @@ export function AuditPage() {
   const { controller, snapshot } = useApp();
   const state = snapshot.state;
   const today = useToday(controller.todayKey);
-  const [stichtag, setStichtag] = useState<DateKey>(() => controller.todayKey());
-  const [reasons, setReasons] = useState<AuditReasons>({});
+  const [stichtag, setStichtag] = useState<DateKey>(
+    () => getDraft().stichtag ?? controller.todayKey(),
+  );
+  const [reasons, setReasons] = useState<AuditReasons>(() => getDraft().reasons);
+  const [pastAck, setPastAck] = useState(() => getDraft().pastAck);
   const [list, setList] = useState<AuditListKey | null>(null);
   const [page, setPage] = useState(0);
   const [view, setView] = useState<View>({ kind: 'main' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Reason | null>(null);
   const [exportNote, setExportNote] = useState<string | null>(null);
-  const [fill, setFill] = useState('');
+  const [fill, setFill] = useState(() => getDraft().fill);
   const closedHeading = useRef<HTMLHeadingElement>(null);
+  const pageHeading = useRef<HTMLHeadingElement>(null);
+  /** The mandate whose "öffnen" button started the detail: focus returns to that button. */
+  const opener = useRef<string | null>(null);
+  // drafts (round 29): kept in a module, not in the state; they survive a change of page, not a reload
+  useEffect(() => {
+    const d = { reasons, stichtag, fill, pastAck };
+    // only something typed is a draft: a bare reference date or tick is not kept across pages
+    if (hasDrafts(d)) setDraft(d);
+    else clearDrafts();
+  }, [reasons, stichtag, fill, pastAck]);
+  useEffect(() => {
+    if (view.kind !== 'main' || opener.current === null) return;
+    const id = opener.current;
+    opener.current = null;
+    const btn = Array.from(document.querySelectorAll<HTMLElement>('li[data-testid="audit-row"]'))
+      .find((li) => li.dataset.id === id)
+      ?.querySelector<HTMLElement>('[data-testid="audit-open"]');
+    (btn ?? pageHeading.current)?.focus();
+  }, [view]);
   useEffect(() => {
     if (view.kind === 'closed') closedHeading.current?.focus();
   }, [view]);
@@ -139,6 +170,7 @@ export function AuditPage() {
           state={state}
           id={view.id}
           today={today}
+          focusHeading
           onBack={() => setView({ kind: 'main' })}
         />
       </article>
@@ -166,11 +198,20 @@ export function AuditPage() {
           <p className={c.clean ? 'box box-info' : 'box box-warn'}>
             {c.clean ? A.closedClean : A.closedNotClean(c.openIssues)}
           </p>
+          {c.pastStichtag && (
+            <p className="box box-warn" data-testid="audit-closed-past">
+              {A.pastLine(formatDateDe(c.stichtag), formatDateDe(today))}.{' '}
+              {A.pastClosedNote(formatDateDe(today))}
+            </p>
+          )}
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => {
               setReasons({});
+              setFill('');
+              setPastAck(false);
+              clearDrafts();
               setView({ kind: 'main' });
             }}
             data-testid="audit-closed-back"
@@ -190,17 +231,22 @@ export function AuditPage() {
   const at = Math.min(page, pages - 1);
   const slice = rows.slice(at * PAGE_SIZE, at * PAGE_SIZE + PAGE_SIZE);
 
+  const draftNow = { reasons, stichtag, fill, pastAck };
+  const past = v?.pastStichtag ?? false;
+  const canClose = !!status?.canClose && (!past || pastAck);
   const close = async () => {
-    if (!v || !status?.canClose || saving) return;
+    if (!v || !canClose || saving) return;
     setSaving(true);
     setError(null);
-    const r = await saveAudit(controller, stichtag, v.exceptions, reasons);
+    const r = await saveAudit(controller, stichtag, v.exceptions, reasons, {
+      acknowledgePast: past && pastAck,
+    });
     setSaving(false);
     if (r.ok) setView({ kind: 'closed', saved: r.value });
     else setError(r.reason);
   };
   const doExport = () => {
-    const r = exportFor(state, stichtag);
+    const r = exportFor(state, stichtag, today);
     if (!r.ok) {
       setExportNote(`${A.exportFailed}: ${errorText(r.reason)}`);
       return;
@@ -211,8 +257,28 @@ export function AuditPage() {
 
   return (
     <article className="page">
-      <h1>{A.title}</h1>
+      <h1 ref={pageHeading} tabIndex={-1}>
+        {A.title}
+      </h1>
       <p>{A.intro}</p>
+      {hasDrafts(draftNow) && (
+        <p className="box box-warn" data-testid="audit-drafts">
+          <strong>{A.draftsNote}</strong> ({A.draftsCount(draftCount(draftNow))}){' '}
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setReasons({});
+              setFill('');
+              setPastAck(false);
+              clearDrafts();
+            }}
+            data-testid="audit-drafts-discard"
+          >
+            {A.draftsDiscard}
+          </button>
+        </p>
+      )}
       <p className="box box-info" data-testid="audit-period">
         {A.period(v?.inPeriod ?? false)}
       </p>
@@ -224,6 +290,7 @@ export function AuditPage() {
           max={today}
           onChange={(e) => {
             setStichtag(e.target.value);
+            setPastAck(false);
             setError(null);
             setPage(0);
           }}
@@ -231,6 +298,21 @@ export function AuditPage() {
         />
       </label>
       <p className="muted">{A.stichtagHint}</p>
+      {past && (
+        <section className="box box-warn" data-testid="audit-past">
+          <h3>{A.pastTitle}</h3>
+          <p>{A.pastWarn(formatDateDe(stichtag), formatDateDe(today))}</p>
+          <label>
+            <input
+              type="checkbox"
+              checked={pastAck}
+              onChange={(e) => setPastAck(e.target.checked)}
+              data-testid="audit-past-ack"
+            />{' '}
+            {A.pastCheckbox}
+          </label>
+        </section>
+      )}
       {!v && (
         <p role="alert" className="box box-error" data-testid="audit-stichtag-bad">
           {A.stichtagBad}
@@ -318,12 +400,16 @@ export function AuditPage() {
                           m={m}
                           list={active}
                           stichtag={stichtag}
+                          today={today}
                           reason={Object.hasOwn(reasons, key) ? (reasons[key] as string) : ''}
                           onReason={(text) => {
                             setReasons({ ...reasons, [key]: text });
                             setError(null);
                           }}
-                          onOpen={() => setView({ kind: 'mandate', id: m.id })}
+                          onOpen={() => {
+                            opener.current = m.id;
+                            setView({ kind: 'mandate', id: m.id });
+                          }}
                         />
                       );
                     })}
@@ -357,7 +443,9 @@ export function AuditPage() {
               {status && v.mandateCount > 0
                 ? status.missing > 0
                   ? A.closeMissing(status.missing)
-                  : A.closeReady
+                  : past && !pastAck
+                    ? A.pastNeedsBox
+                    : A.closeReady
                 : A.noMandates}
             </p>
             <p className="muted">{A.closeNote}</p>
@@ -374,7 +462,7 @@ export function AuditPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!status?.canClose || saving}
+              disabled={!canClose || saving}
               onClick={() => void close()}
               data-testid="audit-close"
             >
@@ -408,6 +496,14 @@ export function AuditPage() {
             {earlier.audits.map((a, i) => (
               <li key={`${a.closedOn}|${a.stichtag}|${i}`} data-testid="audit-earlier-item">
                 <strong>{A.earlierLine(formatDateDe(a.closedOn), formatDateDe(a.stichtag))}</strong>
+                {a.pastStichtag && (
+                  <>
+                    <br />
+                    <span data-testid="audit-earlier-past">
+                      {A.earlierPast(formatDateDe(a.stichtag), formatDateDe(a.computedOn))}
+                    </span>
+                  </>
+                )}
                 <br />
                 {A.earlierNumbers(
                   AUDIT_LISTS.map((k) => `${A.countShort[k]} ${a.counts[k]}`).join(', '),

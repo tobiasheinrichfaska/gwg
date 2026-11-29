@@ -16,6 +16,8 @@ import {
   nextReviewDate,
   ok,
   retentionDueFrom,
+  retentionHandledKeys,
+  retentionKey,
   type AppState,
   type DateKey,
   type DunningStage,
@@ -34,6 +36,7 @@ export const TASK_KINDS = [
   'review',
   'retention',
   'id-missing',
+  'incomplete',
   'unclassified',
   'invalid',
   'issue',
@@ -89,6 +92,7 @@ export function quickKindsFor(kind: TaskKind): QuickKind[] {
   switch (kind) {
     case 'id-missing':
       return ['firstRequest', 'identified'];
+    case 'incomplete':
     case 'remind':
     case 'warn':
     case 'escalate':
@@ -123,9 +127,13 @@ function compareTasks(a: Task, b: Task): number {
  * Linear; 50 000 mandates take well under a second. Rules:
  *  - escalate/warn/remind: only an ACTIVE mandate with open identification and a first request date (`mandateDunningStage`), the
  *    stage reached today (steps in `DUNNING_STEPS`, a starting proposal);
- *  - review: active, review date computable, overdue or within `DUE_SOON_DAYS`;
+ *  - review: active AND identification 'vollstaendig' (the audit rule: an unidentified mandate has no review, it is identified
+ *    first), review date computable, overdue or within `DUE_SOON_DAYS`;
  *  - retention: not active, end date set, the retention date reached or within `DUE_SOON_DAYS` (gwg never deletes: a human checks);
+ *    hidden when the log holds a note 'retention-handled' for exactly this number and this retention date (`markRetentionHandled`);
  *  - id-missing: active, identification 'leer' (or open without a first request date);
+ *  - incomplete: active, identification 'unvollstaendig'/'eskalation' with a first request date but no dunning stage reached yet
+ *    (the audit lists it under 'offen'; list and audit must not drift apart);
  *  - unclassified: active without a risk group;
  *  - invalid: a record that fails `checkMandate` or lies in the audit list 'invalid' (no deadlines are computed for it);
  *  - issue: every open finding of `state.issues`.
@@ -136,6 +144,7 @@ export function taskList(state: AppState, today: DateKey): Result<TaskList> {
   const groups = state.riskGroups;
   const lists = auditExceptions(state.mandates, today, groups, forms);
   const auditInvalid = new Set<Mandate>(lists.invalid);
+  const handled = retentionHandledKeys(state.logs);
   const tasks: Task[] = [];
   const firstIndex = new Map<string, number>();
 
@@ -166,7 +175,7 @@ export function taskList(state: AppState, today: DateKey): Result<TaskList> {
       const due = retentionDueFrom(m.endedOn);
       if (due === null) return;
       const days = daysBetween(today, due);
-      if (days > DUE_SOON_DAYS) return;
+      if (days > DUE_SOON_DAYS || handled.has(retentionKey(m.id, due))) return;
       tasks.push({
         ...base(m, index, 'retention', days <= 0 ? 'ueberfaellig' : 'faellig'),
         date: due,
@@ -176,11 +185,13 @@ export function taskList(state: AppState, today: DateKey): Result<TaskList> {
     }
     // dunning ladder
     const stage = mandateDunningStage(m, today);
+    let dunned = false;
     if (stage !== 'keine' && m.firstRequestOn !== null) {
       const step = DUNNING_STEPS.find((s) => s.stage === stage);
       const elapsed = daysBetween(m.firstRequestOn, today);
       const next = DUNNING_STEPS.find((s) => s.day > elapsed);
       if (step) {
+        dunned = true;
         const kind = DUNNING_KIND[stage] as TaskKind;
         const date = addDays(m.firstRequestOn, step.day);
         tasks.push({
@@ -200,9 +211,23 @@ export function taskList(state: AppState, today: DateKey): Result<TaskList> {
       m.firstRequestOn === null
     ) {
       tasks.push({ ...base(m, index, 'id-missing', 'offen'), note: 'ohne-anforderung' });
+    } else if (
+      (m.idStatus === 'unvollstaendig' || m.idStatus === 'eskalation') &&
+      !dunned &&
+      m.firstRequestOn !== null
+    ) {
+      const elapsed = daysBetween(m.firstRequestOn, today);
+      const next = DUNNING_STEPS.find((st) => st.day > elapsed);
+      tasks.push({
+        ...base(m, index, 'incomplete', 'offen'),
+        date: m.firstRequestOn,
+        days: daysBetween(today, m.firstRequestOn),
+        sinceFirstRequest: elapsed,
+        nextStage: next ? { stage: next.stage, inDays: next.day - elapsed } : null,
+      });
     }
     // periodic review
-    const review = nextReviewDate(m, groups);
+    const review = m.idStatus === 'vollstaendig' ? nextReviewDate(m, groups) : null;
     const flag = dueFlagOf(review, today);
     if (review !== null && flag.flag !== 'keine')
       tasks.push({

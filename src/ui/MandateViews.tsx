@@ -1,6 +1,6 @@
 // The detail of one mandate with edit form and "saved" view, shared by the pages that lead into a mandate (list, tasks, audit).
 // Thin: values come from `viewmodel/mandateList.ts`, edits from `EditPage.tsx`.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   effectiveLegalForms,
   type AppState,
@@ -29,6 +29,7 @@ export function Detail({
   onBack,
   onEdit,
   onSaved,
+  focusHeading,
 }: {
   state: AppState;
   id: string;
@@ -36,7 +37,13 @@ export function Detail({
   onBack: () => void;
   onEdit: () => void;
   onSaved: (s: Saved) => void;
+  /** Move the focus to the heading when the detail appears (pages that jump into a mandate). */
+  focusHeading?: boolean | undefined;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
   const d = useMemo(() => mandateDetail(state, id, today), [state, id, today]);
   const forms = useMemo(() => effectiveLegalForms(state.legalFormBook), [state.legalFormBook]);
   if (!d)
@@ -76,7 +83,9 @@ export function Detail({
       <button type="button" className="btn" onClick={onBack}>
         {L.back}
       </button>
-      <h2>{L.detailTitle(m.id)}</h2>
+      <h2 ref={heading} tabIndex={-1} data-testid="mandate-detail-title">
+        {L.detailTitle(m.id)}
+      </h2>
       {d.duplicate && <p className="box box-warn">{L.detailDuplicate}</p>}
       <p className="box box-info">{L.editHint}</p>
       <button type="button" className="btn btn-primary" onClick={onEdit} data-testid="edit-open">
@@ -138,13 +147,20 @@ export function Detail({
               {formatDateDe(e.at)}: {e.text}
               {e.kind === 'mandate-edit'
                 ? editLogFields(e.record, state.riskGroups)
-                : logFields(e.record, forms)}
+                : e.kind === 'retention-handled'
+                  ? retentionLogReason(e.record)
+                  : logFields(e.record, forms)}
             </li>
           ))}
         </ul>
       )}
     </section>
   );
+}
+
+function retentionLogReason(record: unknown) {
+  const r = record as { reason?: unknown } | null;
+  return typeof r?.reason === 'string' ? <p>{E.logReason(r.reason)}</p> : null;
 }
 
 function editLogFields(record: unknown, groups: readonly RiskGroup[]) {
@@ -199,11 +215,13 @@ export function MandateViews({
   id,
   today,
   onBack,
+  focusHeading,
 }: {
   state: AppState;
   id: string;
   today: DateKey;
   onBack: () => void;
+  focusHeading?: boolean | undefined;
 }) {
   const [view, setView] = useState<View>({ kind: 'detail' });
   const toDetail = () => setView({ kind: 'detail' });
@@ -221,6 +239,7 @@ export function MandateViews({
           onBack={onBack}
           onEdit={() => setView({ kind: 'edit' })}
           onSaved={toSaved}
+          focusHeading={focusHeading}
         />
       )}
       {view.kind === 'edit' && (
