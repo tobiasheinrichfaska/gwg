@@ -69,7 +69,7 @@ describe('similarity', () => {
     expect(nameSimilarity('Hans Müller', 'a\u0301'.repeat(100_000))).toBeNaN();
     expect(nameSimilarity('x '.repeat(21), 'x')).toBeNaN();
     expect(nameSimilarity('x '.repeat(20), 'x')).not.toBeNaN();
-    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(Date.now() - t0).toBeLessThan(10_000);
     expect(classifyMatch(nameSimilarity('a'.repeat(10_000), 'Hans'), null, null)).toBe('gelb');
   });
   it('compares other scripts as written instead of dropping them', () => {

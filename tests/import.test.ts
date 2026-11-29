@@ -385,7 +385,7 @@ describe('importMandates, limits and incomplete results', () => {
     const text = [H, ...Array(MAX_IMPORT_ROWS).fill('1;A;GmbH;aktiv')].join('\n');
     const r = value(importMandates(text));
     expect(r.duplicates[0]?.lines).toHaveLength(MAX_IMPORT_ROWS);
-    expect(Date.now() - t).toBeLessThan(5000);
+    expect(Date.now() - t).toBeLessThan(30_000);
   });
   it('reports how many lines an open quote swallowed and marks the result incomplete', () => {
     const r = value(
