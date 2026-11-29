@@ -273,8 +273,10 @@ export const RULE_CAUTION_KINDS: readonly string[] = [
 
 /** Limits of the decision file and of a decision (a file over a limit is refused or its entries rejected, never cut silently). */
 export const MAX_DECISIONS = 100_000;
-/** Longest decision file text (characters) `parseDecisions` reads: fits MAX_DECISIONS entries of up to about 10 dependsOn persons each (measured pretty-printed: 36 MB with 2, 42 MB with 4, 54 MB with 8 persons); more = 'too-large'. */
-export const MAX_DECISION_FILE_CHARS = 60_000_000;
+/** Longest decision file text (characters) `parseDecisions` reads: fits MAX_DECISIONS entries of up to about 10 dependsOn persons each (measured pretty-printed: 36 MB with 2, 42 MB with 4, 54 MB with 8 persons), plus the environment signatures of 'not relevant' decisions and `MAX_ACKNOWLEDGED` acknowledgements; more = 'too-large'. */
+export const MAX_DECISION_FILE_CHARS = 80_000_000;
+/** Most acknowledgements (`acknowledge`, rule hits confirmed for one environment) a decision file holds; more = 'too-large'. */
+export const MAX_ACKNOWLEDGED = 50_000;
 export const MAX_KIND_RULES = 5_000;
 export const MAX_KIND_LENGTH = 200;
 export const MAX_DEPENDS_ON = 50;

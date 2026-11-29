@@ -4,6 +4,7 @@ import {
   DISCREPANCY_RECHECK_DAYS,
   DUNNING_STEPS,
   LEGAL_FORMS,
+  MAX_ACKNOWLEDGED,
   MAX_DECISION_FILE_CHARS,
   MAX_DECISIONS,
   MAX_CHAIN_DEPTH,
@@ -77,6 +78,7 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_FIELD_LENGTH', MAX_FIELD_LENGTH],
       ['MAX_DECISIONS', MAX_DECISIONS],
       ['MAX_DECISION_FILE_CHARS', MAX_DECISION_FILE_CHARS],
+      ['MAX_ACKNOWLEDGED', MAX_ACKNOWLEDGED],
       ['MAX_KIND_RULES', MAX_KIND_RULES],
       ['MAX_KIND_LENGTH', MAX_KIND_LENGTH],
       ['MAX_DEPENDS_ON', MAX_DEPENDS_ON],
@@ -97,9 +99,16 @@ describe('docs/data-model.html against the code', () => {
       'buildPartyKeys',
       'naturalPersonsBehind',
       'screeningTargets',
+      'contextOf',
+      'contextSignature',
+      'acknowledge',
+      'acknowledgeMany',
+      'upsertAcknowledgement',
     ])
       expect(html).toContain(`<td>${f}</td>`);
     expect(html).toContain('recordId je Person (nicht je Rollenzeile)');
+    for (const code of ['umfeld-geaendert', 'umfeld-unbekannt'])
+      expect(html).toContain(`<code>${code}</code>`);
   });
   it('states the factory defaults with their counts', () => {
     expect(html).toContain(`(${LEGAL_FORMS.length} Rechtsformen)`);

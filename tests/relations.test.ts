@@ -3,7 +3,14 @@ import {
   classifyMatch,
   classifyMatchAny,
   companyKeyOf,
-  decide,
+  acknowledge,
+  acknowledgeMany,
+  coreRoleOf,
+  contextOf,
+  contextSignature,
+  upsertAcknowledgement,
+  MAX_ACKNOWLEDGED,
+  decide as decideRaw,
   MAX_CHAIN_DEPTH,
   nameSimilarity,
   naturalPersonsBehind,
@@ -19,10 +26,11 @@ import {
   parseDecisions,
   personKeyOf,
   personRoleOf,
-  resolveRelations,
+  resolveRelations as resolveRaw,
   serializeDecisions,
   staleDecisions,
   withdrawDecision,
+  type Acknowledgement,
   type KindRule,
   type PersonIdentity,
   type PersonKey,
@@ -37,6 +45,23 @@ const value = <T>(r: Result<T>): T => {
 };
 
 const TODAY = '2026-11-29';
+
+// Shims for the older tests, which pre-date the environment rule: a decision is made against its own relation only
+// (nothing else around it), and rule hits are acknowledged for the current stand. The environment tests at the end
+// of this file use `decideRaw` / `resolveRaw` directly.
+const decide: typeof decideRaw = (relation, a, b, c, d, e, f, g, relations) =>
+  decideRaw(relation, a, b, c, d, e, f, g, relations ?? [relation]);
+const ackAll = (relations: readonly Relation[]): Acknowledgement[] =>
+  value(acknowledgeMany(relations, relations, TODAY, 'test')).acknowledged;
+const resolveRelations: typeof resolveRaw = (relations, identities, decisions, rules, amb, acks) =>
+  resolveRaw(
+    relations,
+    identities,
+    decisions,
+    rules,
+    amb,
+    acks ?? (rules.length > 0 ? ackAll(relations) : []),
+  );
 
 // invented people: the wife exists only as a relation (no mandate of her own)
 const husband: PersonIdentity = { surname: 'Beispiel', firstname: 'Hans', birth: '1970-03-04' };
@@ -106,7 +131,9 @@ describe('resolveRelations', () => {
   it('a second role of the same person stays open', () => {
     const r1 = rel(kH, kW, 'Ehefrau');
     const r2 = rel(kH, kW, 'Prokuristin');
-    const d = value(decide(r1, 'nicht-relevant', undefined, TODAY, undefined, ids()));
+    const d = value(
+      decide(r1, 'nicht-relevant', undefined, TODAY, undefined, ids(), undefined, false, [r1, r2]),
+    );
     const res = resolveRelations([r1, r2], ids(), [d], []);
     expect(res.ignored).toHaveLength(1);
     expect(res.open).toEqual([{ relation: r2, reason: 'unbekannte-rolle' }]);
@@ -1246,5 +1273,370 @@ describe('parties: companies in relations', () => {
       const st = screeningTargets(res.accepted, i);
       expect(new Set(st.targets.map((x) => x.key)).size).toBe(st.targets.length);
     }
+  });
+});
+
+/* ------------------------------------------------------------ environment (Umfeld) rule */
+
+describe('environment rule: contextOf / decide / resolveRelations', () => {
+  const company: PartyIdentity = {
+    kind: 'gesellschaft',
+    name: 'Muster GmbH',
+    legalForm: 'gmbh',
+    registerNumber: 'HRB 1',
+  };
+  const kC = companyKeyOf({ datevId: '2001', ...company });
+  const idsC = (): Record<PartyKey, PartyIdentity> => ({ ...ids(), [kC]: { ...company } });
+  const wifeRel = rel(kH, kW, 'Ehefrau');
+  const stakeRel = rel(kH, kC, 'Gesellschafter'); // core role: the husband holds the company
+
+  const decideNR = (r: Relation, all: readonly Relation[], dependsOn?: PersonKey[]) =>
+    value(
+      decideRaw(r, 'nicht-relevant', undefined, TODAY, undefined, idsC(), dependsOn, false, all),
+    );
+
+  it('contextOf is a sorted distinct list, independent of input order, direction and core aware', () => {
+    const a = [wifeRel, stakeRel, { ...stakeRel }];
+    const c = contextOf(kH, a);
+    expect(c).toEqual([...c].sort());
+    expect(c).toHaveLength(2); // the duplicate (same relation in a second mandate) counts once
+    expect(contextOf(kH, [...a].reverse())).toEqual(c);
+    expect(contextOf(kW, a)).toHaveLength(1);
+    expect(contextOf(kK, a)).toEqual([]);
+    // direction, text and core flag are part of it
+    expect(contextOf(kH, [rel(kW, kH, 'Ehefrau')])).not.toEqual(contextOf(kH, [wifeRel]));
+    expect(contextOf(kH, [rel(kH, kW, 'Ehemann')])).not.toEqual(contextOf(kH, [wifeRel]));
+    expect(contextOf(kH, [{ ...wifeRel, role: 'gesellschafter' }])).not.toEqual(
+      contextOf(kH, [wifeRel]),
+    );
+    expect(contextSignature(kH, a)).toMatch(/^c1:2:[0-9a-f]{16}$/);
+    expect(contextSignature(kH, a, wifeRel)).toBe(contextSignature(kH, [stakeRel]));
+  });
+
+  it('wife not relevant; the husband becomes beneficial owner of a new company: the wife relation is open again', () => {
+    const d = decideNR(wifeRel, [wifeRel]);
+    expect(Object.keys(d.context ?? {}).sort()).toEqual([kH, kW].sort());
+    const same = resolveRaw([wifeRel], idsC(), [d], []);
+    expect(same.ignored).toHaveLength(1);
+    expect(same.stale).toEqual([]); // the decision does not reopen itself
+    const now = [wifeRel, stakeRel];
+    const res = resolveRaw(now, idsC(), [d], []);
+    expect(res.open).toEqual([{ relation: wifeRel, reason: 'umfeld-geaendert' }]);
+    expect(res.accepted.map((a) => a.relation)).toEqual([stakeRel]); // core role untouched
+    expect(res.ignored).toEqual([]);
+    expect(res.stale).toEqual([{ decision: d, why: 'umfeld-geaendert', persons: [kH] }]);
+    expect(staleDecisions([d], idsC(), undefined, now)).toEqual(res.stale);
+    // deciding again with the new stand makes it quiet
+    const d2 = decideNR(wifeRel, now);
+    expect(resolveRaw(now, idsC(), [d2], []).ignored).toHaveLength(1);
+  });
+
+  it('a new relation at the counterpart reopens, too; unrelated relations and a duplicate do not', () => {
+    const d = decideNR(wifeRel, [wifeRel]);
+    const viaWife = [wifeRel, rel(kW, kC, 'Gesellschafter')];
+    const r1 = resolveRaw(viaWife, idsC(), [d], []);
+    expect(r1.open).toEqual([{ relation: wifeRel, reason: 'umfeld-geaendert' }]);
+    expect(r1.stale[0]?.persons).toEqual([kW]);
+    const unrelated = [wifeRel, rel(kK, kC, 'Gesellschafter'), { ...wifeRel }];
+    const r2 = resolveRaw(unrelated, idsC(), [d], []);
+    expect(r2.ignored).toHaveLength(2);
+    expect(r2.open).toEqual([]);
+  });
+
+  it('a removed or changed relation of a party changes the environment', () => {
+    const base = [wifeRel, stakeRel];
+    const d = decideNR(wifeRel, base);
+    expect(resolveRaw(base, idsC(), [d], []).ignored).toHaveLength(1);
+    expect(resolveRaw([wifeRel], idsC(), [d], []).open[0]?.reason).toBe('umfeld-geaendert');
+    const changed = [wifeRel, rel(kH, kC, 'Kommanditist')];
+    expect(resolveRaw(changed, idsC(), [d], []).open[0]?.reason).toBe('umfeld-geaendert');
+    const flipped = [wifeRel, rel(kC, kH, 'Gesellschafter')];
+    expect(resolveRaw(flipped, idsC(), [d], []).open[0]?.reason).toBe('umfeld-geaendert');
+  });
+
+  it("a 'relevant' decision and core roles are never touched", () => {
+    const rr = decideRaw(wifeRel, 'relevant', 'gesellschafter', TODAY, undefined, idsC());
+    const d = value(rr);
+    expect(d.context).toBeUndefined();
+    const res = resolveRaw([wifeRel, stakeRel, rel(kW, kC, 'Gesellschafter')], idsC(), [d], []);
+    expect(res.accepted).toHaveLength(3);
+    expect(res.open).toEqual([]);
+    expect(res.stale).toEqual([]);
+  });
+
+  it('a decision without relations has no environment: open once, then fine after a new decision', () => {
+    const d = value(decideRaw(wifeRel, 'nicht-relevant', undefined, TODAY, undefined, idsC()));
+    expect(d.context).toBeUndefined();
+    const res = resolveRaw([wifeRel], idsC(), [d], []);
+    expect(res.open).toEqual([{ relation: wifeRel, reason: 'umfeld-unbekannt' }]);
+    expect(res.stale).toEqual([{ decision: d, why: 'umfeld-unbekannt', persons: [kH, kW] }]);
+    const d2 = decideNR(wifeRel, [wifeRel]);
+    expect(resolveRaw([wifeRel], idsC(), [d2], []).open).toEqual([]);
+  });
+
+  it('a decision with a missing signature for one party is unknown, not silently used', () => {
+    const d = decideNR(wifeRel, [wifeRel]);
+    const broken = { ...d, context: { [kH]: d.context?.[kH] ?? '' } };
+    expect(resolveRaw([wifeRel], idsC(), [broken], []).open[0]?.reason).toBe('umfeld-unbekannt');
+  });
+
+  it('chain A-B-C: a change at the middle party reopens a decision that depends on it', () => {
+    const chainRel = rel(kH, kK, 'Bekannter');
+    const deps = [kH, kW, kK];
+    const base = [chainRel, rel(kH, kW, 'Ehefrau')];
+    const d = decideNR(chainRel, base, deps);
+    expect(Object.keys(d.context ?? {}).sort()).toEqual([...deps].sort());
+    expect(resolveRaw(base, idsC(), [d], []).ignored).toHaveLength(1);
+    const res = resolveRaw([...base, rel(kW, kC, 'Gesellschafter')], idsC(), [d], []);
+    expect(res.open).toEqual(
+      expect.arrayContaining([{ relation: chainRel, reason: 'umfeld-geaendert' }]),
+    );
+    expect(res.stale[0]?.persons).toEqual([kW]);
+  });
+
+  it('an environment record in a decision of a missing person: the person rule still comes first', () => {
+    const d = decideNR(wifeRel, [wifeRel]);
+    const { [kW]: _gone, ...i } = idsC();
+    void _gone;
+    expect(resolveRaw([wifeRel], i, [d], []).open[0]?.reason).toBe('unbekannte-person');
+  });
+});
+
+describe('environment rule: rules and acknowledgements', () => {
+  const rule = value(makeRule('Schwager', TODAY, 'Familie', false));
+  const r = rel(kH, kW, 'Schwager');
+  const extra = rel(kH, kK, 'Gesellschafter');
+
+  it('a rule hit needs an acknowledgement of this environment; none = open once', () => {
+    const res = resolveRaw([r], ids(), [], [rule]);
+    expect(res.open).toEqual([{ relation: r, reason: 'umfeld-unbekannt' }]);
+    expect(res.ruleCounts).toEqual({});
+    const a = value(acknowledge(r, [r], TODAY, 'gesehen'));
+    expect(Object.keys(a.context).sort()).toEqual([kH, kW].sort());
+    const ok1 = resolveRaw([r], ids(), [], [rule], new Set(), [a]);
+    expect(ok1.ignored).toEqual([{ relation: r, by: 'regel', kind: 'schwager' }]);
+    expect(ok1.ruleCounts).toEqual({ schwager: 1 });
+  });
+
+  it('a changed environment reopens the rule hit until it is acknowledged anew; then the rule applies again', () => {
+    const a = value(acknowledge(r, [r], TODAY, 'gesehen'));
+    const now = [r, extra];
+    const res = resolveRaw(now, ids(), [], [rule], new Set(), [a]);
+    expect(res.open).toEqual([{ relation: r, reason: 'umfeld-geaendert' }]);
+    expect(res.ruleCounts).toEqual({});
+    const a2 = value(acknowledge(r, now, TODAY, 'neu gesehen'));
+    const list = value(upsertAcknowledgement([a], a2));
+    expect(list).toEqual([a2]); // replaced, not duplicated
+    expect(resolveRaw(now, ids(), [], [rule], new Set(), list).ignored).toHaveLength(1);
+    // the old acknowledgement does not match any more and the rule applies only for the acknowledged environment
+    expect(resolveRaw([r], ids(), [], [rule], new Set(), list).open[0]?.reason).toBe(
+      'umfeld-geaendert',
+    );
+  });
+
+  it('acknowledge refuses core roles, self relations, empty reasons and bad dates', () => {
+    expect(acknowledge(rel(kH, kK, 'Gesellschafter'), [], TODAY, 'x')).toEqual({
+      ok: false,
+      reason: 'bad-decision',
+    });
+    expect(acknowledge(rel(kH, kH, 'Schwager'), [], TODAY, 'x').ok).toBe(false);
+    expect(acknowledge(r, [], TODAY, '  ').ok).toBe(false);
+    expect(acknowledge(r, [], '2026-02-30', 'x')).toEqual({ ok: false, reason: 'bad-date' });
+  });
+
+  it('acknowledgeMany acknowledges distinct hits in one pass and reports what it skipped', () => {
+    const all = [r, { ...r }, extra];
+    const res = value(acknowledgeMany(all, all, TODAY, 'Erstquittierung'));
+    expect(res.acknowledged).toHaveLength(1);
+    expect(res.skipped).toEqual([extra]);
+    expect(acknowledgeMany(all, all, TODAY, '').ok).toBe(false);
+  });
+
+  it('upsertAcknowledgement refuses more than MAX_ACKNOWLEDGED', () => {
+    const a = value(acknowledge(r, [r], TODAY, 'x'));
+    const many = Array.from({ length: MAX_ACKNOWLEDGED }, (_, i) => ({ ...a, kind: `k${i}` }));
+    expect(upsertAcknowledgement(many, a)).toEqual({ ok: false, reason: 'too-large' });
+  });
+});
+
+describe('environment rule: decision file', () => {
+  const wifeRel = rel(kH, kW, 'Ehefrau');
+  const rule = value(makeRule('Schwager', TODAY, undefined, false));
+  const sw = rel(kH, kK, 'Schwager');
+  const d = value(
+    decideRaw(wifeRel, 'nicht-relevant', undefined, TODAY, undefined, ids(), undefined, false, [
+      wifeRel,
+    ]),
+  );
+  const a = value(acknowledge(sw, [sw], TODAY, 'gesehen'));
+
+  it('roundtrips decisions with context and acknowledgements', () => {
+    const text = serializeDecisions([d], [rule], [a]);
+    expect(text).toBe(serializeDecisions([d], [rule], [a])); // deterministic
+    const back = value(parseDecisions(text));
+    expect(back.rejected).toEqual([]);
+    expect(back.decisions).toEqual([d]);
+    expect(back.acknowledged).toEqual([a]);
+    expect(serializeDecisions(back.decisions, back.rules, back.acknowledged)).toBe(text);
+  });
+
+  it('an old file without context and acknowledged stays valid: open once, never used silently', () => {
+    const { context: _c, ...old } = d;
+    void _c;
+    const text = JSON.stringify({ version: 1, decisions: [old], rules: [] });
+    const f = value(parseDecisions(text));
+    expect(f.acknowledged).toEqual([]);
+    expect(f.rejected).toEqual([]);
+    const res = resolveRaw([wifeRel], ids(), f.decisions, f.rules, new Set(), f.acknowledged);
+    expect(res.open).toEqual([{ relation: wifeRel, reason: 'umfeld-unbekannt' }]);
+    // a file without acknowledgements serializes without the field (byte-identical to the old format)
+    expect(serializeDecisions([old], [])).not.toContain('acknowledged');
+    expect(serializeDecisions([old], [])).not.toContain('context');
+  });
+
+  it('parses strictly: bad context, context on a relevant decision, bad acknowledgements', () => {
+    const wrap = (dec: unknown[], acks?: unknown[]) =>
+      JSON.stringify({
+        version: 1,
+        decisions: dec,
+        rules: [],
+        ...(acks && { acknowledged: acks }),
+      });
+    const sig = 'c1:0:0000000000000000';
+    const bad: unknown[] = [
+      { ...d, context: { [kH]: sig } }, // one party missing
+      { ...d, context: { [kH]: sig, [kW]: sig, [kK]: sig } }, // extra party
+      { ...d, context: { [kH]: sig, [kW]: 'abc' } }, // bad signature
+      { ...d, context: [] },
+      { ...d, relevance: 'relevant', asRole: 'gesellschafter', context: { [kH]: sig, [kW]: sig } },
+    ];
+    const f = value(parseDecisions(wrap(bad)));
+    expect(f.decisions).toEqual([]);
+    expect(f.rejected.map((x) => x.reason)).toEqual(bad.map(() => 'bad-decision'));
+    const badAcks: unknown[] = [
+      { ...a, reason: '' },
+      { ...a, context: { [kH]: sig } },
+      { ...a, kind: 'Schwager' }, // not normalized
+      { ...a, extra: 1 },
+      a,
+      a, // duplicate
+    ];
+    const g = value(parseDecisions(wrap([], badAcks)));
+    expect(g.acknowledged).toEqual([a]);
+    expect(g.rejected.map((x) => [x.section, x.index, x.reason])).toEqual([
+      ['acknowledged', 0, 'bad-decision'],
+      ['acknowledged', 1, 'bad-decision'],
+      ['acknowledged', 2, 'bad-decision'],
+      ['acknowledged', 3, 'bad-decision'],
+      ['acknowledged', 5, 'duplicate-id'],
+    ]);
+    expect(parseDecisions('{"version":1,"decisions":[],"rules":[],"acknowledged":{}}').ok).toBe(
+      false,
+    );
+    const huge = JSON.stringify({
+      version: 1,
+      decisions: [],
+      rules: [],
+      acknowledged: new Array(MAX_ACKNOWLEDGED + 1).fill(0),
+    });
+    expect(parseDecisions(huge)).toEqual({ ok: false, reason: 'too-large' });
+  });
+
+  it('a party key like __proto__ stays an ordinary context key through a roundtrip', () => {
+    const p = '__proto__';
+    const i = {
+      ...ids(),
+      [p]: { surname: 'Proto', firstname: 'P', birth: '1960' } as PersonIdentity,
+    };
+    const r = rel(kH, p, 'Ehefrau');
+    const x = value(
+      decideRaw(r, 'nicht-relevant', undefined, TODAY, undefined, i, undefined, false, [r]),
+    );
+    const back = value(parseDecisions(serializeDecisions([x], [])));
+    expect(Object.keys(back.decisions[0]?.context ?? {}).sort()).toEqual([kH, p].sort());
+    expect(resolveRaw([r], i, back.decisions, []).ignored).toHaveLength(1);
+  });
+
+  it('withdrawDecision keeps the context in its log', () => {
+    const w = value(withdrawDecision([d], d, TODAY, 'zurueckgenommen'));
+    expect(w.log.removed.context).toEqual(d.context);
+  });
+});
+
+describe('environment rule: fuzz and speed', () => {
+  it('5000 random stands: every relation in exactly one list, core roles accepted, 3 partys', () => {
+    let seed = 20261129;
+    const rnd = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return (seed >>> 8) % n;
+    };
+    const keys = [kH, kW, kK, 'datev:3001'];
+    const i = { ...ids(), 'datev:3001': { surname: 'Dritte', firstname: 'D', birth: '1950' } };
+    const kinds = ['Ehefrau', 'Gesellschafter', 'Bekannter', 'Schwager', 'Beirat', 'Prokurist'];
+    let reopened = 0;
+    for (let n = 0; n < 5000; n++) {
+      const mk = () => rel(keys[rnd(4)] ?? kH, keys[rnd(4)] ?? kH, kinds[rnd(kinds.length)] ?? '');
+      const before = Array.from({ length: rnd(10) }, mk);
+      const decisions: RelevanceDecision[] = [];
+      const rules: KindRule[] = [];
+      for (const r of before) {
+        if (rnd(2) === 0) {
+          const dd = decideRaw(
+            r,
+            rnd(2) ? 'relevant' : 'nicht-relevant',
+            rnd(2) ? 'gesellschafter' : undefined,
+            TODAY,
+            undefined,
+            i,
+            undefined,
+            true,
+            before,
+          );
+          if (dd.ok) decisions.push(dd.value);
+        }
+        if (rnd(4) === 0) {
+          const k = makeRule(r.kind, TODAY, undefined, true);
+          if (k.ok) rules.push(k.value);
+        }
+      }
+      const acks = value(acknowledgeMany(before, before, TODAY, 'x')).acknowledged;
+      const after = rnd(2)
+        ? before
+        : [...before.filter(() => rnd(4) !== 0), ...Array.from({ length: rnd(3) }, mk)];
+      const res = resolveRaw(after, i, decisions, rules, new Set(), acks);
+      expect(res.accepted.length + res.ignored.length + res.open.length).toBe(after.length);
+      for (const x of res.ignored) expect(x.relation.role).toBeNull();
+      for (const x of res.accepted.filter((y) => y.by === 'rolle'))
+        expect(coreRoleOf(x.relation.kind) ?? x.relation.role).not.toBeNull();
+      // an unchanged stand never reopens by environment
+      const same = resolveRaw(before, i, decisions, rules, new Set(), acks);
+      expect(same.open.filter((o) => o.reason.startsWith('umfeld'))).toEqual([]);
+      reopened += res.open.filter((o) => o.reason === 'umfeld-geaendert').length;
+    }
+    expect(reopened).toBeGreaterThan(0);
+  });
+
+  it('100 000 isolated relations with their decisions resolve in under 3 seconds', () => {
+    const idm: Record<PartyKey, PartyIdentity> = {};
+    const rels: Relation[] = [];
+    const decs: RelevanceDecision[] = [];
+    for (let n = 0; n < 100_000; n++) {
+      const a = `datev:a${n}`;
+      const b = `datev:b${n}`;
+      idm[a] = { surname: `A${n}`, firstname: 'X', birth: '1970' };
+      idm[b] = { surname: `B${n}`, firstname: 'Y', birth: '1971' };
+      const r = rel(a, b, 'Bekannter');
+      rels.push(r);
+      decs.push(
+        value(
+          decideRaw(r, 'nicht-relevant', undefined, TODAY, undefined, idm, undefined, true, [r]),
+        ),
+      );
+    }
+    const t0 = Date.now();
+    const res = resolveRaw(rels, idm, decs, []);
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(res.ignored).toHaveLength(100_000);
+    expect(res.open).toEqual([]);
   });
 });

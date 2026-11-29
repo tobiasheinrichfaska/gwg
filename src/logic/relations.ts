@@ -1,4 +1,5 @@
 import {
+  MAX_ACKNOWLEDGED,
   MAX_DECISION_FILE_CHARS,
   MAX_DECISIONS,
   MAX_DEPENDS_ON,
@@ -95,6 +96,27 @@ export interface RelevanceDecision {
   confirmed?: boolean;
   /** Persons whose data the decision depends on (default [from, to]; for beneficial-owner chains the path persons). */
   dependsOn: PersonKey[];
+  /**
+   * Only 'nicht-relevant': environment signature (`contextSignature`, WITHOUT the decided relation itself) of every
+   * `dependsOn` party at decision time. Missing (old file, `decide` without `relations`) = environment unknown: the
+   * relation is open once ('umfeld-unbekannt'), never used silently. 'relevant' decisions carry none.
+   */
+  context?: Record<PartyKey, string>;
+}
+
+/**
+ * User confirmation that a relation hidden by a `KindRule` is still not relevant in exactly this environment of its
+ * two parties (`acknowledge`). Valid only while both signatures are unchanged; then the rule applies again.
+ */
+export interface Acknowledgement {
+  from: PersonKey;
+  to: PersonKey;
+  /** Normalized relation text. */
+  kind: string;
+  /** Environment signatures of `from` and `to` WITHOUT the relation itself. */
+  context: Record<PartyKey, string>;
+  decidedOn: DateKey;
+  reason: string;
 }
 
 export interface KindRule {
@@ -107,14 +129,16 @@ export interface KindRule {
   confirmed: boolean;
 }
 
-/** Why a relation stays open: unknown role text, stale decision, unknown person, ambiguous person key, unconfirmed caution decision, relation of a person to itself. */
+/** Why a relation stays open: unknown role text, stale decision, unknown person, ambiguous person key, unconfirmed caution decision, relation of a person to itself; environment of a party changed since the 'not relevant' decision or rule acknowledgement ('umfeld-geaendert') or never recorded ('umfeld-unbekannt'). */
 export type OpenReason =
   | 'unbekannte-rolle'
   | 'veraltet'
   | 'unbekannte-person'
   | 'mehrdeutige-person'
   | 'unbestaetigt'
-  | 'selbstbeziehung';
+  | 'selbstbeziehung'
+  | 'umfeld-geaendert'
+  | 'umfeld-unbekannt';
 
 export interface Resolved {
   accepted: { relation: Relation; role: PersonRole; by: 'rolle' | 'entscheidung' }[];
@@ -128,8 +152,12 @@ export interface Resolved {
 
 export interface StaleDecision {
   decision: RelevanceDecision;
-  /** 'person-fehlt': a person is no longer known; 'geaendert': name, birth date or fingerprint format differ. */
-  why: 'person-fehlt' | 'geaendert';
+  /**
+   * 'person-fehlt': a person is no longer known; 'geaendert': name, birth date or fingerprint format differ;
+   * 'umfeld-geaendert' / 'umfeld-unbekannt': ('nicht-relevant' only, and only when `staleDecisions` gets the relations)
+   * the environment of a dependsOn party changed / was never recorded.
+   */
+  why: 'person-fehlt' | 'geaendert' | 'umfeld-geaendert' | 'umfeld-unbekannt';
   /** The dependsOn persons that are missing or changed. */
   persons: PersonKey[];
 }
@@ -223,8 +251,9 @@ export function companyKeyOf(input: {
 interface Memo {
   seg: Map<PartyIdentity, string>;
   kind: Map<string, string>;
+  core: Map<string, boolean>;
 }
-const newMemo = (): Memo => ({ seg: new Map(), kind: new Map() });
+const newMemo = (): Memo => ({ seg: new Map(), kind: new Map(), core: new Map() });
 const kindOf = (kind: string, memo?: Memo): string => {
   if (!memo) return normalizeKind(kind);
   let n = memo.kind.get(kind);
@@ -341,6 +370,154 @@ export function fingerprintOf(
 
 const decisionKey = (from: string, to: string, nk: string) => JSON.stringify([from, to, nk]);
 
+/* ---------------------------------------------------------------- environment (Umfeld) of a party */
+
+/**
+ * The ENVIRONMENT of a party is every relation that touches it. One entry per distinct relation:
+ * [direction ('>' the party is `from`, '<' it is `to`, '=' relation to itself), key of the other party, normalized
+ * text, core role yes/no]. Duplicates (the same relation in two mandates) count once. Any new, removed or changed
+ * relation (other party, text, direction, core role) changes it.
+ */
+const entryOf = (dir: '>' | '<' | '=', other: PartyKey, nk: string, core: boolean): string =>
+  JSON.stringify([dir, other, nk, core ? 1 : 0]);
+
+function hash32(s: string, seed: number): number {
+  let h = seed >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822507);
+  h ^= h >>> 13;
+  h = Math.imul(h, 3266489909);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+interface PartyContext {
+  entries: Set<string>;
+  h1: number;
+  h2: number;
+}
+type ContextIndex = Map<PartyKey, PartyContext>;
+
+const isCoreRelation = (r: Relation, memo: Memo): boolean => {
+  if (r.role !== null && r.role !== undefined) return true;
+  let c = memo.core.get(r.kind);
+  if (c === undefined) memo.core.set(r.kind, (c = coreRoleOf(r.kind) !== null));
+  return c;
+};
+
+/** Environment of every party touched by `relations`, built once per call (linear in the number of relations). */
+function buildContextIndex(relations: readonly Relation[], memo: Memo): ContextIndex {
+  const index: ContextIndex = new Map();
+  const add = (party: PartyKey, entry: string) => {
+    let c = index.get(party);
+    if (!c) index.set(party, (c = { entries: new Set(), h1: 0, h2: 0 }));
+    if (c.entries.has(entry)) return;
+    c.entries.add(entry);
+    c.h1 = (c.h1 + hash32(entry, 0x811c9dc5)) >>> 0;
+    c.h2 = (c.h2 + hash32(entry, 0x1b873593)) >>> 0;
+  };
+  for (const r of relations) {
+    const nk = kindOf(r.kind, memo);
+    const core = isCoreRelation(r, memo);
+    if (r.from === r.to) add(r.from, entryOf('=', r.to, nk, core));
+    else {
+      add(r.from, entryOf('>', r.to, nk, core));
+      add(r.to, entryOf('<', r.from, nk, core));
+    }
+  }
+  return index;
+}
+
+const hex8 = (n: number) => n.toString(16).padStart(8, '0');
+const SIGNATURE = /^c1:\d{1,9}:[0-9a-f]{16}$/;
+
+/** Signature of a party's environment, optionally without the (non-core) relation `own` that is being decided. */
+function signatureIn(
+  index: ContextIndex,
+  party: PartyKey,
+  own?: { from: PartyKey; to: PartyKey; nk: string },
+): string {
+  const c = index.get(party);
+  let count = c?.entries.size ?? 0;
+  let h1 = c?.h1 ?? 0;
+  let h2 = c?.h2 ?? 0;
+  if (c && own && (party === own.from || party === own.to)) {
+    const entry =
+      own.from === own.to
+        ? entryOf('=', own.to, own.nk, false)
+        : party === own.from
+          ? entryOf('>', own.to, own.nk, false)
+          : entryOf('<', own.from, own.nk, false);
+    if (c.entries.has(entry)) {
+      count -= 1;
+      h1 = (h1 - hash32(entry, 0x811c9dc5)) >>> 0;
+      h2 = (h2 - hash32(entry, 0x1b873593)) >>> 0;
+    }
+  }
+  return `c1:${count}:${hex8(h1)}${hex8(h2)}`;
+}
+
+/**
+ * Deterministic environment of a party: the sorted, distinct list of all relations in `allRelations` that touch it
+ * (JSON entries [direction, other party key, normalized text, core role 0|1]). Order of the input does not matter.
+ */
+export function contextOf(party: PartyKey, allRelations: readonly Relation[]): string[] {
+  const memo = newMemo();
+  const set = buildContextIndex(allRelations, memo).get(party)?.entries;
+  return set ? [...set].sort() : [];
+}
+
+/**
+ * Short signature of `contextOf(party, ...)` (entry count plus a 64-bit sum of entry hashes; NOT collision-free in
+ * theory, about 2^-64 per change). `exclude` removes the relation being decided (same from, to, text), so a decision
+ * never reopens itself.
+ */
+export function contextSignature(
+  party: PartyKey,
+  allRelations: readonly Relation[],
+  exclude?: { from: PartyKey; to: PartyKey; kind: string },
+): string {
+  const memo = newMemo();
+  const index = buildContextIndex(allRelations, memo);
+  return signatureIn(
+    index,
+    party,
+    exclude && { from: exclude.from, to: exclude.to, nk: normalizeKind(exclude.kind) },
+  );
+}
+
+/** Null-prototype record (a party key like '__proto__' stays an ordinary key). */
+const newContext = (): Record<PartyKey, string> => Object.create(null) as Record<PartyKey, string>;
+
+function contextFor(
+  index: ContextIndex,
+  parties: readonly PartyKey[],
+  own: { from: PartyKey; to: PartyKey; nk: string },
+): Record<PartyKey, string> {
+  const out = newContext();
+  for (const p of parties) out[p] = signatureIn(index, p, own);
+  return out;
+}
+
+/** Decision check against the current environment; null = fine or not applicable ('relevant' decisions are never touched). */
+function contextStatus(
+  d: RelevanceDecision,
+  index: ContextIndex,
+): { why: 'umfeld-geaendert' | 'umfeld-unbekannt'; persons: PartyKey[] } | null {
+  if (d.relevance !== 'nicht-relevant') return null;
+  const ctx = d.context;
+  if (!ctx) return { why: 'umfeld-unbekannt', persons: [...d.dependsOn] };
+  const missing = d.dependsOn.filter((k) => !has(ctx, k) || typeof ctx[k] !== 'string');
+  if (missing.length > 0) return { why: 'umfeld-unbekannt', persons: missing };
+  const own = { from: d.from, to: d.to, nk: d.kind };
+  const changed = d.dependsOn.filter((k) => ctx[k] !== signatureIn(index, k, own));
+  return changed.length > 0 ? { why: 'umfeld-geaendert', persons: changed } : null;
+}
+
 /* ---------------------------------------------------------------- creating records */
 
 function cleanReason(reason: string | undefined): Result<string | undefined> {
@@ -357,6 +534,9 @@ const validKey = (k: unknown): k is string =>
  * Creates a validated decision. Relevant needs `asRole`; a relation with a core role cannot be decided (it is always
  * accepted); a relation of a person to itself is refused. 'nicht-relevant' on a caution text (`isCautionKind`)
  * needs `confirmed = true` (else `needs-confirmation`).
+ * `relations` (ALL relations of the current stand): a 'nicht-relevant' decision stores the environment signature of
+ * every `dependsOn` party (without the decided relation itself); it becomes open again when one of them changes.
+ * Without `relations` no environment is stored and the relation is open once ('umfeld-unbekannt') at the next run.
  */
 export function decide(
   relation: Relation,
@@ -367,6 +547,7 @@ export function decide(
   identities: Readonly<Record<PartyKey, PartyIdentity>>,
   dependsOn?: readonly PersonKey[],
   confirmed = false,
+  relations?: readonly Relation[],
 ): Result<RelevanceDecision> {
   if (!isDateKey(today)) return fail('bad-date');
   if (!isRecord(relation) || !validKey(relation.from) || !validKey(relation.to))
@@ -380,6 +561,7 @@ export function decide(
   if (relevance === 'relevant' ? !isRole(asRole) : asRole !== undefined)
     return fail('bad-decision');
   if (typeof confirmed !== 'boolean') return fail('bad-decision');
+  if (relations !== undefined && !Array.isArray(relations)) return fail('bad-decision');
   if (relevance === 'nicht-relevant' && isCautionKind(nk) && !confirmed)
     return fail('needs-confirmation');
   const r = cleanReason(reason);
@@ -397,6 +579,14 @@ export function decide(
   const fingerprint = fingerprintOf(relation.kind, unique, identities);
   if (fingerprint === null || fingerprint.length > MAX_FINGERPRINT_LENGTH)
     return fail('bad-decision');
+  const context =
+    relevance === 'nicht-relevant' && relations !== undefined
+      ? contextFor(buildContextIndex(relations, newMemo()), unique, {
+          from: relation.from,
+          to: relation.to,
+          nk,
+        })
+      : undefined;
   return ok({
     from: relation.from,
     to: relation.to,
@@ -408,7 +598,103 @@ export function decide(
     fingerprint,
     ...(confirmed && relevance === 'nicht-relevant' && { confirmed: true }),
     dependsOn: unique,
+    ...(context !== undefined && { context }),
   });
+}
+
+/**
+ * Confirms that a relation hidden by a rule is still not relevant in the CURRENT environment of its two parties.
+ * `allRelations` is the whole stand. A core-role relation, a relation to itself and an empty reason are refused
+ * (`bad-decision`). Store the result with `upsertAcknowledgement`; it is valid only for exactly this environment,
+ * a later change makes the relation open again ('umfeld-geaendert') until it is acknowledged anew.
+ */
+export function acknowledge(
+  relation: Relation,
+  allRelations: readonly Relation[],
+  today: DateKey,
+  reason: string,
+): Result<Acknowledgement> {
+  if (!Array.isArray(allRelations)) return fail('bad-decision');
+  return acknowledgeWith(relation, buildContextIndex(allRelations, newMemo()), today, reason);
+}
+
+function acknowledgeWith(
+  relation: Relation,
+  index: ContextIndex,
+  today: DateKey,
+  reason: string,
+): Result<Acknowledgement> {
+  if (!isDateKey(today)) return fail('bad-date');
+  if (!isRecord(relation) || !validKey(relation.from) || !validKey(relation.to))
+    return fail('bad-decision');
+  if (typeof relation.kind !== 'string') return fail('bad-decision');
+  const nk = normalizeKind(relation.kind);
+  if (nk === '' || nk.length > MAX_KIND_LENGTH || relation.from === relation.to)
+    return fail('bad-decision');
+  if (relation.role !== null || coreRoleOf(relation.kind) !== null) return fail('bad-decision');
+  if (typeof reason !== 'string' || reason.trim() === '') return fail('bad-decision');
+  const r = cleanReason(reason);
+  if (!r.ok || r.value === undefined) return fail('bad-decision');
+  const context = contextFor(index, [relation.from, relation.to], {
+    from: relation.from,
+    to: relation.to,
+    nk,
+  });
+  return ok({
+    from: relation.from,
+    to: relation.to,
+    kind: nk,
+    context,
+    decidedOn: today,
+    reason: r.value,
+  });
+}
+
+/**
+ * Bulk form of `acknowledge` (first run after the environment rule, or after a rule was added: every rule hit is open
+ * until acknowledged once). Acknowledges each of `relations` for the environment given by `allRelations`; relations
+ * that cannot be acknowledged (core role, relation to itself, bad key) are skipped and returned in `skipped`.
+ * Distinct (from, to, text) only. One pass over `allRelations`. The caller decides WHICH relations (for example the
+ * open ones with reason 'umfeld-unbekannt' after the user looked at the list); nothing is acknowledged by itself.
+ */
+export function acknowledgeMany(
+  relations: readonly Relation[],
+  allRelations: readonly Relation[],
+  today: DateKey,
+  reason: string,
+): Result<{ acknowledged: Acknowledgement[]; skipped: Relation[] }> {
+  if (!Array.isArray(allRelations) || !Array.isArray(relations)) return fail('bad-decision');
+  const index = buildContextIndex(allRelations, newMemo());
+  const acknowledged: Acknowledgement[] = [];
+  const skipped: Relation[] = [];
+  const seen = new Set<string>();
+  for (const r of relations) {
+    const a = acknowledgeWith(r, index, today, reason);
+    if (!a.ok) {
+      if (a.reason === 'bad-date') return a;
+      if (a.reason === 'bad-decision' && (typeof reason !== 'string' || reason.trim() === ''))
+        return a;
+      skipped.push(r);
+      continue;
+    }
+    const key = decisionKey(a.value.from, a.value.to, a.value.kind);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    acknowledged.push(a.value);
+  }
+  if (acknowledged.length > MAX_ACKNOWLEDGED) return fail('too-large');
+  return ok({ acknowledged, skipped });
+}
+
+/** Adds an acknowledgement or replaces the one for the same (from, to, text); more than `MAX_ACKNOWLEDGED` = `too-large`. */
+export function upsertAcknowledgement(
+  list: readonly Acknowledgement[],
+  ack: Acknowledgement,
+): Result<Acknowledgement[]> {
+  const key = decisionKey(ack.from, ack.to, ack.kind);
+  const rest = list.filter((a) => decisionKey(a.from, a.to, a.kind) !== key);
+  if (rest.length + 1 > MAX_ACKNOWLEDGED) return fail('too-large');
+  return ok([...rest, ack]);
 }
 
 /**
@@ -458,6 +744,12 @@ export function makeRule(
  * were renamed at once); a decision for the same text in the opposite direction (pair is unordered) keeps the
  * relation open, too. Such an orphaned decision is removed only by `withdrawDecision` (explicit user action).
  * If a decision key appears twice in the input, the last one counts (the file reader refuses duplicates).
+ * ENVIRONMENT (Umfeld, `contextOf`): a 'nicht-relevant' decision is only used while the environment of every
+ * `dependsOn` party equals the one stored in it (without the decided relation itself); else open
+ * 'umfeld-geaendert', without a stored environment (old file) open 'umfeld-unbekannt'; both also appear in `stale`.
+ * A rule hit is used only with a matching `Acknowledgement` (`acknowledge`) of exactly the current environment of
+ * both parties; none = open 'umfeld-unbekannt', changed = open 'umfeld-geaendert'. 'relevant' decisions and core
+ * roles are never touched by the environment. Environments are computed once per call.
  */
 export function resolveRelations(
   relations: readonly Relation[],
@@ -465,6 +757,7 @@ export function resolveRelations(
   decisions: readonly RelevanceDecision[],
   rules: readonly KindRule[],
   ambiguous: ReadonlySet<PersonKey> = new Set(),
+  acknowledged: readonly Acknowledgement[] = [],
 ): Resolved {
   const out: Resolved = {
     accepted: [],
@@ -480,7 +773,10 @@ export function resolveRelations(
     if (c === undefined) cautionMemo.set(nk, (c = isCautionKind(nk)));
     return c;
   };
-  out.stale = staleDecisions(decisions, identities, memo);
+  const ctxIndex = buildContextIndex(relations, memo);
+  out.stale = staleDecisions(decisions, identities, memo, ctxIndex);
+  const ackByKey = new Map<string, Acknowledgement>();
+  for (const a of acknowledged) ackByKey.set(decisionKey(a.from, a.to, a.kind), a);
   const byKey = new Map<string, RelevanceDecision>();
   // pair lookup ignores the direction (unordered pair)
   const pairKey = (a: string, b: string) => JSON.stringify(a < b ? [a, b] : [b, a]);
@@ -535,8 +831,10 @@ export function resolveRelations(
       } else if (d.relevance === 'relevant' && d.asRole !== undefined) {
         out.accepted.push({ relation, role: d.asRole, by: 'entscheidung' });
       } else if (d.relevance === 'nicht-relevant') {
+        const cs = contextStatus(d, ctxIndex);
         if (caution(nk) && d.confirmed !== true)
           out.open.push({ relation, reason: 'unbestaetigt' });
+        else if (cs !== null) out.open.push({ relation, reason: cs.why });
         else out.ignored.push({ relation, by: 'entscheidung', kind: nk });
       } else {
         out.open.push({ relation, reason: 'veraltet' }); // relevant without a role: unusable record
@@ -572,6 +870,21 @@ export function resolveRelations(
     }
     const rule = byKind.get(nk);
     if (rule && rule.relevance === 'nicht-relevant' && (rule.confirmed || !caution(nk))) {
+      // a rule hit is only used while the user acknowledged exactly this environment of both parties
+      const a = ackByKey.get(decisionKey(relation.from, relation.to, nk));
+      if (!a) {
+        out.open.push({ relation, reason: 'umfeld-unbekannt' });
+        continue;
+      }
+      const own = { from: relation.from, to: relation.to, nk };
+      const fits =
+        isRecord(a.context) &&
+        a.context[relation.from] === signatureIn(ctxIndex, relation.from, own) &&
+        a.context[relation.to] === signatureIn(ctxIndex, relation.to, own);
+      if (!fits) {
+        out.open.push({ relation, reason: 'umfeld-geaendert' });
+        continue;
+      }
       out.ignored.push({ relation, by: 'regel', kind: nk });
       out.ruleCounts[nk] = (out.ruleCounts[nk] ?? 0) + 1;
       continue;
@@ -617,7 +930,11 @@ export function withdrawDecision(
     log: {
       decidedOn: today,
       reason: r.value,
-      removed: { ...removed, dependsOn: [...removed.dependsOn] },
+      removed: {
+        ...removed,
+        dependsOn: [...removed.dependsOn],
+        ...(removed.context !== undefined && { context: { ...removed.context } }),
+      },
     },
   });
 }
@@ -627,8 +944,15 @@ export function staleDecisions(
   decisions: readonly RelevanceDecision[],
   identities: Readonly<Record<PartyKey, PartyIdentity>>,
   memo: Memo = newMemo(),
+  context?: ContextIndex | readonly Relation[],
 ): StaleDecision[] {
   const out: StaleDecision[] = [];
+  const ctxIndex =
+    context === undefined
+      ? null
+      : Array.isArray(context)
+        ? buildContextIndex(context, memo)
+        : (context as ContextIndex);
   for (const decision of decisions) {
     const missing = decision.dependsOn.filter((k) => !has(identities, k));
     if (missing.length > 0) {
@@ -636,7 +960,11 @@ export function staleDecisions(
       continue;
     }
     const now = fingerprintOf(decision.kind, decision.dependsOn, identities, memo);
-    if (now === decision.fingerprint) continue;
+    if (now === decision.fingerprint) {
+      const cs = ctxIndex === null ? null : contextStatus(decision, ctxIndex);
+      if (cs !== null) out.push({ decision, why: cs.why, persons: cs.persons });
+      continue;
+    }
     const old = decision.fingerprint.split(';').slice(2);
     const changed = decision.dependsOn.filter((k, i) => {
       const p = identities[k];
@@ -654,7 +982,7 @@ export function staleDecisions(
 /* ---------------------------------------------------------------- serialization */
 
 export interface DecisionRejected {
-  section: 'decisions' | 'rules';
+  section: 'decisions' | 'rules' | 'acknowledged';
   /** 0-based position in the file's list. */
   index: number;
   reason: Reason;
@@ -663,6 +991,8 @@ export interface DecisionRejected {
 export interface DecisionFile {
   decisions: RelevanceDecision[];
   rules: KindRule[];
+  /** Rule-hit acknowledgements; empty for an old file without the field. */
+  acknowledged: Acknowledgement[];
   /** Entries that could not be read; never dropped silently, the caller must show them. */
   rejected: DecisionRejected[];
 }
@@ -670,10 +1000,21 @@ export interface DecisionFile {
 const sortBy = <T>(list: readonly T[], key: (t: T) => string): T[] =>
   [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 
-/** Versioned JSON text {version: 1, decisions, rules}; deterministic order, only the known fields. */
+const sortedContext = (c: Readonly<Record<string, string>>): Record<string, string> => {
+  const out = newContext();
+  for (const k of Object.keys(c).sort()) out[k] = c[k] as string;
+  return out;
+};
+
+/**
+ * Versioned JSON text {version: 1, decisions, rules[, acknowledged]}; deterministic order, only the known fields.
+ * Format version stays 1: `context` (per 'nicht-relevant' decision) and `acknowledged` are optional additions, so
+ * every old file is still valid; a NEW file is not readable by the old strict reader (it rejects unknown fields).
+ */
 export function serializeDecisions(
   decisions: readonly RelevanceDecision[],
   rules: readonly KindRule[],
+  acknowledged: readonly Acknowledgement[] = [],
 ): string {
   const d = sortBy(decisions, (x) => decisionKey(x.from, x.to, x.kind)).map((x) => ({
     from: x.from,
@@ -686,6 +1027,7 @@ export function serializeDecisions(
     fingerprint: x.fingerprint,
     ...(x.confirmed === true && { confirmed: true }),
     dependsOn: [...x.dependsOn],
+    ...(x.context !== undefined && { context: sortedContext(x.context) }),
   }));
   const r = sortBy(rules, (x) => x.kind).map((x) => ({
     kind: x.kind,
@@ -694,7 +1036,19 @@ export function serializeDecisions(
     ...(x.reason !== undefined && { reason: x.reason }),
     confirmed: x.confirmed,
   }));
-  return JSON.stringify({ version: 1, decisions: d, rules: r }, null, 2);
+  const a = sortBy(acknowledged, (x) => decisionKey(x.from, x.to, x.kind)).map((x) => ({
+    from: x.from,
+    to: x.to,
+    kind: x.kind,
+    context: sortedContext(x.context),
+    decidedOn: x.decidedOn,
+    reason: x.reason,
+  }));
+  return JSON.stringify(
+    { version: 1, decisions: d, rules: r, ...(a.length > 0 && { acknowledged: a }) },
+    null,
+    2,
+  );
 }
 
 const onlyKeys = (o: Record<string, unknown>, allowed: readonly string[]) =>
@@ -719,6 +1073,7 @@ function readDecision(v: unknown): Result<RelevanceDecision> {
       'fingerprint',
       'confirmed',
       'dependsOn',
+      'context',
     ])
   )
     return fail('bad-decision');
@@ -749,6 +1104,13 @@ function readDecision(v: unknown): Result<RelevanceDecision> {
   if (!deps.includes(from) || !deps.includes(to)) return fail('bad-decision');
   const r = readReason(v);
   if (!r.ok) return r;
+  let context: Record<PartyKey, string> | undefined;
+  if (v.context !== undefined) {
+    if (relevance !== 'nicht-relevant') return fail('bad-decision');
+    const c = readContext(v.context, deps);
+    if (c === null) return fail('bad-decision');
+    context = c;
+  }
   return ok({
     from,
     to,
@@ -760,7 +1122,39 @@ function readDecision(v: unknown): Result<RelevanceDecision> {
     fingerprint,
     ...(confirmed === true && relevance === 'nicht-relevant' && { confirmed: true }),
     dependsOn: deps,
+    ...(context !== undefined && { context }),
   });
+}
+
+/** Environment record: exactly one valid signature per expected party, nothing else; null if not. */
+function readContext(v: unknown, parties: readonly string[]): Record<PartyKey, string> | null {
+  if (!isRecord(v)) return null;
+  const keys = Object.keys(v);
+  if (keys.length !== parties.length || !parties.every((k) => has(v, k))) return null;
+  const out = newContext();
+  for (const k of parties) {
+    const sig = v[k];
+    if (typeof sig !== 'string' || !SIGNATURE.test(sig)) return null;
+    out[k] = sig;
+  }
+  return out;
+}
+
+function readAcknowledgement(v: unknown): Result<Acknowledgement> {
+  if (!isRecord(v) || !onlyKeys(v, ['from', 'to', 'kind', 'context', 'decidedOn', 'reason']))
+    return fail('bad-decision');
+  const { from, to, kind, context, decidedOn, reason } = v;
+  if (!validKey(from) || !validKey(to) || from === to) return fail('bad-decision');
+  if (typeof kind !== 'string' || kind === '' || kind.length > MAX_KIND_LENGTH)
+    return fail('bad-decision');
+  if (kind !== normalizeKind(kind) || coreRoleOf(kind) !== null) return fail('bad-decision');
+  if (!isDateKey(decidedOn)) return fail('bad-date');
+  if (typeof reason !== 'string' || reason.trim() === '') return fail('bad-decision');
+  const rr = cleanReason(reason);
+  if (!rr.ok || rr.value === undefined) return fail('bad-decision');
+  const c = readContext(context, [from, to]);
+  if (c === null) return fail('bad-decision');
+  return ok({ from, to, kind, context: c, decidedOn, reason: rr.value });
 }
 
 function readRule(v: unknown): Result<KindRule> {
@@ -799,13 +1193,20 @@ export function parseDecisions(input: unknown): Result<DecisionFile> {
       return fail('bad-response');
     }
   }
-  if (!isRecord(data) || !onlyKeys(data, ['version', 'decisions', 'rules']))
+  if (!isRecord(data) || !onlyKeys(data, ['version', 'decisions', 'rules', 'acknowledged']))
     return fail('bad-response');
   if (data.version !== 1 || !Array.isArray(data.decisions) || !Array.isArray(data.rules))
     return fail('bad-response');
-  if (data.decisions.length > MAX_DECISIONS || data.rules.length > MAX_KIND_RULES)
+  if (data.acknowledged !== undefined && !Array.isArray(data.acknowledged))
+    return fail('bad-response');
+  const acks: unknown[] = Array.isArray(data.acknowledged) ? data.acknowledged : [];
+  if (
+    data.decisions.length > MAX_DECISIONS ||
+    data.rules.length > MAX_KIND_RULES ||
+    acks.length > MAX_ACKNOWLEDGED
+  )
     return fail('too-large');
-  const out: DecisionFile = { decisions: [], rules: [], rejected: [] };
+  const out: DecisionFile = { decisions: [], rules: [], acknowledged: [], rejected: [] };
   const seenD = new Set<string>();
   (data.decisions as unknown[]).forEach((v, index) => {
     const r = readDecision(v);
@@ -824,6 +1225,16 @@ export function parseDecisions(input: unknown): Result<DecisionFile> {
       return void out.rejected.push({ section: 'rules', index, reason: 'duplicate-id' });
     seenR.add(r.value.kind);
     out.rules.push(r.value);
+  });
+  const seenA = new Set<string>();
+  acks.forEach((v, index) => {
+    const r = readAcknowledgement(v);
+    if (!r.ok) return void out.rejected.push({ section: 'acknowledged', index, reason: r.reason });
+    const key = decisionKey(r.value.from, r.value.to, r.value.kind);
+    if (seenA.has(key))
+      return void out.rejected.push({ section: 'acknowledged', index, reason: 'duplicate-id' });
+    seenA.add(key);
+    out.acknowledged.push(r.value);
   });
   return ok(out);
 }
