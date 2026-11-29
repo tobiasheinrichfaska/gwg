@@ -448,6 +448,10 @@ export const MAX_CLARIFICATION_RELATIONS = 300_000;
 export const MAX_CLARIFICATION_MANDATE_PARTIES = 50_000;
 export const MAX_CLARIFICATION_UNSCREENED = 100_000;
 export const MAX_CLARIFICATION_QUESTIONS = 20_000;
+/** Parties that dropped out of the last import but are still screened until the user confirms they are gone (`ClarificationSnapshot.dropped`, round 32). */
+export const MAX_CLARIFICATION_DROPPED = 100_000;
+/** Last relations kept per dropped party (for the names in the preview and on the targets page). */
+export const MAX_DROPPED_RELATIONS = 10;
 /** Longest party key and relation text the snapshot reader accepts (characters); a key longer than `MAX_PERSON_KEY_LENGTH` cannot be decided on. */
 export const MAX_CLARIFICATION_KEY_LENGTH = 4_000;
 /** Relations shown per page of the clarification list. */

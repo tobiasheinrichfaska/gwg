@@ -3,6 +3,7 @@ import {
   addAlias,
   addCustomForm,
   changeCustomForm,
+  legalFormSet,
   removeCustomForm,
   resolveLegalFormQuestion,
   usedLegalFormKeys,
@@ -12,6 +13,7 @@ import {
   type FormChangePatch,
   type LegalFormBook,
 } from './legalforms.ts';
+import type { LegalFormQuestion } from './import.ts';
 import { fail, ok, type DateKey, type Result } from './model.ts';
 import {
   appendAuditLogs,
@@ -57,6 +59,16 @@ export interface FormOutcome {
   entry: AuditLogEntry;
   /** 'change': numbers of ALL stored mandates that use the form when its duties (check type, register lookup) change; else empty. */
   affectedMandates: string[];
+  /**
+   * 'change' with changed duties: companies of the stored relations that carry this form and are NOT a mandate (shareholders, owners ...);
+   * they are not reviewed by gwg, but their duties (register lookup, check type) change with the form: the user decides. Round 32.
+   */
+  affectedParties: AffectedParty[];
+  /**
+   * 'change' with changed duties: unknown legal form questions of the import whose text this form now answers (spelling of the form): the
+   * mandates behind them are PENDING (not stored) and come in with this form at the next import. Round 32. Separate from `affectedMandates`.
+   */
+  affectedPending: LegalFormQuestion[];
   /** 'change': the record of the change (old and new values). */
   change: FormChange | null;
   /** 'change': the old label kept as a spelling. */
@@ -65,8 +77,16 @@ export interface FormOutcome {
   freedSpellings: string[];
 }
 
+export interface AffectedParty {
+  key: string;
+  name: string;
+  registerNumber: string | null;
+}
+
 const NONE = {
   affectedMandates: [] as string[],
+  affectedParties: [] as AffectedParty[],
+  affectedPending: [] as LegalFormQuestion[],
   change: null,
   reservedSpelling: null,
   freedSpellings: [] as string[],
@@ -183,7 +203,26 @@ export function applyFormAction(
   if (action.kind === 'change') {
     const r = changeCustomForm(book, action.key, action.patch, today, text, state.mandates);
     if (!r.ok) return r;
+    const dutiesChanged =
+      r.value.change.before.checkType !== r.value.change.after.checkType ||
+      r.value.change.before.registerLookup !== r.value.change.after.registerLookup;
+    const snap = state.clarification;
+    const affectedParties: AffectedParty[] = [];
+    const affectedPending: LegalFormQuestion[] = [];
+    if (dutiesChanged && snap) {
+      const mandateKeys = new Set(Object.values(snap.mandateParties));
+      for (const k of Object.keys(snap.parties).sort()) {
+        const id = snap.parties[k];
+        if (id?.kind === 'gesellschaft' && id.legalForm === action.key && !mandateKeys.has(k))
+          affectedParties.push({ key: k, name: id.name, registerNumber: id.registerNumber });
+      }
+      const set = legalFormSet(r.value.book);
+      for (const q of snap.legalFormQuestions)
+        if (q.text !== '' && set.keyOf(q.text) === action.key) affectedPending.push(q);
+    }
     return finish(state, r.value.book, logFormChange(r.value.change), {
+      affectedParties,
+      affectedPending,
       affectedMandates: r.value.affectedMandates,
       change: r.value.change,
       reservedSpelling: r.value.reservedSpelling,

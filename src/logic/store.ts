@@ -1309,6 +1309,7 @@ const clarificationItems = (s: AppState): { key: string; value: unknown }[] => {
     ...c.ambiguous.map((k) => ({ key: `a:${k}`, value: k })),
     ...c.legalFormQuestions.map((q) => ({ key: `q:${q.text}`, value: q })),
     ...c.unscreened.map((u, i) => ({ key: `u:${i}`, value: u })),
+    ...c.dropped.map((d) => ({ key: `d:${d.key}`, value: d })),
   ];
 };
 

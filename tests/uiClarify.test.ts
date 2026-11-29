@@ -637,7 +637,8 @@ describe('import with a persons file replaces the stored relations atomically', 
       ),
     );
     const run2 = runOf(t.state(), null);
-    expect(relationsView(t.state(), run2, TODAY)).toEqual({ kind: 'keep' });
+    // round 32: without a persons file the relations stay, the questions and rejected rows are updated
+    expect(relationsView(t.state(), run2, TODAY)).toMatchObject({ kind: 'update' });
     expect(value(importSnapshot(run2, TODAY))).toBeNull();
     value(await applyImportOf(t, run2));
     expect(t.state().clarification!.relations).toHaveLength(3);

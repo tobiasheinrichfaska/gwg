@@ -65,6 +65,11 @@ const PERSONS_1 = [
 // the next stand: a NEW relation at Max and mandate 10001 (the environment of Max and of mandate 10001 changes)
 const PERSONS_2 = [PERSONS_1, '10001;Freund;Beispiel;Max;1970-03-04'].join('\n');
 
+// round 32: the next stand loses Erika (a shareholder of 10002): she must NOT vanish from the screening
+const PERSONS_3 = PERSONS_2.split('\n')
+  .filter((l) => !l.includes(';Erika;'))
+  .join('\n');
+
 const noHScroll = (page) =>
   page.evaluate(() => {
     const de = document.documentElement;
@@ -463,6 +468,101 @@ try {
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   });
   check('contrast of the warning text is at least 4.5:1', contrast >= 4.5, contrast.toFixed(2));
+
+  // ---- 11. round 32: a party falls out of the import (Erika, shareholder of 10002) -> named in the preview, stays a target
+  const openTargets = async () => {
+    await gotoPage(page, 'Klären', 'Prüfziele');
+    await page
+      .getByRole('heading', { name: /Prüfziele der Sanktionsprüfung/, level: 1 })
+      .waitFor({ timeout: 5000 });
+  };
+  await importBoth(PERSONS_3, '3');
+  const gone = page.getByTestId('relations-gone');
+  const goneText = await gone.innerText();
+  check(
+    'the preview NAMES the party that is no longer in the import, with mandate and former relation',
+    (await page.getByTestId('gone-party').count()) === 1 &&
+      /Nicht mehr im Import: 1/.test(goneText) &&
+      /Erika Beispiel/.test(goneText) &&
+      /Mandat 10002/.test(goneText) &&
+      /Gesellschafter bei/.test(goneText),
+    goneText.replace(/\n/g, ' | '),
+  );
+  check(
+    'the preview warns that they stay screened until confirmed gone',
+    /weiter geprüft, bis Sie bestätigen, dass sie ausgeschieden sind/.test(goneText),
+  );
+  await scrollTo(page, gone);
+  await shot(page, 'clarify-3-gone-in-preview-360');
+  const w3 = await noHScroll(page);
+  check('360 px: no horizontal scrolling (preview with a party that leaves)', w3.ok, w3.detail);
+  await apply();
+  await openTargets();
+  await page.getByTestId('targets-list').selectOption('vorlaeufig');
+  const erika = page.locator('[data-testid="target-row"][data-name="Erika Beispiel"]');
+  check(
+    'Prüfziele: Erika is still a target, provisional, "nicht mehr im Import" with her former relation',
+    (await erika.count()) === 1 &&
+      /nicht mehr im Import/.test(await erika.innerText()) &&
+      /Gesellschafter bei Beispiel Verwaltungs GmbH/.test(await erika.innerText()),
+    (await erika.innerText()).replace(/\n/g, ' | '),
+  );
+  await scrollTo(page, erika);
+  await shot(page, 'targets-dropped-360');
+  const w4 = await noHScroll(page);
+  check('360 px: no horizontal scrolling (targets with a dropped party)', w4.ok, w4.detail);
+  await page.reload();
+  await openTargets();
+  await page.getByTestId('targets-list').selectOption('vorlaeufig');
+  check('after a reload she is still there (stored)', (await erika.count()) === 1);
+  await erika.getByTestId('drop-open').click();
+  check(
+    'confirming opens a panel with the focus on its heading, save disabled without a reason',
+    (await focusedId(page)) === 'drop-panel-title' &&
+      (await page.getByTestId('drop-save').isDisabled()),
+  );
+  check(
+    'the panel says what happens ("wird danach nicht mehr geprüft")',
+    /Erika Beispiel wird danach nicht mehr geprüft/.test(await text(page, 'drop-effect')),
+  );
+  await page.getByTestId('drop-reason').fill('ab');
+  check(
+    'a two-letter reason is refused with a text',
+    (await page.getByTestId('drop-save').isDisabled()) &&
+      (await page.getByTestId('drop-reason-invalid').count()) === 1,
+  );
+  await page.getByTestId('drop-reason').fill('Erika ist laut Handelsregister ausgeschieden');
+  await scrollTo(page, page.getByTestId('drop-panel'));
+  await shot(page, 'targets-drop-panel-360');
+  await page.getByTestId('drop-save').click();
+  await page
+    .getByTestId('targets-drop-live')
+    .filter({ hasText: 'nicht mehr geprüft' })
+    .waitFor({ timeout: 10000 });
+  check(
+    'saved: the live region says she is no longer screened, the row is gone',
+    (await erika.count()) === 0 &&
+      /Erika Beispiel wird nicht mehr geprüft/.test(await text(page, 'targets-drop-live')),
+  );
+  await page.reload();
+  await openTargets();
+  await page.getByTestId('targets-list').selectOption('vorlaeufig');
+  check('after a reload she stays away', (await erika.count()) === 0);
+  // she appears in the next import again: an ordinary, confirmed party
+  await importBoth(PERSONS_2, '4');
+  check(
+    'the next import names her as new',
+    (await page.getByTestId('relations-appeared').count()) === 1 &&
+      /Erika Beispiel/.test(await page.getByTestId('relations-appeared').textContent()),
+  );
+  await apply();
+  await openTargets();
+  await page.getByTestId('targets-list').selectOption('bestaetigt');
+  check(
+    'shown again: Erika is a confirmed target and no "nicht mehr im Import" row exists',
+    (await page.locator('[data-testid="target-row"][data-name="Erika Beispiel"]').count()) === 1 &&
+      (await page.getByTestId('target-dropped').count()) === 0,
+  );
 
   const origin = new globalThis.URL(URL).origin;
   const foreign = requests.filter(

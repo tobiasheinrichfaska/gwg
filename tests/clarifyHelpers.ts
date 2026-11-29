@@ -46,6 +46,7 @@ export function snapshotWith(
     ambiguous: [],
     legalFormQuestions: [],
     unscreened: [],
+    dropped: [],
     ...over,
   };
 }

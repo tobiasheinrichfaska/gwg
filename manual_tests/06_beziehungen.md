@@ -56,3 +56,21 @@ Die Entscheidungen hier sind Übungen. gwg entscheidet nichts rechtlich: Ein Men
 ## MT-24: Tastatur und Bildschirmleser
 
 **Erwartet:** Alle Knöpfe sind per Tab erreichbar; Enter öffnet die Eingabe, der Fokus steht auf deren Überschrift, Tab führt zur Begründung. Die Knöpfe nennen die Beziehung („Nicht relevant … (Max Beispiel · Ehemann · …)“). Ein Entwurf der Begründung geht beim Neuladen verloren (Hinweis auf der Seite, der Browser fragt vorher nach).
+
+## MT-27: Ein Beteiligter fällt aus dem Import (Runde 32)
+
+**Schritte:**
+
+1. Mandanten 1 und Personen 1 importieren (wie MT-21). Danach die Personen-Datei um EINE Zeile kürzen, in der ein Gesellschafter steht (z. B. Erika Beispiel, Gesellschafterin von 10002), Mandanten-Datei unverändert. Beides wählen, „Abgleich berechnen“.
+2. In der Vorschau den Kasten „Nicht mehr im Import“ lesen. Übernehmen.
+3. „Klären › Prüfziele“, Liste „Vorläufig“: die Zeile der Person öffnen, „Als ausgeschieden bestätigen“, mit Begründung speichern. Neu laden.
+4. Die ursprüngliche Personen-Datei erneut importieren.
+
+**Erwartet:**
+
+- Die Vorschau nennt die Person mit NAMEN, Mandat und bisheriger Beziehung („Gesellschafter bei …“) und sagt, dass sie weiter geprüft wird, bis Sie bestätigen, dass sie ausgeschieden ist; „Neu im Import“ ist aufklappbar.
+- Nach dem Übernehmen steht die Person unter „Vorläufig“ mit „Nicht mehr im Import seit …“ und ihren früheren Beziehungen; sie ist NICHT verschwunden.
+- Nach dem Bestätigen sagt die Meldung „… wird nicht mehr geprüft“, die Zeile ist weg, auch nach dem Neuladen.
+- Beim erneuten Import erscheint die Person unter „Neu im Import“ und ist wieder bestätigtes Prüfziel.
+- Gespeicherte Entscheidungen zu ihren früheren Beziehungen stehen als „veraltet“ da (Vorschau nennt sie mit Namen).
+- Mit Bildschirmleser: der Knopf nennt den Namen („Als ausgeschieden bestätigen: …“); nach dem Öffnen steht der Fokus auf der Überschrift des Feldes.

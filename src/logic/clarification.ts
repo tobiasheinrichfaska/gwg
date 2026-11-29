@@ -1,4 +1,5 @@
-import type { ImportResult, LegalFormQuestion } from './import.ts';
+import { mandateIdentity, type ImportResult, type LegalFormQuestion } from './import.ts';
+import type { DateKey, Mandate, PersonRole } from './model.ts';
 import {
   resolveRelations,
   screeningTargets,
@@ -19,6 +20,33 @@ import {
  * acknowledgements come in as parameters (where they live, `local-vault`, is open).
  */
 
+/** One relation of a dropped party, in words (the other party by name, no keys). */
+export interface DroppedRelation {
+  /** Relation text as stored. */
+  kind: string;
+  /** Name of the other party. */
+  other: string;
+  /** true = the dropped party held the role at `other` (`Relation.from`); false = `other` held it at the dropped party. */
+  outgoing: boolean;
+  role: PersonRole | null;
+}
+
+/**
+ * A party the LAST import did not show any more although an earlier one did (round 32). It is NOT forgotten: it stays a screening
+ * target ('vorlaeufig', "nicht mehr im Import") until the user confirms that it has left (`dismissDropped`) or a later import shows it
+ * again (then the record is deleted). Decisions about its relations are no longer applied (their relations are gone: 'veraltet').
+ */
+export interface DroppedParty {
+  key: PartyKey;
+  identity: PartyIdentity;
+  /** Mandate numbers it hung on (sample, at most `SCREENING_ORIGIN_SAMPLE`). */
+  mandates: string[];
+  /** Its last relations (at most `MAX_DROPPED_RELATIONS`). */
+  relations: DroppedRelation[];
+  /** Day of the import that no longer showed it. */
+  since: DateKey;
+}
+
 /**
  * What the clarification needs of an import result: the parties, relations and the lists around them. An `ImportResult` is one;
  * so is the stored `ClarificationSnapshot` (round 30), which keeps exactly these fields, so the list works on the stored stand.
@@ -32,7 +60,10 @@ export type ClarificationSource = Pick<
   | 'ambiguous'
   | 'unscreened'
   | 'legalFormQuestions'
->;
+> & {
+  /** Parties that dropped out of an import (stored snapshots only; round 32). */
+  dropped?: readonly DroppedParty[];
+};
 
 /** What the user has decided so far (all optional: a first run has nothing). */
 export interface ClarificationStored {
@@ -93,6 +124,12 @@ export interface Clarification {
   onlyIgnored: PartyKey[];
   /** The unknown legal forms of the import, passed through (the mandate rows stay rejected). */
   legalFormQuestions: LegalFormQuestion[];
+  /**
+   * Where a screening target comes from beyond the relations (round 32): `dropped` = no longer in the import (still screened, provisional),
+   * `noRelationData` = a stored mandate the snapshot knows nothing about (screened as client, its shareholders/representatives are missing
+   * until an import with a persons file), `endedMandates` = party keys of INACTIVE stored mandates (they stay screened: when in doubt too much).
+   */
+  extras: { dropped: PartyKey[]; noRelationData: PartyKey[]; endedMandates: PartyKey[] };
 }
 
 /**
@@ -105,9 +142,43 @@ export interface Clarification {
 export function clarify(
   result: ClarificationSource,
   stored: ClarificationStored = {},
-  options: { maxDepth?: number } = {},
+  options: { maxDepth?: number; mandates?: readonly Mandate[] } = {},
 ): Clarification {
-  const input = clarificationInput(result, stored);
+  const base0 = clarificationInput(result, stored);
+  const identities: Record<PartyKey, PartyIdentity> = Object.assign(
+    Object.create(null) as Record<PartyKey, PartyIdentity>,
+    base0.identities,
+  );
+  const alsoScreen = new Set(base0.alsoScreen);
+  const provisionalScreen = new Set(base0.provisionalScreen);
+  const extras: Clarification['extras'] = { dropped: [], noRelationData: [], endedMandates: [] };
+  // every STORED mandate is a party, also when the stored relations do not know it (an import without persons file)
+  for (const m of options.mandates ?? []) {
+    const known = Object.hasOwn(result.mandateParties, m.id)
+      ? result.mandateParties[m.id]
+      : undefined;
+    let key = known;
+    if (key === undefined) {
+      key = `mandat:${m.id}`;
+      identities[key] = mandateIdentity(m);
+      alsoScreen.add(key);
+      extras.noRelationData.push(key);
+    } else if (!m.active) alsoScreen.add(key);
+    if (!m.active) extras.endedMandates.push(key);
+  }
+  for (const d of result.dropped ?? []) {
+    if (Object.hasOwn(identities, d.key)) continue;
+    identities[d.key] = d.identity;
+    provisionalScreen.add(d.key);
+    extras.dropped.push(d.key);
+  }
+  // the relations are judged against the identities of the stored relations ONLY (a dropped party must not make its old decisions fit again:
+  // they stay 'veraltet'); the screening also knows the parties added above
+  const input: ClarificationInput = {
+    ...base0,
+    alsoScreen: [...alsoScreen].sort(),
+    provisionalScreen: [...provisionalScreen].sort(),
+  };
   const resolved = resolveRelations(
     input.relations,
     input.identities,
@@ -116,7 +187,7 @@ export function clarify(
     input.ambiguous,
     input.acknowledged,
   );
-  const base = screeningTargets(resolved.accepted, resolved.open, input.identities, {
+  const base = screeningTargets(resolved.accepted, resolved.open, identities, {
     ...options,
     alsoParties: input.alsoScreen,
     provisionalParties: input.provisionalScreen,
@@ -143,8 +214,18 @@ export function clarify(
     ...screening.targets.map((t) => t.key),
     ...screening.notScreened.map((n) => n.party),
   ]);
+  extras.dropped.sort();
+  extras.noRelationData.sort();
+  extras.endedMandates.sort();
   const onlyIgnored = Object.keys(result.parties)
     .filter((k) => !seen.has(k))
     .sort();
-  return { input, resolved, screening, onlyIgnored, legalFormQuestions: result.legalFormQuestions };
+  return {
+    input,
+    resolved,
+    screening,
+    onlyIgnored,
+    legalFormQuestions: result.legalFormQuestions,
+    extras,
+  };
 }

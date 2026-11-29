@@ -1,16 +1,19 @@
 import {
+  MAX_CLARIFICATION_DROPPED,
   MAX_CLARIFICATION_KEY_LENGTH,
   MAX_CLARIFICATION_MANDATE_PARTIES,
   MAX_CLARIFICATION_PARTIES,
   MAX_CLARIFICATION_QUESTIONS,
   MAX_CLARIFICATION_RELATIONS,
   MAX_CLARIFICATION_UNSCREENED,
+  MAX_DROPPED_RELATIONS,
   MAX_FIELD_LENGTH,
+  SCREENING_ORIGIN_SAMPLE,
   MAX_LEGAL_FORM_QUESTION_EXAMPLES,
   MAX_STATE_PART_CHARS,
   PERSON_ROLE_ALIASES,
 } from './config.ts';
-import type { ClarificationSource } from './clarification.ts';
+import type { ClarificationSource, DroppedParty, DroppedRelation } from './clarification.ts';
 import type { ImportResult, ImportSource, LegalFormQuestion, UnscreenedParty } from './import.ts';
 import { fail, ok, type DateKey, type PersonRole, type Result } from './model.ts';
 import type { PartyIdentity, PartyKey, Relation } from './relations.ts';
@@ -30,6 +33,11 @@ export interface ClarificationSnapshot extends ClarificationSource {
   /** Day of the import that made it. */
   importedOn: DateKey;
   source: SnapshotSource;
+  /**
+   * Parties an import no longer showed (round 32): still screened until confirmed gone or shown again. Older stored snapshots have none
+   * (they load with []); see `DroppedParty`.
+   */
+  dropped: DroppedParty[];
 }
 
 export const SNAPSHOT_VERSION = 1;
@@ -114,6 +122,7 @@ export function snapshotOf(
       mandateIds: [...q.mandateIds],
     })),
     unscreened: result.unscreened.map((u) => ({ ...u, identity: copyIdentity(u.identity) })),
+    dropped: [],
   });
 }
 
@@ -128,17 +137,19 @@ export interface SnapshotCounts {
   mandateParties: number;
   unscreened: number;
   questions: number;
+  dropped: number;
 }
 
 export function snapshotCounts(s: ClarificationSnapshot | null): SnapshotCounts {
   return s === null
-    ? { relations: 0, parties: 0, mandateParties: 0, unscreened: 0, questions: 0 }
+    ? { relations: 0, parties: 0, mandateParties: 0, unscreened: 0, questions: 0, dropped: 0 }
     : {
         relations: s.relations.length,
         parties: Object.keys(s.parties).length,
         mandateParties: Object.keys(s.mandateParties).length,
         unscreened: s.unscreened.length,
         questions: s.legalFormQuestions.length,
+        dropped: s.dropped.length,
       };
 }
 
@@ -287,6 +298,54 @@ function readUnscreened(v: unknown): Result<UnscreenedParty[]> {
   return ok(out);
 }
 
+function readDropped(v: unknown, parties: Record<PartyKey, PartyIdentity>): Result<DroppedParty[]> {
+  if (!Array.isArray(v)) return fail('bad-response');
+  if (v.length > MAX_CLARIFICATION_DROPPED) return fail('too-large');
+  const seen = new Set<string>();
+  const out: DroppedParty[] = [];
+  for (const d of v as unknown[]) {
+    if (!isRecord(d) || !exactKeys(d, ['key', 'identity', 'mandates', 'relations', 'since']))
+      return fail('bad-response');
+    if (!key(d.key)) return fail('bad-response');
+    if (seen.has(d.key) || Object.hasOwn(parties, d.key)) return fail('duplicate-id');
+    seen.add(d.key);
+    const id = readIdentity(d.identity);
+    if (id === null) return fail('bad-response');
+    if (typeof d.since !== 'string' || !isDateKey(d.since)) return fail('bad-date');
+    if (
+      !Array.isArray(d.mandates) ||
+      d.mandates.length > SCREENING_ORIGIN_SAMPLE ||
+      !d.mandates.every((m: unknown) => m !== '' && text(m))
+    )
+      return fail('bad-response');
+    if (!Array.isArray(d.relations) || d.relations.length > MAX_DROPPED_RELATIONS)
+      return fail('bad-response');
+    const relations: DroppedRelation[] = [];
+    for (const r of d.relations as unknown[]) {
+      if (!isRecord(r) || !exactKeys(r, ['kind', 'other', 'outgoing', 'role']))
+        return fail('bad-response');
+      if (!text(r.kind) || !text(r.other) || typeof r.outgoing !== 'boolean')
+        return fail('bad-response');
+      if (r.role !== null && !(typeof r.role === 'string' && (ROLES as string[]).includes(r.role)))
+        return fail('bad-response');
+      relations.push({
+        kind: r.kind,
+        other: r.other,
+        outgoing: r.outgoing,
+        role: r.role as PersonRole | null,
+      });
+    }
+    out.push({
+      key: d.key,
+      identity: id,
+      mandates: [...(d.mandates as string[])],
+      relations,
+      since: d.since,
+    });
+  }
+  return ok(out);
+}
+
 const SNAPSHOT_KEYS = [
   'importedOn',
   'source',
@@ -317,7 +376,9 @@ export function parseClarification(input: unknown): Result<ClarificationSnapshot
     return fail('bad-response');
   if (d.snapshot === null) return ok(null);
   const s = d.snapshot;
-  if (!isRecord(s) || !exactKeys(s, SNAPSHOT_KEYS)) return fail('bad-response');
+  // `dropped` is optional: a snapshot stored before round 32 has none and loads with an empty list
+  if (!isRecord(s) || !onlyKeys(s, [...SNAPSHOT_KEYS, 'dropped'])) return fail('bad-response');
+  if (!SNAPSHOT_KEYS.every((k) => Object.hasOwn(s, k))) return fail('bad-response');
   if (typeof s.importedOn !== 'string' || !isDateKey(s.importedOn)) return fail('bad-date');
   if (s.source !== 'csv' && s.source !== 'worker') return fail('bad-response');
   const parties = readParties(s.parties);
@@ -334,6 +395,8 @@ export function parseClarification(input: unknown): Result<ClarificationSnapshot
   if (!questions.ok) return questions;
   const unscreened = readUnscreened(s.unscreened);
   if (!unscreened.ok) return unscreened;
+  const dropped = Object.hasOwn(s, 'dropped') ? readDropped(s.dropped, parties.value) : ok([]);
+  if (!dropped.ok) return dropped;
   return ok({
     importedOn: s.importedOn,
     source: s.source,
@@ -344,6 +407,7 @@ export function parseClarification(input: unknown): Result<ClarificationSnapshot
     ambiguous: ambiguous.value,
     legalFormQuestions: questions.value,
     unscreened: unscreened.value,
+    dropped: dropped.value,
   });
 }
 
@@ -389,6 +453,20 @@ export function serializeClarification(snapshot: ClarificationSnapshot | null): 
         reason: u.reason,
         identity: identity(u.identity),
       })),
+      dropped: [...snapshot.dropped]
+        .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+        .map((d) => ({
+          key: d.key,
+          identity: identity(d.identity),
+          mandates: d.mandates,
+          relations: d.relations.map((r) => ({
+            kind: r.kind,
+            other: r.other,
+            outgoing: r.outgoing,
+            role: r.role,
+          })),
+          since: d.since,
+        })),
     },
   });
 }

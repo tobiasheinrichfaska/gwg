@@ -147,6 +147,12 @@ export interface MergeResult {
   seenValid: string[];
   /** Stored, seen in the import only as a rejected, pending or duplicate row: NOT vanished, to be read again. */
   notRead: Mandate[];
+  /**
+   * NOT stored and not taken over, but the import showed the number in a row that was rejected (unknown legal form, a number twice, an
+   * unusable row): round 32. Each becomes an open issue of kind 'nicht-gelesen' ('abgelehnt: ...'); it clears itself when a later import
+   * reads the number as a valid mandate. Sorted by number.
+   */
+  rejectedNew: { id: string; text: string }[];
   /** Stored, not seen, but the import is empty or incomplete: whether it vanished is unknown. */
   unconfirmed: Mandate[];
   /** Stored and in the import, no DATEV field differs. */
@@ -263,6 +269,30 @@ export function mergeImport(
   for (const q of imported.legalFormQuestions ?? []) for (const id of q.mandateIds) seen.add(id);
   for (const d of imported.duplicates ?? []) seen.add(d.id);
   for (const m of imported.mandates) seen.add(m.id);
+
+  // numbers shown in a rejected row that are not stored and not taken over (round 32)
+  const storedNumbers = new Set(stored.map((m) => m.id));
+  const questionOf = new Map<string, string>();
+  for (const q of imported.legalFormQuestions ?? [])
+    for (const id of q.mandateIds) if (!questionOf.has(id)) questionOf.set(id, q.text);
+  const duplicateIds = new Set((imported.duplicates ?? []).map((d) => d.id));
+  const pendingIds = new Set(Object.keys(imported.pendingMandateParties ?? {}));
+  const rejectedNew: { id: string; text: string }[] = [...seen]
+    .filter((id) => !storedNumbers.has(id) && !importById.has(id))
+    .sort()
+    .map((id) => ({
+      id,
+      text: duplicateIds.has(id)
+        ? 'abgelehnt: Nummer mehrfach im Import, keine Zeile übernommen'
+        : questionOf.has(id)
+          ? `abgelehnt: unbekannte Rechtsform „${questionOf.get(id)}“ (Klären › Rechtsformen)`.slice(
+              0,
+              MAX_ISSUE_TEXT,
+            )
+          : pendingIds.has(id)
+            ? 'abgelehnt: unbekannte Rechtsform (Klären › Rechtsformen)'
+            : 'abgelehnt: Zeile nicht übernommen (siehe abgelehnte Zeilen des Imports)',
+    }));
 
   const unread = imported.unreadMandateRows ?? 0;
   const vanishedUnknown = imported.empty || imported.incomplete || unread > 0;
@@ -474,6 +504,7 @@ export function mergeImport(
     scope,
     seenValid: seenValid.sort(),
     notRead,
+    rejectedNew,
     unconfirmed,
     unchanged,
     vanishedUnknown,
@@ -537,6 +568,7 @@ function logsOf(
         notInScope: merge.notInScope.length,
         scope: merge.scope,
         notRead: merge.notRead.length,
+        rejectedNew: (merge.rejectedNew ?? []).length,
         unconfirmed: merge.unconfirmed.length,
         invalid: merge.invalid.length,
         conflicts: merge.conflicts.length,
@@ -625,11 +657,15 @@ function issuesAfter(
       'Im Import nur in einer abgelehnten, wartenden oder doppelten Zeile gesehen: Quelle klären.',
     );
 
+  for (const r of merge.rejectedNew ?? [])
+    if (!found.has(issueKey(r.id, 'nicht-gelesen'))) add(r.id, 'nicht-gelesen', r.text);
+
   const valid = new Set(merge.seenValid);
   const seenAtAll = new Set<string>([
     ...merge.seenValid,
     ...merge.invalid.map((m) => m.id),
     ...merge.notRead.map((m) => m.id),
+    ...(merge.rejectedNew ?? []).map((r) => r.id),
   ]);
   const settled = (i: MergeIssue): boolean =>
     i.kind === 'verschwunden' ? seenAtAll.has(i.id) : valid.has(i.id);

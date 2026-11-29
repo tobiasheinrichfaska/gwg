@@ -5,6 +5,7 @@ import {
   MAX_IMPORT_BYTES,
   effectiveLegalForms,
   type ImportResult,
+  type PartyRef,
   type MergeResult,
   type MergeScope,
   type Reason,
@@ -26,7 +27,7 @@ import {
   fieldValueText,
   fileSizeProblem,
   importBlock,
-  importSnapshot,
+  importSnapshotPlan,
   mergeCounts,
   previewMerge,
   rejectedPage,
@@ -37,6 +38,7 @@ import {
   type Encoding,
   type ImportRun,
   type ImportRunError,
+  type RelationsView,
   type SeparatorChoice,
 } from './viewmodel/importFlow.ts';
 
@@ -269,6 +271,10 @@ function MergeView({
           <dd data-testid="m-notread">{c.notRead}</dd>
         </div>
         <div>
+          <dt>{T.groupRejectedNew}</dt>
+          <dd data-testid="m-rejectednew">{c.rejectedNew}</dd>
+        </div>
+        <div>
           <dt>{T.groupInvalid}</dt>
           <dd data-testid="m-invalid">{c.invalid}</dd>
         </div>
@@ -393,6 +399,24 @@ function MergeView({
           />
         </Group>
       )}
+      {c.rejectedNew > 0 && (
+        <Group
+          title={T.groupRejectedNew}
+          count={c.rejectedNew}
+          help={T.groupHelp.rejectedNew}
+          testId="grp-rejectednew"
+          open
+        >
+          <MoreList
+            items={merge.rejectedNew}
+            render={(r) => (
+              <li key={r.id}>
+                {r.id} · {r.text}
+              </li>
+            )}
+          />
+        </Group>
+      )}
       {c.unconfirmed > 0 && (
         <Group
           title={T.groupUnconfirmed}
@@ -456,12 +480,126 @@ function MergeView({
   );
 }
 
+function partyLine(r: PartyRef): string {
+  return T.goneLine(
+    r.name,
+    r.kind === 'gesellschaft' ? T.companyKind : T.personKind,
+    r.mandates,
+    r.relations
+      .slice(0, 3)
+      .map((x) => T.goneRelation(x.kind, x.other, x.outgoing))
+      .join('; '),
+  );
+}
+
+/** Round 32: what the import does to the stored relations, by NAMES (who leaves, who comes), not only numbers. */
+function RelationsPreview({ view }: { view: Exclude<RelationsView, { kind: 'error' }> }) {
+  const p = view.preview;
+  const plan = p.plan;
+  return (
+    <section
+      className="box box-warn"
+      data-testid={view.kind === 'replace' ? 'relations-replace' : 'relations-update'}
+    >
+      {view.kind === 'replace' ? (
+        <>
+          <p>
+            <strong>
+              {T.relationsReplace(
+                p.after.relations,
+                p.after.parties,
+                p.before
+                  ? T.relationsBefore(p.before.relations, p.before.parties)
+                  : T.relationsBeforeNone,
+              )}
+            </strong>
+          </p>
+          <p>
+            {T.relationsAfterOpen(
+              p.after.open,
+              p.before?.open ?? null,
+              p.after.stale,
+              p.before?.stale ?? null,
+            )}
+          </p>
+        </>
+      ) : (
+        <>
+          <p data-testid="relations-keep">{T.relationsKept}</p>
+          {view.newMandates.length > 0 && (
+            <div data-testid="new-no-relations">
+              <p>
+                <strong>{T.newNoRelationsTitle(view.newMandates.length)}</strong>
+              </p>
+              <p>{T.newNoRelationsText}</p>
+              <MoreList
+                items={view.newMandates}
+                render={(m) => (
+                  <li key={m.id}>
+                    {m.id} · {m.name}
+                  </li>
+                )}
+              />
+            </div>
+          )}
+        </>
+      )}
+      {plan.gone.length > 0 && (
+        <div role="alert" data-testid="relations-gone">
+          <p>
+            <strong>{T.goneTitle(plan.gone.length)}</strong>
+          </p>
+          <p>{T.goneWarn}</p>
+          <MoreList
+            items={plan.gone}
+            render={(g) => (
+              <li key={g.key} data-testid="gone-party">
+                {partyLine(g)}
+              </li>
+            )}
+          />
+        </div>
+      )}
+      {view.kind === 'replace' && plan.appeared.length > 0 && (
+        <details data-testid="relations-appeared">
+          <summary>{T.appearedTitle(plan.appeared.length)}</summary>
+          <MoreList
+            items={plan.appeared}
+            render={(g) => (
+              <li key={g.key} data-testid="appeared-party">
+                {partyLine(g)}
+              </li>
+            )}
+          />
+        </details>
+      )}
+      {plan.reappeared.length > 0 && (
+        <details data-testid="relations-reappeared">
+          <summary>{T.reappearedTitle(plan.reappeared.length)}</summary>
+          <MoreList items={plan.reappeared} render={(g) => <li key={g.key}>{partyLine(g)}</li>} />
+        </details>
+      )}
+      {p.newlyStale.length > 0 && (
+        <details open data-testid="relations-stale">
+          <summary>{T.staleTitle(p.newlyStale.length)}</summary>
+          <MoreList
+            items={p.newlyStale}
+            render={(x, i) => <li key={i}>{T.staleLine(x.kind, x.from, x.to)}</li>}
+          />
+        </details>
+      )}
+    </section>
+  );
+}
+
 interface Done {
   mode: ApplyMode;
   info: SaveInfo;
   merge: MergeResult;
   /** The stored relations were replaced in the same save. */
   relations: boolean;
+  /** Round 32: no persons file, questions and rejected rows were updated. */
+  updated?: boolean;
 }
 
 function DoneView({ done, onRestart }: { done: Done; onRestart: () => void }) {
@@ -500,6 +638,11 @@ function DoneView({ done, onRestart }: { done: Done; onRestart: () => void }) {
       {done.relations && (
         <p data-testid="done-relations">
           {T.doneRelations}: {T.doneRelationsText}
+        </p>
+      )}
+      {done.updated && (
+        <p data-testid="done-relations-updated">
+          {T.doneRelationsUpdated}: {T.doneRelationsUpdatedText}
         </p>
       )}
       <p>{T.doneLogged}</p>
@@ -567,7 +710,9 @@ export function ImportPage() {
   const parsing = heavy && mandates !== null && !deferredFresh;
   const relView = useMemo(
     () =>
-      state && merge && run?.ok ? relationsView(state, run.value, controller.todayKey()) : null,
+      state && merge && run?.ok
+        ? relationsView(state, run.value, controller.todayKey(), merge)
+        : null,
     // computed once per preview: the numbers must not change while the user reads them
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [merge, run],
@@ -620,20 +765,30 @@ export function ImportPage() {
     if (!merge || blocked) return;
     setApplying(true);
     setError(null);
-    // the relations of a persons file are replaced in the same save (mandates, relations and log together, or nothing)
+    // the relations of a persons file are replaced in the same save (mandates, relations and log together, or nothing); without a persons
+    // file the questions, pending mandates and rejected rows are updated in that save (round 32)
     let snapshot = null;
+    let withRelations = true;
     if (mode === 'uebernehmen' && run?.ok) {
-      const sn = importSnapshot(run.value, controller.todayKey());
+      const sn = importSnapshotPlan(run.value, controller.todayKey());
       if (!sn.ok) {
         setApplying(false);
         setError(sn.reason);
         return;
       }
-      snapshot = sn.value;
+      snapshot = sn.value.snapshot;
+      withRelations = sn.value.withRelations;
     }
-    const r = await applyImport(controller, merge, mode, snapshot);
+    const r = await applyImport(controller, merge, mode, snapshot, withRelations);
     setApplying(false);
-    if (r.ok) setDone({ mode, info: r.value, merge, relations: snapshot !== null });
+    if (r.ok)
+      setDone({
+        mode,
+        info: r.value,
+        merge,
+        relations: snapshot !== null && withRelations,
+        updated: snapshot !== null && !withRelations,
+      });
     else setError(r.reason);
   };
 
@@ -817,42 +972,12 @@ export function ImportPage() {
                 </p>
               )}
               <MergeView merge={merge} forms={forms} />
-              {relView !== null && relView.kind === 'keep' && (
-                <p className="box box-info" data-testid="relations-keep">
-                  {T.relationsKept}
-                </p>
-              )}
               {relView !== null && relView.kind === 'error' && (
                 <p role="alert" className="box box-error" data-testid="relations-error">
                   {APPLY_ERROR_TEXTS[relView.reason] ?? IMPORT_REASON_TEXTS[relView.reason]}
                 </p>
               )}
-              {relView !== null && relView.kind === 'replace' && (
-                <section className="box box-warn" data-testid="relations-replace">
-                  <p>
-                    <strong>
-                      {T.relationsReplace(
-                        relView.preview.after.relations,
-                        relView.preview.after.parties,
-                        relView.preview.before
-                          ? T.relationsBefore(
-                              relView.preview.before.relations,
-                              relView.preview.before.parties,
-                            )
-                          : T.relationsBeforeNone,
-                      )}
-                    </strong>
-                  </p>
-                  <p>
-                    {T.relationsAfterOpen(
-                      relView.preview.after.open,
-                      relView.preview.before?.open ?? null,
-                      relView.preview.after.stale,
-                      relView.preview.before?.stale ?? null,
-                    )}
-                  </p>
-                </section>
-              )}
+              {relView !== null && relView.kind !== 'error' && <RelationsPreview view={relView} />}
               {error !== null && (
                 <p role="alert" className="box box-error" data-testid="apply-error">
                   <strong>{T.applyFailed}:</strong>{' '}

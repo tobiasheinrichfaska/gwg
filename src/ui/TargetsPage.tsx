@@ -1,14 +1,22 @@
 // "Klären > Prüfziele": who the sanctions screening has to cover, who it cannot cover and who it does not cover any more, and the file that
 // prepares the comparison. Thin: lists and origins come from `viewmodel/targetList.ts`, the file from `screeningTargetsReport`
 // (src/logic/targets.ts). Paged (20 per page), so 50 000 and more entries stay usable.
-import { useMemo, useRef, useState } from 'react';
-import { CLARIFY_PAGE_SIZE, screeningTargetsReport } from '../logic/index.ts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CLARIFY_PAGE_SIZE, screeningTargetsReport, type Reason } from '../logic/index.ts';
 import { downloadText } from '../io/download.ts';
+import {
+  clarifyDraftCount,
+  clearClarifyDrafts,
+  getClarifyDraft,
+  setClarifyDraft,
+} from './clarifyDrafts.ts';
 import { editErrorText } from './editText.ts';
 import { useApp } from './state/context.ts';
 import { useToday } from './state/useToday.ts';
 import { CLARIFY_UI as C, TARGETS_UI as T, formatDateDe } from './texts.ts';
 import { pageCount, pageOf } from './viewmodel/clarifyList.ts';
+import { reasonOk } from './viewmodel/clarifyFlow.ts';
+import { saveDropDismiss } from './viewmodel/droppedFlow.ts';
 import {
   TARGET_LISTS,
   ignoredReasons,
@@ -20,7 +28,101 @@ import {
 } from './viewmodel/targetList.ts';
 import type { AppState } from '../logic/index.ts';
 
-function Row({ row, view, state }: { row: TargetRow; view: TargetView; state: AppState }) {
+function DropPanel({
+  row,
+  onDone,
+  onCancel,
+}: {
+  row: TargetRow;
+  onDone: (generation: number) => void;
+  onCancel: () => void;
+}) {
+  const { controller } = useApp();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  const draftKey = `drop|${row.id}`;
+  const [reason, setReasonState] = useState(() => getClarifyDraft(draftKey));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<Reason | null>(null);
+  const setReason = (t: string) => {
+    setReasonState(t);
+    setClarifyDraft(draftKey, t);
+    setError(null);
+  };
+  const canSave = reasonOk(reason) && !saving;
+  const run = async () => {
+    if (!canSave || row.party === null) return;
+    setSaving(true);
+    setError(null);
+    const r = await saveDropDismiss(controller, row.party, reason);
+    setSaving(false);
+    if (r.ok) {
+      setClarifyDraft(draftKey, '');
+      onDone(r.value.info.generation);
+    } else setError(r.reason);
+  };
+  return (
+    <section className="rpanel" data-testid="drop-panel" aria-labelledby="drop-panel-title">
+      <h3 id="drop-panel-title" ref={heading} tabIndex={-1} data-testid="drop-panel-title">
+        {T.dropTitle}
+      </h3>
+      <p data-testid="drop-effect">{T.dropText(row.name)}</p>
+      <label>
+        {T.dropReasonLabel}
+        <input
+          type="text"
+          value={reason}
+          maxLength={500}
+          onChange={(e) => setReason(e.target.value)}
+          data-testid="drop-reason"
+        />
+      </label>
+      {reason !== '' && !reasonOk(reason) && (
+        <p className="muted" data-testid="drop-reason-invalid">
+          {T.dropReasonInvalid}
+        </p>
+      )}
+      <p className="muted">{T.dropDraftNote}</p>
+      {error !== null && (
+        <p role="alert" className="box box-error" data-testid="drop-error" data-reason={error}>
+          <strong>{T.dropFailed}:</strong> {editErrorText(error)}
+        </p>
+      )}
+      <div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={!canSave}
+          onClick={() => void run()}
+          data-testid="drop-save"
+        >
+          {saving ? T.dropSaving : T.dropSave}
+        </button>
+        <button type="button" className="btn" onClick={onCancel} data-testid="drop-cancel">
+          {T.dropCancel}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function Row({
+  row,
+  view,
+  state,
+  open,
+  onOpen,
+  onDone,
+  onCancel,
+}: {
+  row: TargetRow;
+  view: TargetView;
+  state: AppState;
+  open: boolean;
+  onOpen: () => void;
+  onDone: (generation: number) => void;
+  onCancel: () => void;
+}) {
   const [show, setShow] = useState(false);
   const origin = row.party !== null ? view.origin(row.party) : null;
   return (
@@ -42,7 +144,46 @@ function Row({ row, view, state }: { row: TargetRow; view: TargetView; state: Ap
         </p>
       )}
       {row.status === 'vorlaeufig' && row.reasons.length > 0 && (
-        <p className="muted">{T.openReasons(row.reasons.map((r) => C.reasons[r] ?? r))}</p>
+        <p className="muted">
+          {T.openReasons(row.reasons.map((r) => T.extraReasons[r] ?? C.reasons[r] ?? r))}
+        </p>
+      )}
+      {row.dropped !== null && (
+        <div data-testid="target-dropped">
+          <p className="box box-warn">{T.droppedNote(formatDateDe(row.dropped.since))}</p>
+          {row.dropped.relations.length > 0 && (
+            <p className="muted">
+              {T.droppedBefore(
+                row.dropped.relations
+                  .map((x) => T.droppedRelation(x.kind, x.other, x.outgoing))
+                  .join('; '),
+              )}
+            </p>
+          )}
+          {open ? (
+            <DropPanel row={row} onDone={onDone} onCancel={onCancel} />
+          ) : (
+            <button
+              type="button"
+              className="btn"
+              aria-label={T.dropOpenLabel(row.name)}
+              onClick={onOpen}
+              data-testid="drop-open"
+            >
+              {T.dropOpen}
+            </button>
+          )}
+        </div>
+      )}
+      {row.noRelationData && (
+        <p className="muted" data-testid="target-no-relation-data">
+          {T.noRelationNote}
+        </p>
+      )}
+      {row.onlyEnded && (
+        <p className="muted" data-testid="target-ended">
+          {T.endedNote}
+        </p>
       )}
       {row.status === 'nicht-geprueft' && (
         <>
@@ -94,6 +235,8 @@ export function TargetsPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [panel, setPanel] = useState<string | null>(null);
+  const [savedDrop, setSavedDrop] = useState<{ name: string; generation: number } | null>(null);
   const noteRef = useRef<HTMLParagraphElement>(null);
   if (!state) return null;
   if (view === null)
@@ -129,6 +272,17 @@ export function TargetsPage() {
           C.sources[view.snapshot.source] ?? view.snapshot.source,
         )}
       </p>
+      <p role="status" aria-live="polite" data-testid="targets-drop-live" className="live">
+        {savedDrop ? T.dropSaved(savedDrop.name, savedDrop.generation) : ''}
+      </p>
+      {clarifyDraftCount() > 0 && panel === null && (
+        <p className="box box-info">
+          {T.dropDraftNote}{' '}
+          <button type="button" className="btn" onClick={() => clearClarifyDrafts()}>
+            Entwürfe verwerfen
+          </button>
+        </p>
+      )}
       <h2>{T.countsTitle}</h2>
       <ul className="facts-list" data-testid="targets-counts">
         {TARGET_LISTS.map((k) => (
@@ -204,7 +358,22 @@ export function TargetsPage() {
         <>
           <ul className="rlist" data-testid="targets-rows">
             {visible.map((r) => (
-              <Row key={`${r.status}|${r.id}`} row={r} view={view} state={state} />
+              <Row
+                key={`${r.status}|${r.id}`}
+                row={r}
+                view={view}
+                state={state}
+                open={panel === r.id}
+                onOpen={() => {
+                  setSavedDrop(null);
+                  setPanel(r.id);
+                }}
+                onDone={(generation) => {
+                  setPanel(null);
+                  setSavedDrop({ name: r.name, generation });
+                }}
+                onCancel={() => setPanel(null)}
+              />
             ))}
           </ul>
           <nav className="pager" aria-label={T.title}>

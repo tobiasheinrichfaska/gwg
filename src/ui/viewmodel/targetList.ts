@@ -3,11 +3,13 @@
 // src/logic/ (resolveRelations, screeningTargets); the file format is src/logic/targets.ts.
 import {
   clarifyState,
+  effectiveSnapshot,
   identityName,
   originLookup,
   type AppState,
   type Clarification,
   type ClarificationSnapshot,
+  type DroppedParty,
   type PartyKey,
   type TargetOrigin,
 } from '../../logic/index.ts';
@@ -28,6 +30,12 @@ export interface TargetRow {
   row: { source: string; line: number; reason: string } | null;
   /** Party key (for the lookup of origin and decisions); null for a rejected row. */
   party: PartyKey | null;
+  /** Round 32: the record of a party that is no longer in the import (still screened, can be confirmed as gone); null otherwise. */
+  dropped: DroppedParty | null;
+  /** Round 32: a stored mandate the stored relations do not know (screened as client, its shareholders are missing). */
+  noRelationData: boolean;
+  /** Round 32: every mandate it hangs on is ended; it stays screened (when in doubt too much). */
+  onlyEnded: boolean;
 }
 
 export interface TargetView {
@@ -43,9 +51,12 @@ const kindOf = (p: { kind?: string } | undefined): 'person' | 'gesellschaft' =>
 
 /** The view of the screening targets of the stored relations; null = no relations stored yet. */
 export function targetView(state: AppState): TargetView | null {
-  const snap = state.clarification;
+  const snap = effectiveSnapshot(state);
   const c = clarifyState(state);
   if (!snap || !c) return null;
+  const origin = originLookup(snap, state.mandates);
+  const droppedBy = new Map(snap.dropped.map((d) => [d.key, d]));
+  const noData = new Set(c.extras.noRelationData);
   const idOf = (k: PartyKey) => (Object.hasOwn(snap.parties, k) ? snap.parties[k] : undefined);
   const lists: Record<TargetList, TargetRow[]> = {
     bestaetigt: [],
@@ -53,17 +64,23 @@ export function targetView(state: AppState): TargetView | null {
     'nicht-geprueft': [],
     ignoriert: [],
   };
-  for (const t of c.screening.targets)
+  for (const t of c.screening.targets) {
+    const d = c.extras.dropped.includes(t.key) ? (droppedBy.get(t.key) ?? null) : null;
+    const o = origin(t.key);
     lists[t.status].push({
       id: t.key,
       name: t.name,
       kind: t.kind,
       birth: t.birth,
       status: t.status,
-      reasons: [...t.openReasons],
+      reasons: [...t.openReasons, ...(d ? ['nicht-mehr-im-import'] : [])],
       row: null,
       party: t.key,
+      dropped: d,
+      noRelationData: noData.has(t.key),
+      onlyEnded: o.mandateCount > 0 && o.endedCount === o.mandateCount,
     });
+  }
   for (const n of c.screening.notScreened) {
     const id = n.identity ?? idOf(n.party);
     lists['nicht-geprueft'].push({
@@ -78,6 +95,9 @@ export function targetView(state: AppState): TargetView | null {
           ? { source: n.source ?? '', line: n.line ?? 0, reason: n.rowReason ?? '' }
           : null,
       party: n.reason === 'zeile-abgelehnt' ? null : n.party,
+      dropped: null,
+      noRelationData: false,
+      onlyEnded: false,
     });
   }
   for (const k of c.onlyIgnored) {
@@ -91,6 +111,9 @@ export function targetView(state: AppState): TargetView | null {
       reasons: [],
       row: null,
       party: k,
+      dropped: null,
+      noRelationData: false,
+      onlyEnded: false,
     });
   }
   return {
@@ -103,7 +126,7 @@ export function targetView(state: AppState): TargetView | null {
       ignoriert: lists.ignoriert.length,
     },
     lists,
-    origin: originLookup(snap),
+    origin,
   };
 }
 

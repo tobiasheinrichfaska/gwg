@@ -585,10 +585,10 @@
     <h2>5e Gespeicherte Beziehungen und Klärungsliste (<code>snapshot.ts</code>, <code>clarifyActions.ts</code>, Runde 30)</h2>
     <p>
       Teil <code>clarification</code> von <code>AppState</code>: <code>ClarificationSnapshot | null</code>
-      = <code>{importedOn, source: 'csv' | 'worker', parties, mandateParties, pendingMandateParties, relations, ambiguous, legalFormQuestions, unscreened}</code>
+      = <code>{importedOn, source: 'csv' | 'worker', parties, mandateParties, pendingMandateParties, relations, ambiguous, legalFormQuestions, unscreened, dropped}</code> (<code>dropped</code> seit Runde 32, Abschnitt 5g; ein früher gespeicherter Snapshot ohne dieses Feld lädt mit leerer Liste)
       (genau die Felder, die <code>clarify</code> braucht, Typ <code>ClarificationSource</code>). Ein Import MIT Personen-Datei (oder Worker-Daten) ersetzt den Snapshot als Ganzes
       im selben Speichervorgang wie der Mandatsabgleich (<code>applyToState</code>: <code>applyMerge</code>, dann <code>applyClarificationSnapshot</code>: Mandate, Beziehungen und Protokoll zusammen oder nichts);
-      ein Import OHNE Personen-Datei lässt die gespeicherten Beziehungen unverändert. Entscheidungen, Regeln und Quittungen (<code>decisions</code>) gehören NICHT zum Snapshot, bleiben erhalten und werden von
+      ein Import OHNE Personen-Datei lässt die gespeicherten Beziehungen unverändert, aktualisiert aber seit Runde 32 Rechtsform-Fragen, wartende Mandate und abgelehnte Mandatszeilen (Abschnitt 5g). Entscheidungen, Regeln und Quittungen (<code>decisions</code>) gehören NICHT zum Snapshot, bleiben erhalten und werden von
       <code>resolveRelations</code> gegen den neuen Stand geprüft (Fingerabdruck, Umfeld). Strenger Leser <code>parseClarification</code>: genau <code>{version: 1, snapshot}</code>, genau die bekannten Felder,
       Obergrenzen je Liste (<code>too-large</code>), kein <code>__proto__</code>, keine doppelte Beziehung (<code>duplicate-id</code>), keine doppelte mehrdeutige Kennung, Rolle aus der Kernrollenliste oder <code>null</code>; die Personenverzeichnisse kommen ohne Prototyp zurück.
     </p>
@@ -610,7 +610,7 @@
       <tr><td>clarifyState</td><td>(state) =&gt; Clarification | null</td><td><code>clarify</code> über Snapshot und <code>state.decisions</code> (Entscheidungen, Regeln, Quittungen); <code>null</code> ohne Snapshot</td></tr>
       <tr><td>applyClarifyAction</td><td>(state, action, today, reason) =&gt; Result&lt;{state, entry, acknowledged}&gt;</td><td>Eine Aktion: <code>relevant</code> (Kernrolle wählen, <code>decide</code>), <code>nicht-relevant</code> (<code>decide</code>, Vorsicht-Text nur mit <code>confirmed</code>), <code>rule</code> (<code>makeRule</code>, danach <code>acknowledgeMany</code> für jeden Treffer, Sammelprotokoll in <code>acknowledgeLogs</code>), <code>acknowledge</code> (<code>acknowledge</code>), <code>withdraw</code> (<code>withdrawDecision</code>). Begründung Pflicht (<code>checkEditReason</code>), genau EIN Protokolleintrag, <code>too-large</code> ohne Teilanwendung, Beziehung muss gespeichert und entscheidbar sein (<code>bad-decision</code>: nicht gespeichert, Richtung unklar, Selbstbeziehung, mehrdeutig, unbekannte Person, Kernrolle)</td></tr>
       <tr><td>previewClarifyAction, clarifyEffect</td><td>(state, action, today, before?) =&gt; Result&lt;{outcome, effect}&gt;; (before, after, acknowledged?) =&gt; ClarifyEffect</td><td>Wirkung ohne Speichern: Zahlen offen/ignoriert/angenommen/veraltet vorher und nachher, <code>changedRelations</code>, <code>notScreenedAnymore</code> (Beteiligte, die nicht mehr geprüft werden), <code>screenedAgain</code>, Zahl der Quittungen</td></tr>
-      <tr><td>previewSnapshotReplace, applyClarificationSnapshot</td><td>(state, snapshot) =&gt; {before, after}; (state, snapshot, today) =&gt; Result&lt;AppState&gt;</td><td>Zahlen vor und nach dem Ersetzen (Beziehungen, Beteiligte, offen, veraltet); Ersetzen mit Eintrag <code>relations-replaced</code> (<code>too-large</code> bei vollem Protokoll, nichts ändert sich)</td></tr>
+      <tr><td>previewSnapshotReplace, applyClarificationSnapshot</td><td>(state, snapshot, {mandates?, withRelations?, today?}) =&gt; Result&lt;{before, after, plan, newlyStale}&gt;; (state, snapshot, today, withRelations = true) =&gt; Result&lt;AppState&gt;</td><td>Zahlen vor und nach dem Ersetzen (Beziehungen, Beteiligte, offen, veraltet) und Namen (Abschnitt 5g); Ersetzen mit Eintrag <code>relations-replaced</code>, ohne Personen-Datei (<code>withRelations</code> false) <code>relations-updated</code> (<code>too-large</code> bei vollem Protokoll oder voller Liste <code>dropped</code>, nichts ändert sich)</td></tr>
     </table>
     <table>
       <tr><th>Eintragsart</th><th>Inhalt (<code>data.json</code>, kanonisch)</th></tr>
@@ -619,7 +619,8 @@
       <tr><td>acknowledged</td><td><code>acknowledgement</code> (mit den Umfeld-Signaturen beider Beteiligter)</td></tr>
       <tr><td>decision-withdrawn</td><td><code>WithdrawLog</code>: Tag, Begründung, die entfernte Entscheidung ganz (wie <code>logWithdraw</code>)</td></tr>
       <tr><td>rule-removed</td><td><code>rule</code> (die entfernte Regel ganz), <code>acknowledgementsRemoved</code>, <code>reopened</code> (Beziehungen, die wieder offen sind), <code>reason</code> (Runde 31, <code>removeRule</code>)</td></tr>
-      <tr><td>relations-replaced</td><td>Zahlen (kein <code>json</code>): <code>source</code>, <code>relations</code>, <code>parties</code>, <code>beforeRelations</code>, <code>beforeParties</code>, <code>beforeImportedOn</code></td></tr>
+      <tr><td>relations-replaced</td><td>Zahlen (kein <code>json</code>): <code>source</code>, <code>relations</code>, <code>parties</code>, <code>beforeRelations</code>, <code>beforeParties</code>, <code>beforeImportedOn</code>; seit Runde 32 auch <code>dropped</code> (neu nicht mehr im Import), <code>droppedAll</code>, <code>reappeared</code>, <code>droppedSample</code> (bis zu fünf Namen)</td></tr>
+      <tr><td>relations-updated</td><td>wie <code>relations-replaced</code>, für einen Import OHNE Personen-Datei (Runde 32): Beziehungen unverändert, Fragen und abgelehnte Zeilen aktualisiert</td></tr>
     </table>
     <p>
       Bildschirm „Klären › Beziehungen“ (<code>ClarifyPage.tsx</code>, Ansichtsmodell <code>viewmodel/clarifyList.ts</code>, Aktionen <code>viewmodel/clarifyFlow.ts</code>): Zähler je Offen-Grund, Regelvorschläge je Beziehungstext, Listen
@@ -661,16 +662,66 @@
     <p>
       <b>Datei der Prüfziele</b> (<code>gwg-pruefziele-&lt;Datum&gt;.gwg.json</code>, <code>*.gwg.json</code> ist in <code>.gitignore</code> gesperrt): JSON ohne Prüfsumme, UNVERSCHLÜSSELT (Hinweis <code>notice</code> in der Datei und auf der Seite; sie enthält Namen, Geburtsdaten
       und Mandantennummern, ihr Schutz ist Aufgabe des nachgelagerten Prozesses). Felder: <code>format</code> = <code>gwg-screening-targets</code>, <code>version</code> 1, <code>createdOn</code>, <code>notice</code>, <code>basedOnGeneration</code>, <code>relationsImportedOn</code>,
-      <code>counts</code> (<code>targets</code>, <code>confirmed</code>, <code>provisional</code>, <code>notScreened</code>, <code>onlyIgnored</code>),
-      <code>targets</code> (je Eintrag <code>name</code>, <code>kind</code> person | gesellschaft, <code>birth</code> (nur Personen), <code>status</code> bestaetigt | vorlaeufig, <code>openReasons</code>, <code>mandates</code> (höchstens 20), <code>mandateCount</code>, <code>isMandate</code>),
+      <code>counts</code> (<code>targets</code>, <code>confirmed</code>, <code>provisional</code>, <code>notInImport</code>, <code>notScreened</code>, <code>onlyIgnored</code>),
+      <code>targets</code> (je Eintrag <code>name</code>, <code>kind</code> person | gesellschaft, <code>birth</code> (nur Personen), <code>status</code> bestaetigt | vorlaeufig, <code>openReasons</code>, <code>mandates</code> (höchstens 20), <code>mandateCount</code>, <code>isMandate</code>, seit Runde 32 <code>notInImportSince</code>, <code>mandateWithoutRelationData</code>, <code>onlyEndedMandates</code>),
       <code>notScreened</code> (<code>name</code>, <code>reason</code> keine-identitaet | zeile-abgelehnt, <code>source</code>, <code>line</code>, <code>rowReason</code>), <code>onlyIgnored</code> (<code>name</code>, <code>kind</code>, <code>birth</code>: Beteiligte, die nicht mehr geprüft werden, weil alle ihre Beziehungen als nicht relevant entschieden sind).
       Interne Schlüssel stehen nicht in der Datei. Der Sanktionsabgleich selbst ist nicht gebaut; die Datei ist seine Vorbereitung. Die Prüfsumme fehlt bewusst (kein Leser vorhanden); sie wird mit dem Leser nachgezogen.
     </p>
     <p>
       Bildschirme: „Klären › Rechtsformen“ (<code>FormsPage.tsx</code>, <code>viewmodel/formsList.ts</code>, <code>formsFlow.ts</code>): alle eingebauten und eigenen Formen mit Prüfart, Registerabruf, Zahl der Mandate und Schreibweisen (die Stille Gesellschaft ist als „Vorschlag, Bestätigung durch die Kanzlei offen“ gekennzeichnet),
-      Fragen aus dem Import (<code>clarification.legalFormQuestions</code>: sie werden nur mit den Beziehungen gespeichert, also nur bei einem Import MIT Personen-Datei; sonst ergänzt man die Schreibweise von Hand), danach der Hinweis, dass abgelehnte Zeilen erst nach einem neuen Import aufgenommen werden.
+      Fragen aus dem letzten gespeicherten Import (<code>clarification.legalFormQuestions</code>; seit Runde 32 mit oder ohne Personen-Datei), die wartenden Mandate, danach der Hinweis, dass abgelehnte Zeilen erst nach einem neuen Import aufgenommen werden; bei einer Änderung der Prüfpflichten einer Form zusätzlich <code>affectedParties</code> und <code>affectedPending</code> (Abschnitt 5g).
       „Klären › Offene Fälle“ (<code>IssuesPage.tsx</code>, <code>issueList.ts</code>, <code>issueFlow.ts</code>): <code>state.issues</code> mit Erklärung und Vorschlag je Art, Filter, Suche, Seiten, Sprung ins Mandat, „als erledigt vermerken“.
       „Klären › Prüfziele“ (<code>TargetsPage.tsx</code>, <code>targetList.ts</code>): Zähler und Listen bestätigt / vorläufig / nicht geprüft / nur ignoriert, seitenweise, Export. „Klären › Beziehungen“ hat seit Runde 31 den Bereich „Regeln“ mit „Regel entfernen“.
+    </p>
+
+    <h2>5g Wegfallende Beteiligte, Prüfziele aus dem Mandatsbestand, Fragen ohne Personen-Datei (Runde 32)</h2>
+    <p>
+      Befunde des Browser-Audits der Klärungsseiten. <b>(1) Wegfallende Beteiligte:</b> ein Import MIT Personen-Datei ersetzt die Beziehungen; ein Beteiligter des alten Stands, den der neue
+      nicht mehr zeigt (<code>planReplace</code>), wird NICHT verworfen, sondern als <code>DroppedParty</code> in <code>ClarificationSnapshot.dropped</code> weitergeführt:
+      <code>{key, identity, mandates, relations, since}</code> (<code>mandates</code> höchstens <code>SCREENING_ORIGIN_SAMPLE</code> Nummern, <code>relations</code> höchstens <code>MAX_DROPPED_RELATIONS</code> =
+      10 Beziehungen in Worten: Text, anderer Beteiligter mit Namen, Richtung, Rolle, <code>since</code> = Tag des Imports, der ihn nicht mehr zeigte). Er bleibt Prüfziel mit Status <code>vorlaeufig</code> und dem Grund
+      <code>nicht-mehr-im-import</code>, bis der Nutzer bestätigt, dass er ausgeschieden ist (<code>dismissDropped</code>), oder ein späterer Import ihn wieder zeigt (dann wird der Eintrag automatisch gelöscht).
+      Seine Beziehungen gehen NICHT mehr in die Klärung ein; Entscheidungen und Regeln zu ihnen bleiben als „veraltet“ sichtbar (die Vorschau nennt sie mit Namen: <code>newlyStale</code>). Mandatsbeteiligte
+      gespeicherter Mandate werden nie verworfen (ein Abgleich löscht kein Mandat). Obergrenze <code>MAX_CLARIFICATION_DROPPED</code>, Überschreitung = <code>too-large</code>, nichts wird gespeichert.
+      Strenger Leser: Feld <code>dropped</code> optional (alte Stände laden mit leerer Liste), je Eintrag genau die Schlüssel <code>key, identity, mandates, relations, since</code>, kein doppelter Schlüssel und kein Schlüssel,
+      der zugleich in <code>parties</code> steht (<code>duplicate-id</code>), <code>since</code> ein gültiger Tag, Obergrenzen je Liste, kein <code>__proto__</code>.
+    </p>
+    <p>
+      <b>(2) Jedes gespeicherte Mandat ist Prüfziel</b> (<code>clarify</code> mit der Option <code>mandates</code>, von <code>clarifyState</code> immer gesetzt): auch ein Mandat, das der Snapshot nicht kennt (Import nur mit Mandanten-Datei),
+      wird als Beteiligter <code>mandat:&lt;Nr&gt;</code> geprüft (Gesellschaft, außer bei personenähnlicher Rechtsform; dieselbe Vereinfachung wie im Import), Status <code>bestaetigt</code>,
+      <code>Clarification.extras.noRelationData</code> = „Mandat ohne Beziehungsdaten“ (seine Gesellschafter und Vertreter fehlen bis zum Import mit Personen-Datei). Ohne Snapshot, aber mit Mandaten, rechnet
+      <code>effectiveSnapshot</code> mit einem leeren. <b>Entscheidung (Vorschlag, im Test festgehalten):</b> Beteiligte inaktiver/beendeter Mandate werden WEITER geprüft und gekennzeichnet („Mandat beendet“,
+      <code>extras.endedMandates</code>, in der Datei <code>onlyEndedMandates</code>, wenn ALLE ihre Mandate beendet sind): im Zweifel zu viel prüfen, nie zu wenig; die Kanzlei kann sie über „nicht relevant“ oder
+      eine Bestätigung herausnehmen.
+    </p>
+    <p>
+      <b>(3) Import ohne Personen-Datei</b> (<code>planMandatesUpdate</code>, Eintrag <code>relations-updated</code>): Beziehungen und ihre Beteiligten bleiben, aktualisiert werden <code>legalFormQuestions</code>,
+      <code>pendingMandateParties</code> und <code>unscreened</code> der Quelle <code>mandates</code>; ist kein Snapshot da, entsteht einer ohne Beziehungen. Ein wartender Beteiligter, dessen Zeile aus der Datei
+      verschwunden ist, kein gespeichertes Mandat wurde und an keiner Beziehung hängt, wird <code>dropped</code>. Eine Nummer, die der Import nur in einer abgelehnten Zeile zeigte und die weder gespeichert noch
+      übernommen ist, steht in <code>MergeResult.rejectedNew</code> und wird als offener Fall der Art <code>nicht-gelesen</code> eingetragen („abgelehnt: unbekannte Rechtsform …“); er löst sich, sobald ein späterer Import die Nummer
+      als gültiges Mandat liest. Der Eintrag <code>import-merge</code> zählt <code>rejectedNew</code>.
+    </p>
+    <table>
+      <tr><th>Konstante</th><th>Wert</th><th>Bedeutung</th></tr>
+      <tr><td>MAX_CLARIFICATION_DROPPED</td><td>100 000</td><td>Beteiligte, die nicht mehr im Import stehen und noch geprüft werden</td></tr>
+      <tr><td>MAX_DROPPED_RELATIONS</td><td>10</td><td>Letzte Beziehungen je weggefallenem Beteiligten (in Worten)</td></tr>
+    </table>
+    <table>
+      <tr><th>Funktion</th><th>Signatur</th><th>Bedeutung</th></tr>
+      <tr><td>planReplace, planMandatesUpdate</td><td>(old, fresh, mandates, today) =&gt; Result&lt;SnapshotPlan&gt;</td><td>Der zu speichernde Snapshot und wer geht (<code>gone</code>), kommt (<code>appeared</code>) oder wiederkommt (<code>reappeared</code>); <code>too-large</code> über <code>MAX_CLARIFICATION_DROPPED</code></td></tr>
+      <tr><td>dismissDropped</td><td>(state, partyKey, today, reason) =&gt; Result&lt;DroppedDismissal&gt;</td><td>„Als ausgeschieden bestätigen“: entfernt EINEN Eintrag aus <code>dropped</code>, NUR mit Pflichtbegründung (<code>checkEditReason</code>), genau EIN Protokolleintrag <code>party-dropped-dismissed</code>. Codes: <code>bad-date</code>, <code>bad-edit-reason</code>, <code>bad-id</code>, <code>bad-response</code>, <code>too-large</code></td></tr>
+      <tr><td>effectiveSnapshot</td><td>(state) =&gt; ClarificationSnapshot | null</td><td>Der gespeicherte Snapshot oder ein leerer, wenn nur Mandate gespeichert sind</td></tr>
+      <tr><td>originLookup, identityName</td><td>(snapshot, mandates?) =&gt; (key) =&gt; TargetOrigin</td><td>Seit Runde 32 in <code>origin.ts</code> (Wiederausfuhr aus <code>targets.ts</code>); kennt weggefallene Beteiligte (<code>dropped.mandates</code>), Mandate ohne Beziehungsdaten und <code>endedCount</code></td></tr>
+    </table>
+    <table>
+      <tr><th>Eintragsart</th><th>Inhalt (<code>data.json</code>, kanonisch)</th></tr>
+      <tr><td>party-dropped-dismissed</td><td><code>dropped</code> (der Eintrag ganz), <code>dismissedOn</code>, <code>reason</code></td></tr>
+    </table>
+    <p>
+      <b>Änderung einer Rechtsform (<code>FormOutcome</code>):</b> <code>affectedMandates</code> bleibt die Liste der gespeicherten Mandate; seit Runde 32 nennt dieselbe Aktion bei geänderten Prüfpflichten
+      zusätzlich <code>affectedParties</code> (Gesellschaften der gespeicherten Beziehungen mit dieser Form, die kein Mandat sind) und <code>affectedPending</code> (Rechtsform-Fragen, die die Form jetzt beantwortet; deren Mandate
+      warten und kommen mit dem nächsten Import), getrennt gekennzeichnet. Die Seite „Klären › Prüfziele“ zeigt weggefallene Beteiligte mit ihren bisherigen Beziehungen und dem Knopf „Als ausgeschieden bestätigen“;
+      die Import-Vorschau nennt weggefallene und neue Beteiligte mit Namen (aufklappbar, seitenweise) und warnt, dass sie weiter geprüft werden.
     </p>
 
     <h2>6 Werkseinstellungen</h2>

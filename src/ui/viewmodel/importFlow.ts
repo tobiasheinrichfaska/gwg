@@ -309,6 +309,8 @@ export interface MergeCounts {
   vanished: number;
   notInScope: number;
   notRead: number;
+  /** Numbers shown only in a rejected row (not stored): open issues 'nicht-gelesen' (round 32). */
+  rejectedNew: number;
   unconfirmed: number;
   invalid: number;
   conflicts: number;
@@ -324,6 +326,7 @@ export function mergeCounts(m: MergeResult): MergeCounts {
     vanished: m.vanished.length,
     notInScope: m.notInScope.length,
     notRead: m.notRead.length,
+    rejectedNew: (m.rejectedNew ?? []).length,
     unconfirmed: m.unconfirmed.length,
     invalid: m.invalid.length,
     conflicts: m.conflicts.length,
@@ -411,17 +414,58 @@ export function importSnapshot(
   return snapshotOf(run.result, 'csv', today);
 }
 
-export type RelationsView =
-  | { kind: 'keep' }
-  | { kind: 'error'; reason: Reason }
-  | { kind: 'replace'; preview: SnapshotReplacePreview };
+/**
+ * What the import stores of the relations (round 32): with a persons file the whole snapshot (`withRelations` true: replaces the relations,
+ * parties that fall out become `dropped`); without one the same snapshot is built from the mandates file alone and only questions, pending
+ * mandate parties and rejected rows are updated (relations stay, `planMandatesUpdate`). 'too-large' when a limit of the snapshot is exceeded.
+ */
+export function importSnapshotPlan(
+  run: ImportRun,
+  today: DateKey,
+): Result<{ snapshot: ClarificationSnapshot; withRelations: boolean }> {
+  const sn = snapshotOf(run.result, 'csv', today);
+  if (!sn.ok) return sn;
+  return ok({ snapshot: sn.value, withRelations: run.readAs.personen !== null });
+}
 
-/** What the import does to the stored relations: keeps them (no persons file), cannot store the new ones, or replaces them (numbers before and after). */
-export function relationsView(state: AppState, run: ImportRun, today: DateKey): RelationsView {
-  const sn = importSnapshot(run, today);
+export type RelationsView =
+  | { kind: 'error'; reason: Reason }
+  /** Persons file: replaces the stored relations; `preview.plan` names who leaves and who comes. */
+  | { kind: 'replace'; preview: SnapshotReplacePreview }
+  /** No persons file: relations stay; new mandates have no relation data yet; questions and rejected rows are updated. */
+  | {
+      kind: 'update';
+      preview: SnapshotReplacePreview;
+      newMandates: { id: string; name: string }[];
+    };
+
+/**
+ * What the import does to the stored relations: replaces them (persons file) or only updates the lists around the mandates (no persons
+ * file; the new mandates are listed: they are screened as clients but their shareholders and representatives are missing until an import with a
+ * persons file). With `merge` the preview counts the mandates AFTER the merge (new mandates are known).
+ */
+export function relationsView(
+  state: AppState,
+  run: ImportRun,
+  today: DateKey,
+  merge?: MergeResult,
+): RelationsView {
+  const sn = importSnapshotPlan(run, today);
   if (!sn.ok) return { kind: 'error', reason: sn.reason };
-  if (sn.value === null) return { kind: 'keep' };
-  return { kind: 'replace', preview: previewSnapshotReplace(state, sn.value) };
+  const preview = previewSnapshotReplace(state, sn.value.snapshot, {
+    withRelations: sn.value.withRelations,
+    today,
+    ...(merge && { mandates: merge.mandates }),
+  });
+  if (!preview.ok) return { kind: 'error', reason: preview.reason };
+  if (sn.value.withRelations) return { kind: 'replace', preview: preview.value };
+  const known = new Set(state.clarification ? Object.keys(state.clarification.mandateParties) : []);
+  const fresh = (merge?.added ?? []).filter((m) => !known.has(m.id));
+  return {
+    kind: 'update',
+    preview: preview.value,
+    newMandates: fresh.map((m) => ({ id: m.id, name: m.name })),
+  };
 }
 
 /**
@@ -434,11 +478,12 @@ export function applyToState(
   mode: ApplyMode,
   today: DateKey,
   snapshot: ClarificationSnapshot | null = null,
+  withRelations = true,
 ): Result<AppState> {
   if (mode === 'befunde') return recordMergeIssues(state, merge, today);
   const merged = applyMerge(state, merge, today);
   if (!merged.ok || snapshot === null) return merged;
-  return applyClarificationSnapshot(merged.value, snapshot, today);
+  return applyClarificationSnapshot(merged.value, snapshot, today, withRelations);
 }
 
 /** The part of the state container the import needs (`AppController` has it). */
@@ -458,9 +503,12 @@ export async function applyImport(
   merge: MergeResult,
   mode: ApplyMode,
   snapshot: ClarificationSnapshot | null = null,
+  withRelations = true,
 ): Promise<Result<SaveInfo>> {
   if (merge === null || typeof merge !== 'object') return fail('bad-response');
   const today = committer.todayKey();
-  const r = await committer.commitChecked((cur) => applyToState(cur, merge, mode, today, snapshot));
+  const r = await committer.commitChecked((cur) =>
+    applyToState(cur, merge, mode, today, snapshot, withRelations),
+  );
   return r.ok ? ok(r.value) : r;
 }

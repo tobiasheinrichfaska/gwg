@@ -11,7 +11,9 @@ import {
   MAX_ACKNOWLEDGED,
   MAX_CLARIFICATION_KEY_LENGTH,
   MAX_CLARIFICATION_MANDATE_PARTIES,
+  MAX_CLARIFICATION_DROPPED,
   MAX_CLARIFICATION_PARTIES,
+  MAX_DROPPED_RELATIONS,
   MAX_CLARIFICATION_QUESTIONS,
   MAX_CLARIFICATION_RELATIONS,
   MAX_CLARIFICATION_UNSCREENED,
@@ -552,6 +554,40 @@ describe('docs/data-model.html against the code', () => {
       'notScreened',
       'onlyIgnored',
       'Vorschlag, Bestätigung durch die Kanzlei offen',
+    ])
+      expect(html).toContain(t);
+  });
+
+  it('documents round 32: dropped parties, targets from the mandates, questions without a persons file', () => {
+    const num = (n: number) => n.toLocaleString('de-DE').replace(/\u202f|\u00a0/g, ' ');
+    for (const [name, value] of Object.entries({
+      MAX_CLARIFICATION_DROPPED,
+      MAX_DROPPED_RELATIONS,
+    }))
+      expect(html).toMatch(
+        new RegExp(`<td>${name}</td><td>${num(value).replace(/ /g, '[ \\u202f\\u00a0]?')}</td>`),
+      );
+    for (const f of [
+      'planReplace, planMandatesUpdate',
+      'dismissDropped',
+      'effectiveSnapshot',
+      'originLookup, identityName',
+    ])
+      expect(html).toContain(`<td>${f}</td>`);
+    for (const k of ['party-dropped-dismissed', 'relations-updated'])
+      expect(html).toContain(`<tr><td>${k}</td>`);
+    for (const t of [
+      'DroppedParty',
+      'nicht-mehr-im-import',
+      'noRelationData',
+      'endedMandates',
+      'onlyEndedMandates',
+      'notInImportSince',
+      'mandateWithoutRelationData',
+      'rejectedNew',
+      'affectedParties',
+      'affectedPending',
+      'newlyStale',
     ])
       expect(html).toContain(t);
   });

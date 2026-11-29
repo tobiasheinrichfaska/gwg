@@ -1,7 +1,9 @@
 import { MAX_DECISIONS, MAX_KIND_RULES } from './config.ts';
 import { clarify, type Clarification } from './clarification.ts';
 import { PREVIEW_REASON, checkEditReason } from './edit.ts';
-import { fail, ok, type DateKey, type PersonRole, type Result } from './model.ts';
+import { fail, ok, type DateKey, type Mandate, type PersonRole, type Result } from './model.ts';
+import { planMandatesUpdate, planReplace, type SnapshotPlan } from './dropped.ts';
+import { identityName } from './origin.ts';
 import {
   acknowledge,
   acknowledgeMany,
@@ -16,6 +18,7 @@ import {
   withdrawDecision,
   type AcknowledgeLog,
   type KindRule,
+  type PartyIdentity,
   type Relation,
 } from './relations.ts';
 import type { ClarificationSnapshot } from './snapshot.ts';
@@ -37,14 +40,42 @@ import {
  */
 
 /** The clarification of the stored state, or null when no relations are stored yet. */
-export function clarifyState(state: AppState): Clarification | null {
+/**
+ * The stored relations, or (round 32) an EMPTY snapshot when none are stored but mandates are (a state from before the snapshot existed, a
+ * backup): every stored mandate is screened as a client anyway, so the screening must not read "nothing stored". null = no relations and no mandates.
+ */
+export function effectiveSnapshot(state: AppState): ClarificationSnapshot | null {
   const s = state.clarification;
-  if (s === null || s === undefined) return null;
-  return clarify(s, {
-    decisions: state.decisions.decisions,
-    rules: state.decisions.rules,
-    acknowledged: state.decisions.acknowledged,
-  });
+  if (s !== null && s !== undefined) return s;
+  if (!Array.isArray(state.mandates) || state.mandates.length === 0) return null;
+  const none = () => Object.create(null) as Record<string, never>;
+  return {
+    importedOn: state.savedOn,
+    source: 'csv',
+    parties: none(),
+    mandateParties: none(),
+    pendingMandateParties: none(),
+    relations: [],
+    ambiguous: [],
+    legalFormQuestions: [],
+    unscreened: [],
+    dropped: [],
+  };
+}
+
+export function clarifyState(state: AppState): Clarification | null {
+  const s = effectiveSnapshot(state);
+  if (s === null) return null;
+  return clarify(
+    s,
+    {
+      decisions: state.decisions.decisions,
+      rules: state.decisions.rules,
+      acknowledged: state.decisions.acknowledged,
+    },
+    // round 32: every stored mandate is a screening target, also one the stored relations do not know
+    { mandates: Array.isArray(state.mandates) ? state.mandates : [] },
+  );
 }
 
 export type ClarifyAction =
@@ -416,12 +447,31 @@ export function previewClarifyAction(
 
 /* ---------------------------------------------------------------- replacing the snapshot */
 
-export interface SnapshotReplacePreview {
-  before: { relations: number; parties: number; open: number; stale: number } | null;
-  after: { relations: number; parties: number; open: number; stale: number };
+export interface SnapshotStand {
+  relations: number;
+  parties: number;
+  open: number;
+  stale: number;
 }
 
-const standOf = (state: AppState) => {
+/** A decision that no longer fits the new stand, in words (names of both parties, no keys). */
+export interface StaleView {
+  kind: string;
+  from: string;
+  to: string;
+  why: string;
+}
+
+export interface SnapshotReplacePreview {
+  before: SnapshotStand | null;
+  after: SnapshotStand;
+  /** Who leaves, comes or returns (names; see `SnapshotPlan`). */
+  plan: SnapshotPlan;
+  /** Decisions that become 'veraltet' through this import (they were fine before), by names. */
+  newlyStale: StaleView[];
+}
+
+const standOf = (state: AppState): SnapshotStand | null => {
   const c = clarifyState(state);
   return c === null
     ? null
@@ -433,46 +483,106 @@ const standOf = (state: AppState) => {
       };
 };
 
-/** What replacing the stored relations by `snapshot` does: numbers before and after (decisions and rules are checked against the new stand). */
+const staleKey = (d: { from: string; to: string; kind: string }) =>
+  JSON.stringify([d.from, d.to, d.kind]);
+
+/**
+ * What storing `snapshot` does, for the preview (nothing is saved): the planned stored snapshot (parties that fall out become `dropped`,
+ * see `dropped.ts`), numbers before and after (decisions and rules are checked against the new stand) and names. `withRelations` false =
+ * an import without a persons file (`planMandatesUpdate`). `mandates` = the stored mandates AFTER the merge (pass `merge.mandates`; default
+ * the state's own).
+ */
 export function previewSnapshotReplace(
   state: AppState,
   snapshot: ClarificationSnapshot,
-): SnapshotReplacePreview {
-  return {
-    before: standOf(state),
-    after: standOf({ ...state, clarification: snapshot }) as NonNullable<
-      ReturnType<typeof standOf>
-    >,
-  };
+  options: { mandates?: readonly Mandate[]; withRelations?: boolean; today?: DateKey } = {},
+): Result<SnapshotReplacePreview> {
+  const mandates = options.mandates ?? state.mandates;
+  const today = options.today ?? state.savedOn;
+  const plan = (options.withRelations === false ? planMandatesUpdate : planReplace)(
+    state.clarification,
+    snapshot,
+    mandates,
+    today,
+  );
+  if (!plan.ok) return plan;
+  const next: AppState = { ...state, clarification: plan.value.snapshot, mandates: [...mandates] };
+  const before = standOf(state);
+  const after = standOf(next) as SnapshotStand;
+  const b = clarifyState(state);
+  const a = clarifyState(next);
+  const newlyStale: StaleView[] = [];
+  if (a) {
+    const was = new Set((b?.resolved.stale ?? []).map((s) => staleKey(s.decision)));
+    const ids = Object.assign(
+      Object.create(null) as Record<string, PartyIdentity>,
+      state.clarification?.parties ?? {},
+      a.input.identities,
+    );
+    const name = (k: string) => (Object.hasOwn(ids, k) ? identityName(ids[k] as PartyIdentity) : k);
+    for (const s of a.resolved.stale) {
+      if (was.has(staleKey(s.decision))) continue;
+      newlyStale.push({
+        kind: s.decision.kind,
+        from: name(s.decision.from),
+        to: name(s.decision.to),
+        why: s.why,
+      });
+    }
+  }
+  return ok({ before, after, plan: plan.value, newlyStale });
 }
 
 /**
- * Replaces the stored relations by `snapshot` (an import with persons data) and writes one log entry 'relations-replaced' (day,
- * source, numbers before and after). Decisions, rules and acknowledgements stay. 'too-large' when the log is full (nothing changes).
- * Meant to run in the same `commitChecked` step as `applyMerge`, so mandates, snapshot and log are stored together or not at all.
+ * Stores the relations of an import and writes one log entry: 'relations-replaced' (an import WITH a persons file: `snapshot` replaces the old
+ * stand; parties that fall out are carried as `dropped`, see `planReplace`) or 'relations-updated' (`withRelations` false, an import
+ * WITHOUT a persons file: relations and relation parties stay, questions, pending mandate parties and rejected rows are updated, see
+ * `planMandatesUpdate`; without an old snapshot the new one is created with no relations). Decisions, rules and acknowledgements stay.
+ * `state.mandates` must already be the merged mandates (call it after `applyMerge`). 'too-large' when the log or the dropped list is full
+ * (nothing changes).
  */
 export function applyClarificationSnapshot(
   state: AppState,
   snapshot: ClarificationSnapshot,
   today: DateKey,
+  withRelations = true,
 ): Result<AppState> {
   if (!Array.isArray(state?.logs)) return fail('bad-response');
   if (!isDateKey(today)) return fail('bad-date');
   const before = state.clarification;
+  const plan = (withRelations ? planReplace : planMandatesUpdate)(
+    before,
+    snapshot,
+    state.mandates,
+    today,
+  );
+  if (!plan.ok) return plan;
+  const stored = plan.value.snapshot;
+  const sample = plan.value.gone
+    .slice(0, 5)
+    .map((g) => g.name)
+    .join('; ')
+    .slice(0, 190);
   const entry: AuditLogEntry = {
     at: today,
-    kind: 'relations-replaced',
-    text: `Beziehungen ersetzt: ${snapshot.relations.length} Beziehungen, ${Object.keys(snapshot.parties).length} Beteiligte`,
+    kind: withRelations ? 'relations-replaced' : 'relations-updated',
+    text: withRelations
+      ? `Beziehungen ersetzt: ${stored.relations.length} Beziehungen, ${Object.keys(stored.parties).length} Beteiligte, ${plan.value.gone.length} nicht mehr im Import`
+      : `Fragen und abgelehnte Zeilen aktualisiert (Beziehungen unverändert), ${plan.value.gone.length} nicht mehr im Import`,
     data: {
-      source: snapshot.source,
-      relations: snapshot.relations.length,
-      parties: Object.keys(snapshot.parties).length,
+      source: stored.source,
+      relations: stored.relations.length,
+      parties: Object.keys(stored.parties).length,
       beforeRelations: before ? before.relations.length : 0,
       beforeParties: before ? Object.keys(before.parties).length : 0,
       beforeImportedOn: before ? before.importedOn : null,
+      dropped: plan.value.gone.length,
+      droppedAll: stored.dropped.length,
+      reappeared: plan.value.reappeared.length,
+      droppedSample: sample,
     },
   };
   const logs = appendAuditLogs(state.logs, [entry]);
   if (!logs.ok) return logs;
-  return ok({ ...state, clarification: snapshot, logs: logs.value });
+  return ok({ ...state, clarification: stored, logs: logs.value });
 }

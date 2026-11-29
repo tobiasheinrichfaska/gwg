@@ -604,6 +604,7 @@ describe('screeningTargetsReport', () => {
       targets: 4,
       confirmed: 2,
       provisional: 2,
+      notInImport: 0,
       notScreened: 0,
       onlyIgnored: 1,
     });

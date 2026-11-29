@@ -60,6 +60,12 @@ const MANDATES_2 = [
   '20001;Muster Holding GmbH;GmbH;aktiv;',
   '20002;Fantasia Beispiel;Fantasia-Gesellschaft;aktiv;',
 ].join('\n');
+// round 32: a mandates-only stand with one NEW client and one with an unknown legal form
+const MANDATES_3 = [
+  MANDATES_2,
+  '20004;Zwerg Handel;Zwergen AG;aktiv;',
+  '20005;Neu Bau GmbH;GmbH;aktiv;',
+].join('\n');
 const PERSONS = [
   'Mandantennummer;Rolle;Name;Vorname;Geburtsdatum',
   '20001;Gesellschafter;Beispiel;Max;1970-03-04',
@@ -551,6 +557,119 @@ try {
   await openTargets();
   const tc3 = await counts('targets-counts');
   check('Prüfziele: nobody is "nur ignoriert" any more', tc3.ignoriert === 0, JSON.stringify(tc3));
+
+  // ---- 8. round 32: an import WITHOUT a persons file still shows rejected rows, questions and the new client
+  const importMandatesOnly = async (mandates) => {
+    await gotoPage(page, 'Mandanten', 'Import');
+    await page.getByRole('heading', { name: 'Mandanten einlesen' }).waitFor({ timeout: 10000 });
+    await page.getByTestId('file-mandates').setInputFiles({
+      name: 'mandanten.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(mandates, 'utf8'),
+    });
+    await page.getByTestId('import-result').waitFor({ timeout: 5000 });
+    await page.getByTestId('scope-active').check();
+    await page.getByTestId('preview-button').click();
+    await page.getByTestId('merge-preview').waitFor({ timeout: 5000 });
+    await page.getByTestId('relations-update').waitFor({ timeout: 5000 });
+  };
+  await importMandatesOnly(MANDATES_3);
+  const nn = await text(page, 'new-no-relations');
+  check(
+    'preview without a persons file: the new mandate has NO relation data (number, name, consequence)',
+    /1 neues Mandat hat noch KEINE Beziehungsdaten/.test(nn) &&
+      /20005 · Neu Bau GmbH/.test(nn) &&
+      /als Mandant geprüft/.test(nn) &&
+      /Import mit Personen-Datei/.test(nn),
+    nn.replace(/\n/g, ' | '),
+  );
+  check(
+    'the preview counts the rejected number and lists it with the reason',
+    (await text(page, 'm-rejectednew')) === '1' &&
+      /20004 · abgelehnt: unbekannte Rechtsform/.test(
+        await page.getByTestId('grp-rejectednew').textContent(),
+      ),
+  );
+  check(
+    'the relations stay (hint says questions and rejected rows are updated)',
+    /bleiben unverändert/.test(await text(page, 'relations-keep')) &&
+      /Rechtsformen-Fragen, wartende Mandate und abgelehnte Zeilen/.test(
+        await text(page, 'relations-keep'),
+      ),
+  );
+  await scrollTo(page, page.getByTestId('relations-update'));
+  await shot(page, 'forms-import-without-persons-360');
+  await noScroll('import preview without a persons file');
+  await page.getByTestId('confirm').check();
+  await page.getByTestId('apply-button').click();
+  await page.getByTestId('import-done').waitFor({ timeout: 15000 });
+  check(
+    'saved: the result says questions and rejected rows were updated',
+    (await page.getByTestId('done-relations-updated').count()) === 1,
+  );
+  await openForms();
+  const q2 = page.getByTestId('forms-question');
+  check(
+    'Rechtsformen: the question is visible after a CSV-only import (no misleading "no relations" text)',
+    (await q2.count()) === 1 &&
+      /zwergen ag/.test(await q2.innerText()) &&
+      (await page.getByTestId('forms-questions-none').count()) === 0 &&
+      /1 Mandat wartet/.test(await text(page, 'forms-pending')),
+    (await q2.innerText()).replace(/\n/g, ' | '),
+  );
+  await scrollTo(page, page.getByTestId('forms-questions'));
+  await shot(page, 'forms-question-after-csv-only-360');
+  await openIssues();
+  const nr = page.locator('[data-testid="issue-card"][data-id="20004"]');
+  check(
+    'Offene Fälle: the rejected number is an open case "Nicht gelesen" with the reason',
+    (await nr.count()) === 1 &&
+      /Nicht gelesen/.test(await nr.innerText()) &&
+      /abgelehnt: unbekannte Rechtsform/.test(await nr.innerText()),
+    (await nr.innerText()).replace(/\n/g, ' | ').slice(0, 200),
+  );
+  await openTargets();
+  await page.getByTestId('targets-search').fill('Neu Bau');
+  const nb = page.locator('[data-testid="target-row"][data-name="Neu Bau GmbH"]');
+  check(
+    'Prüfziele: the NEW mandate is a confirmed target "ohne Beziehungsdaten", although no relation knows it',
+    (await nb.count()) === 1 &&
+      (await nb.getAttribute('data-status')) === 'bestaetigt' &&
+      /Mandat ohne Beziehungsdaten/.test(await nb.innerText()),
+    (await nb.innerText()).replace(/\n/g, ' | '),
+  );
+  await shot(page, 'targets-new-mandate-360');
+  await page.getByTestId('targets-search').fill('Zwerg Handel');
+  await page.getByTestId('targets-list').selectOption('vorlaeufig');
+  check(
+    'Prüfziele: the pending mandate (unknown legal form) is screened provisionally',
+    (await page.locator('[data-testid="target-row"][data-name="Zwerg Handel"]').count()) === 1,
+  );
+  // answer the question, import again: the mandate comes in, the open case and the question are gone
+  await openForms();
+  await page.getByTestId('forms-question').getByTestId('act-question-new').click();
+  await page.getByTestId('forms-name').fill('Zwergen AG');
+  await page.getByTestId('forms-checktype').selectOption('C');
+  await page.getByTestId('forms-register').uncheck();
+  await page.getByTestId('forms-reason').fill('Interne Schreibweise der Kanzlei');
+  await page.getByTestId('forms-save').click();
+  await page.getByTestId('forms-saved').waitFor({ timeout: 10000 });
+  await importMandatesOnly(MANDATES_3);
+  await page.getByTestId('confirm').check();
+  await page.getByTestId('apply-button').click();
+  await page.getByTestId('import-done').waitFor({ timeout: 15000 });
+  await openForms();
+  check(
+    'after answering and importing again: no question, no waiting mandate, the new form has 1 mandate',
+    (await page.getByTestId('forms-question').count()) === 0 &&
+      (await page.getByTestId('forms-pending').count()) === 0 &&
+      /1 Mandat/.test(await formCard('zwergen-ag').getByTestId('forms-card-count').innerText()),
+  );
+  await openIssues();
+  check(
+    'the open case "nicht gelesen" cleared itself when the number was read as a valid mandate',
+    (await page.locator('[data-testid="issue-card"][data-id="20004"]').count()) === 0,
+  );
 
   const origin = new globalThis.URL(URL).origin;
   const foreign = requests.filter(

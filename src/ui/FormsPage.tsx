@@ -122,6 +122,44 @@ function Preview({
               </>
             )}
           </div>
+          {(o.affectedParties.length > 0 || o.affectedPending.length > 0) && (
+            <div className="box box-warn" data-testid="forms-affected-extra">
+              {o.affectedParties.length > 0 && (
+                <>
+                  <p>
+                    <strong>{F.affectedPartiesTitle(o.affectedParties.length)}</strong>
+                  </p>
+                  <ul className="affected">
+                    {o.affectedParties.slice(0, AFFECTED_SHOWN).map((a) => (
+                      <li key={a.key} data-testid="forms-affected-party">
+                        {F.affectedPartyLine(a.name, a.registerNumber)}
+                      </li>
+                    ))}
+                  </ul>
+                  {o.affectedParties.length > AFFECTED_SHOWN && (
+                    <p>{F.affectedMore(o.affectedParties.length - AFFECTED_SHOWN)}</p>
+                  )}
+                </>
+              )}
+              {o.affectedPending.length > 0 && (
+                <>
+                  <p data-testid="forms-affected-pending">
+                    <strong>
+                      {F.affectedPendingTitle(
+                        o.affectedPending.reduce((n, q) => n + q.count, 0),
+                        o.affectedPending.length,
+                      )}
+                    </strong>
+                  </p>
+                  <ul className="affected">
+                    {o.affectedPending.map((q) => (
+                      <li key={q.text}>{F.affectedPendingLine(q.text, q.count)}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
         </>
       )}
       {kind === 'remove' && <p>{F.previewRemove(label, o.freedSpellings.length)}</p>}
@@ -513,6 +551,12 @@ export function FormsPage() {
         <h2 id="forms-questions-title">{F.questionsTitle}</h2>
         <p>{F.questionsText}</p>
         <p className="muted">{F.questionsNote}</p>
+        {state.clarification !== null &&
+          Object.keys(state.clarification.pendingMandateParties).length > 0 && (
+            <p data-testid="forms-pending">
+              {F.pendingLine(Object.keys(state.clarification.pendingMandateParties).length)}
+            </p>
+          )}
         {state.clarification === null ? (
           <p data-testid="forms-questions-none">{F.questionsNone}</p>
         ) : questions.length === 0 ? (

@@ -70,3 +70,20 @@ gwg entscheidet nichts rechtlich: Die Einordnung einer eigenen Rechtsform, jede 
 - Die Datei heißt `gwg-pruefziele-<Datum>.gwg.json` und trägt den Hinweis „UNVERSCHLÜSSELT“ (auch auf der Seite). Sie enthält Namen und Geburtsdaten: nach dem Test löschen.
 - Erika steht unter „Nur ignoriert“ mit dem Satz „Wird nicht geprüft, weil alle Beziehungen als nicht relevant entschieden sind“ und der Regel dahinter.
 - Vor dem Entfernen der Regel steht „1 Beziehung wird wieder offen“ und „Erika Beispiel wird wieder geprüft“; danach ist die Beziehung offen und Erika nicht mehr „nur ignoriert“.
+
+## MT-27: Import nur mit Mandanten-Datei (Runde 32)
+
+**Schritte:**
+
+1. Nach einem Import mit Personen-Datei eine Mandanten-Datei mit einem NEUEN Mandat und einem Mandat mit unbekannter Rechtsform importieren, OHNE Personen-Datei (Vorschau lesen, übernehmen).
+2. „Klären › Rechtsformen“, „Klären › Offene Fälle“ und „Klären › Prüfziele“ ansehen.
+3. Die Frage der Rechtsform beantworten (neue Form) und dieselbe Datei noch einmal importieren.
+
+**Erwartet:**
+
+- Die Vorschau sagt „N neue Mandate haben noch KEINE Beziehungsdaten“ (mit Nummer und Name), dass sie als Mandant geprüft werden und ihre Gesellschafter fehlen, und zählt die abgelehnte Nummer.
+- Rechtsformen zeigt die Frage und „1 Mandat wartet auf eine Antwort“, KEINEN Satz „noch keine Beziehungen gespeichert“.
+- Offene Fälle zeigt „Nicht gelesen“ mit „abgelehnt: unbekannte Rechtsform …“.
+- Prüfziele: das neue Mandat steht bestätigt mit dem Hinweis „Mandat ohne Beziehungsdaten“, das wartende Mandat vorläufig. Beendete Mandate und ihre Beteiligten bleiben Prüfziel mit dem Hinweis „Mandat beendet“.
+- Nach Antwort und neuem Import: Frage, wartendes Mandat und offener Fall sind weg, das Mandat ist gespeichert.
+- Änderung einer eigenen Form mit anderen Prüfpflichten: die Vorschau nennt neben den Mandaten auch „Gesellschaften in den gespeicherten Beziehungen mit dieser Form“ und „Wartende Mandate“, getrennt.

@@ -594,7 +594,7 @@ function makeQuestions() {
 }
 
 /** Party identity of a mandate itself (SIMPLIFICATION, see `ImportResult.parties`). */
-function mandateIdentity(m: Mandate): PartyIdentity {
+export function mandateIdentity(m: Mandate): PartyIdentity {
   return PERSON_LIKE_LEGAL_FORMS.includes(m.legalForm)
     ? { surname: m.name, firstname: '', birth: null }
     : { kind: 'gesellschaft', name: m.name, legalForm: m.legalForm, registerNumber: null };

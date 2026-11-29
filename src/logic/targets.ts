@@ -1,9 +1,9 @@
 import { clarifyState } from './clarifyActions.ts';
 import type { Clarification } from './clarification.ts';
-import { MAX_CHAIN_DEPTH, MAX_SCREENING_FILE_CHARS, SCREENING_ORIGIN_SAMPLE } from './config.ts';
+import { MAX_SCREENING_FILE_CHARS } from './config.ts';
+import { identityName, originLookup, type TargetOrigin } from './origin.ts';
 import { fail, ok, type DateKey, type Result } from './model.ts';
-import type { PartyIdentity, PartyKey } from './relations.ts';
-import type { ClarificationSnapshot } from './snapshot.ts';
+import type { PartyKey } from './relations.ts';
 import type { AppState } from './store.ts';
 import { isDateKey } from './time.ts';
 
@@ -16,62 +16,14 @@ import { isDateKey } from './time.ts';
 export const SCREENING_FILE_FORMAT = 'gwg-screening-targets';
 export const SCREENING_FILE_VERSION = 1;
 
+export { identityName, originLookup, type TargetOrigin };
+
 export const SCREENING_FILE_NOTICE =
   'UNVERSCHLÜSSELTE Liste der Beteiligten für die Sanktionsprüfung (enthält Namen, Geburtsdaten und Mandantennummern). Das Tool verschlüsselt diese Datei nicht; Ablage, Zugriff und Löschung sind Aufgabe des nachgelagerten Prozesses. gwg entscheidet nichts rechtlich: die Liste sagt nur, wen die Prüfung nach dem heutigen Stand der Klärung umfassen soll.';
 
 /** `gwg-pruefziele-<date>.gwg.json`; `*.gwg.json` is blocked in .gitignore. */
 export const screeningFileName = (createdOn: DateKey): string =>
   `gwg-pruefziele-${createdOn}.gwg.json`;
-
-export interface TargetOrigin {
-  /** Mandate numbers the party stands for or hangs on (over the relations), sorted, at most `SCREENING_ORIGIN_SAMPLE`. */
-  mandates: string[];
-  /** All of them. */
-  mandateCount: number;
-  /** The party IS a mandate itself (accepted or pending). */
-  isMandate: boolean;
-}
-
-/** Origin lookup over a snapshot: built once, then one call per party (walks up the relations like `naturalPersonsBehind`, bounded by `MAX_CHAIN_DEPTH`). */
-export function originLookup(snapshot: ClarificationSnapshot): (key: PartyKey) => TargetOrigin {
-  const up = new Map<PartyKey, PartyKey[]>();
-  for (const r of snapshot.relations) {
-    const l = up.get(r.from);
-    if (l) l.push(r.to);
-    else up.set(r.from, [r.to]);
-  }
-  const mandatesOf = new Map<PartyKey, string[]>();
-  for (const map of [snapshot.mandateParties, snapshot.pendingMandateParties])
-    for (const id of Object.keys(map)) {
-      const key = map[id] as PartyKey;
-      const l = mandatesOf.get(key);
-      if (l) l.push(id);
-      else mandatesOf.set(key, [id]);
-    }
-  return (key) => {
-    const out = new Set<string>();
-    const seen = new Set<PartyKey>([key]);
-    let level: PartyKey[] = [key];
-    for (let depth = 0; depth <= MAX_CHAIN_DEPTH && level.length > 0; depth++) {
-      const next: PartyKey[] = [];
-      for (const k of level) {
-        for (const m of mandatesOf.get(k) ?? []) out.add(m);
-        for (const t of up.get(k) ?? []) {
-          if (seen.has(t)) continue;
-          seen.add(t);
-          next.push(t);
-        }
-      }
-      level = next;
-    }
-    const all = [...out].sort();
-    return {
-      mandates: all.slice(0, SCREENING_ORIGIN_SAMPLE),
-      mandateCount: all.length,
-      isMandate: mandatesOf.has(key),
-    };
-  };
-}
 
 export interface ScreeningFileTarget {
   name: string;
@@ -82,6 +34,12 @@ export interface ScreeningFileTarget {
   mandates: string[];
   mandateCount: number;
   isMandate: boolean;
+  /** Round 32: the party is no longer in the last import (still screened, provisional) since this day; null = it is in the import. */
+  notInImportSince: DateKey | null;
+  /** Round 32: a stored mandate the stored relations know nothing about: screened as a client, its shareholders/representatives are missing. */
+  mandateWithoutRelationData: boolean;
+  /** Round 32: every mandate it hangs on is ended (inactive); it stays screened on purpose. */
+  onlyEndedMandates: boolean;
 }
 
 export interface ScreeningFileData {
@@ -95,6 +53,7 @@ export interface ScreeningFileData {
     targets: number;
     confirmed: number;
     provisional: number;
+    notInImport: number;
     notScreened: number;
     onlyIgnored: number;
   };
@@ -115,9 +74,6 @@ export interface ScreeningFile {
   data: ScreeningFileData;
 }
 
-export const identityName = (p: PartyIdentity): string =>
-  p.kind === 'gesellschaft' ? p.name : `${p.firstname} ${p.surname}`.trim();
-
 /**
  * The export of the screening targets of the stored state (`clarifyState`): every target with name, kind, birth date (persons), status
  * ('bestaetigt' / 'vorlaeufig'), the open reasons that make it provisional and its mandates; the parties that cannot be screened; the
@@ -129,7 +85,9 @@ export function screeningTargetsReport(state: AppState, createdOn: DateKey): Res
   const snap = state?.clarification;
   if (!snap) return fail('bad-response');
   const c = clarifyState(state) as Clarification;
-  const origin = originLookup(snap);
+  const origin = originLookup(snap, state.mandates);
+  const droppedSince = new Map(snap.dropped.map((d) => [d.key, d.since]));
+  const noData = new Set(c.extras.noRelationData);
   const name = (k: PartyKey): string => {
     const id = Object.hasOwn(snap.parties, k) ? snap.parties[k] : undefined;
     return id ? identityName(id) : k;
@@ -145,6 +103,9 @@ export function screeningTargetsReport(state: AppState, createdOn: DateKey): Res
       mandates: o.mandates,
       mandateCount: o.mandateCount,
       isMandate: o.isMandate,
+      notInImportSince: c.extras.dropped.includes(t.key) ? (droppedSince.get(t.key) ?? null) : null,
+      mandateWithoutRelationData: noData.has(t.key),
+      onlyEndedMandates: o.mandateCount > 0 && o.endedCount === o.mandateCount,
     };
   });
   const data: ScreeningFileData = {
@@ -158,6 +119,7 @@ export function screeningTargetsReport(state: AppState, createdOn: DateKey): Res
       targets: targets.length,
       confirmed: targets.filter((t) => t.status === 'bestaetigt').length,
       provisional: targets.filter((t) => t.status === 'vorlaeufig').length,
+      notInImport: targets.filter((t) => t.notInImportSince !== null).length,
       notScreened: c.screening.notScreened.length,
       onlyIgnored: c.onlyIgnored.length,
     },

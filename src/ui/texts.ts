@@ -505,7 +505,30 @@ export const IMPORT_UI = {
   ) =>
     `Danach offen: ${open}${before === null ? '' : ` (vorher ${before})`}; veraltete Entscheidungen: ${stale}${staleBefore === null ? '' : ` (vorher ${staleBefore})`}. Gespeicherte Entscheidungen und Regeln werden gegen den neuen Stand geprüft (Fingerabdruck, Umfeld).`,
   relationsKept:
-    'Keine Personen-Datei gewählt: Die bisher gespeicherten Beziehungen bleiben unverändert.',
+    'Keine Personen-Datei gewählt: Die bisher gespeicherten Beziehungen bleiben unverändert. Rechtsformen-Fragen, wartende Mandate und abgelehnte Zeilen werden aus diesem Import aktualisiert.',
+  newNoRelationsTitle: (n: number) =>
+    `${n} ${n === 1 ? 'neues Mandat hat' : 'neue Mandate haben'} noch KEINE Beziehungsdaten`,
+  newNoRelationsText:
+    'Sie werden als Mandant geprüft; ihre Gesellschafter und Vertreter fehlen bis zum Import mit Personen-Datei.',
+  goneTitle: (n: number) => `Nicht mehr im Import: ${n}`,
+  goneWarn:
+    'Diese Beteiligten werden weiter geprüft, bis Sie bestätigen, dass sie ausgeschieden sind (Klären › Prüfziele, „Als ausgeschieden bestätigen“).',
+  goneLine: (name: string, kind: string, mandates: string[], relations: string) =>
+    `${name} (${kind})${mandates.length > 0 ? `, Mandat ${mandates.slice(0, 5).join(', ')}${mandates.length > 5 ? ' …' : ''}` : ''}${relations === '' ? '' : `, bisher: ${relations}`}`,
+  goneRelation: (kind: string, other: string, outgoing: boolean) =>
+    outgoing ? `${kind} bei ${other}` : `${other} als ${kind}`,
+  appearedTitle: (n: number) => `Neu im Import: ${n}`,
+  reappearedTitle: (n: number) =>
+    `Wieder im Import (waren als „nicht mehr im Import“ vermerkt): ${n}`,
+  staleTitle: (n: number) => `Entscheidungen, die dadurch veralten: ${n}`,
+  staleLine: (kind: string, from: string, to: string) => `„${kind}“: ${from} → ${to}`,
+  personKind: 'Person',
+  companyKind: 'Gesellschaft',
+  groupRejectedNew: 'Abgelehnt, nicht gespeichert (als offener Fall vermerkt)',
+  doneRelationsUpdated: 'Fragen und abgelehnte Zeilen aktualisiert',
+  doneRelationsUpdatedText:
+    'Rechtsformen-Fragen und wartende Mandate stehen unter Klären › Rechtsformen, abgelehnte Nummern unter Klären › Offene Fälle.',
+  doneGone: 'nicht mehr im Import (bleiben Prüfziel)',
   doneRelations: 'Beziehungen ersetzt',
   doneRelationsText: 'Die Beziehungen stehen jetzt unter Klären › Beziehungen zur Klärung.',
   scopeTitle: 'Enthält diese Datei ALLE Mandanten oder nur aktive?',
@@ -535,6 +558,8 @@ export const IMPORT_UI = {
     vanished: 'Bleiben gespeichert (Aufbewahrungsfristen). Es wird ein offener Fall vermerkt.',
     notInScope: 'Bleiben unverändert gespeichert.',
     notRead: 'Bleiben unverändert gespeichert. Die Quelle klären.',
+    rejectedNew:
+      'Diese Nummern kamen im Import nur in einer abgelehnten Zeile vor und sind nicht gespeichert. Sie werden als offener Fall vermerkt und lösen sich, sobald eine spätere Datei die Nummer als gültiges Mandat enthält.',
     unconfirmed: 'Ob sie verschwunden sind, ist unbekannt. Es bleibt alles gespeichert.',
     invalid: 'Der gespeicherte Stand bleibt; der Vorschlag wird als offener Fall vermerkt.',
     conflicts: 'Solange eine Nummer mehrfach vorkommt, kann der Import nicht übernommen werden.',
@@ -1385,9 +1410,20 @@ export const FORMS_UI = {
   questionsText:
     'Diese Rechtsformen hat der Import nicht erkannt. Die zugehörigen Mandatszeilen wurden abgelehnt. Ordnen Sie den Text einer vorhandenen Form als Schreibweise zu oder legen Sie eine neue Form an.',
   questionsNote:
-    'Die Fragen werden mit den Beziehungen gespeichert, also nur, wenn beim Import eine Personen-Datei gewählt war. Fehlt hier eine Frage, ergänzen Sie die Schreibweise von Hand (Knopf „Schreibweise ergänzen“ bei der passenden Form), den Text sehen Sie auf der Import-Seite.',
-  questionsEmpty: 'Der letzte Import mit Personen-Datei hatte keine unbekannten Rechtsformen.',
-  questionsNone: 'Es sind noch keine Beziehungen gespeichert, daher gibt es keine Fragen.',
+    'Die Fragen stammen aus dem letzten gespeicherten Import (mit oder ohne Personen-Datei). Fehlt hier eine Frage, ergänzen Sie die Schreibweise von Hand (Knopf „Schreibweise ergänzen“ bei der passenden Form), den Text sehen Sie auf der Import-Seite.',
+  questionsEmpty: 'Der letzte gespeicherte Import hatte keine unbekannten Rechtsformen.',
+  questionsNone:
+    'Es ist noch kein Import gespeichert (Mandanten › Import), daher gibt es keine Fragen.',
+  pendingLine: (n: number) =>
+    `${n} ${n === 1 ? 'Mandat wartet' : 'Mandate warten'} auf eine Antwort (nicht gespeichert, aber als Beteiligte schon vorläufig geprüft).`,
+  affectedPartiesTitle: (n: number) =>
+    `Gesellschaften in den gespeicherten Beziehungen mit dieser Form (keine Mandate, ihre Prüfpflichten ändern sich ebenfalls): ${n}`,
+  affectedPartyLine: (name: string, register: string | null) =>
+    `${name}${register ? `, Register ${register}` : ''}`,
+  affectedPendingTitle: (mandates: number, questions: number) =>
+    `Wartende Mandate (noch nicht gespeichert), deren Rechtsform-Frage diese Form beantwortet: ${mandates} Mandate in ${questions} ${questions === 1 ? 'Frage' : 'Fragen'}. Sie kommen beim nächsten Import mit den neuen Pflichten.`,
+  affectedPendingLine: (text: string, count: number) =>
+    `„${text}“: ${count} ${count === 1 ? 'Datensatz' : 'Datensätze'}`,
   questionLine: (text: string, count: number) =>
     `„${text === '' ? '(keine Angabe)' : text}“: ${count} ${count === 1 ? 'Datensatz' : 'Datensätze'}`,
   questionExamples: (ids: readonly string[]) => `Mandate, zum Beispiel: ${ids.join(', ')}`,
@@ -1579,9 +1615,35 @@ export const TARGETS_UI = {
   title: 'Prüfziele der Sanktionsprüfung',
   intro:
     'Hier steht, wen die Sanktionsprüfung nach dem heutigen Stand der Klärung umfassen soll: Personen und Gesellschaften aus den gespeicherten Beziehungen und die Beteiligten der Mandate. Der Abgleich mit der Liste ist noch nicht gebaut; die Datei unten bereitet ihn vor.',
-  noSnapshotTitle: 'Noch keine Beziehungen gespeichert',
+  noSnapshotTitle: 'Noch nichts gespeichert',
   noSnapshot:
-    'Die Prüfziele ergeben sich aus den gespeicherten Beziehungen. Sie werden beim Import gespeichert, wenn neben der Mandanten-Datei eine Personen-Datei gewählt wird (Mandanten › Import).',
+    'Die Prüfziele ergeben sich aus den gespeicherten Mandaten und Beziehungen. Es sind noch keine Mandate gespeichert (Mandanten › Import); Beziehungen kommen mit einer Personen-Datei neben der Mandanten-Datei.',
+  extraReasons: {
+    'nicht-mehr-im-import': 'nicht mehr im Import (wird weiter geprüft)',
+  } as Record<string, string>,
+  droppedNote: (since: string) =>
+    `Nicht mehr im Import seit ${since}: wird weiter geprüft, bis Sie bestätigen, dass die Person oder Gesellschaft ausgeschieden ist.`,
+  droppedRelation: (kind: string, other: string, outgoing: boolean) =>
+    outgoing ? `${kind} bei ${other}` : `${other} als ${kind}`,
+  droppedBefore: (list: string) => `Bisherige Beziehungen: ${list}`,
+  noRelationNote:
+    'Mandat ohne Beziehungsdaten: wird als Mandant geprüft; Gesellschafter und Vertreter fehlen bis zum Import mit Personen-Datei.',
+  endedNote:
+    'Mandat beendet: wird weiter geprüft (Vorschlag der Kanzlei-Regel: im Zweifel zu viel prüfen, nie zu wenig).',
+  dropOpen: 'Als ausgeschieden bestätigen',
+  dropOpenLabel: (name: string) => `Als ausgeschieden bestätigen: ${name}`,
+  dropTitle: 'Als ausgeschieden bestätigen',
+  dropText: (name: string) =>
+    `${name} wird danach nicht mehr geprüft. Gespeicherte Entscheidungen zu den früheren Beziehungen bleiben als „veraltet“ stehen. Taucht die Person oder Gesellschaft in einem späteren Import wieder auf, wird sie wieder geprüft. Der Grund wird im Protokoll festgehalten.`,
+  dropReasonLabel: 'Begründung (mindestens 3 Buchstaben oder Ziffern, Pflicht)',
+  dropReasonInvalid: 'Die Begründung ist zu kurz oder enthält unzulässige Zeichen.',
+  dropDraftNote: 'Entwurf: geht beim Neuladen verloren.',
+  dropSave: 'Bestätigen und speichern',
+  dropSaving: 'Wird gespeichert …',
+  dropCancel: 'Abbrechen',
+  dropFailed: 'Nicht gespeichert',
+  dropSaved: (name: string, generation: number) =>
+    `${name} wird nicht mehr geprüft (als ausgeschieden bestätigt, Stand ${generation}).`,
   countsTitle: 'Zahlen',
   lists: {
     bestaetigt: 'Bestätigt',
@@ -1593,7 +1655,7 @@ export const TARGETS_UI = {
     bestaetigt:
       'Teil einer angenommenen Beziehung (Kernrolle oder „relevant“) oder Beteiligter eines Mandats: wird geprüft.',
     vorlaeufig:
-      'Bisher nur über offene Beziehungen bekannt (Klärung steht aus): wird vorsichtshalber trotzdem geprüft.',
+      'Bisher nur über offene Beziehungen bekannt (Klärung steht aus) oder nicht mehr im Import (Bestätigung steht aus): wird vorsichtshalber trotzdem geprüft.',
     'nicht-geprueft':
       'Kann nicht geprüft werden: keine Angaben gespeichert oder aus einer abgelehnten Zeile des Imports. Quelle korrigieren und neu importieren.',
     ignoriert: 'Wird nicht geprüft, weil alle Beziehungen als nicht relevant entschieden sind.',
