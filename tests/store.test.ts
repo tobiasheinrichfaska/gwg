@@ -1051,12 +1051,14 @@ describe('part "issues" (round 22)', () => {
     return s;
   };
 
-  it('is a sixth part and survives save/load and backup', async () => {
+  it('is a part of its own (the sixth) and survives save/load and backup', async () => {
     expect(PART_NAMES).toContain('issues');
     const s = withIssues(3);
     const store = new MemoryStore();
     value(await saveNow(store, s));
-    expect([...store.data.keys()].filter((k) => k.startsWith('state/g1/'))).toHaveLength(6);
+    expect([...store.data.keys()].filter((k) => k.startsWith('state/g1/'))).toHaveLength(
+      PART_NAMES.length,
+    );
     expect((await loaded(store)).state.issues).toEqual(s.issues);
     const back = value(await importBackup(value(await exportBackup(s))));
     expect(back.issues).toEqual(s.issues);
@@ -1115,6 +1117,7 @@ describe('part "issues" (round 22)', () => {
     value(await saveNow(store, s));
     const p = JSON.parse(store.data.get('state/current')!);
     store.data.delete('state/g1/issues');
+    store.data.delete('state/g1/clarification');
     p.current.parts = p.current.parts.slice(0, 5);
     store.data.set('state/current', JSON.stringify(p));
     const l = await loaded(store);
@@ -1129,6 +1132,7 @@ describe('part "issues" (round 22)', () => {
     // backup of the first layout: no 'issues' part, the checksum covers five parts
     const doc = JSON.parse(value(await exportBackup(s)));
     delete doc.parts.issues;
+    delete doc.parts.clarification;
     const lines = [BACKUP_FORMAT, '1', doc.createdOn];
     for (const n of PART_NAMES)
       if (n in doc.parts)

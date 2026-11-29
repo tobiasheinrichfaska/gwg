@@ -534,3 +534,69 @@ fieldset {
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
+
+/* ---- clarification list "Klären › Beziehungen" (round 30) */
+.rlist,
+.rgroups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rcard {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  list-style: none;
+}
+
+.rcard p {
+  margin: 4px 0;
+}
+
+.rcard-title {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.rcard[data-status='open'] {
+  border-left: 8px solid var(--warn-line);
+}
+
+.ractions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+
+.rpanel {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 2px solid var(--info-line);
+  border-radius: 8px;
+  background: var(--info-bg);
+}
+
+.rpanel h3,
+.rpanel h4 {
+  margin: 0.4em 0 0.3em;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+
+.clarify-open {
+  font-size: 1.25rem;
+  margin: 4px 0;
+}
+
+.page select {
+  max-width: 100%;
+}

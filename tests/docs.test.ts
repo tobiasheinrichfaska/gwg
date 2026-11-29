@@ -9,6 +9,15 @@ import {
   DUNNING_STEPS,
   LEGAL_FORMS,
   MAX_ACKNOWLEDGED,
+  MAX_CLARIFICATION_KEY_LENGTH,
+  MAX_CLARIFICATION_MANDATE_PARTIES,
+  MAX_CLARIFICATION_PARTIES,
+  MAX_CLARIFICATION_QUESTIONS,
+  MAX_CLARIFICATION_RELATIONS,
+  MAX_CLARIFICATION_UNSCREENED,
+  CLARIFY_PAGE_SIZE,
+  CLARIFY_ENTRY_KINDS,
+  PART_NAMES,
   EDIT_REASON_MIN_ALNUM,
   MAX_AUDIT_AFFECTED_SAMPLE,
   MAX_RISK_GROUP_ID_LENGTH,
@@ -410,7 +419,7 @@ describe('docs/data-model.html against the code', () => {
       'seenValid',
       'MergeIssue',
       '<code>MAX_ISSUES</code> = 100 000',
-      'sechs Teilen',
+      'sieben Teilen',
       '<code>issues</code> (JSON',
       'MERGE_SCOPES, DEFAULT_MERGE_SCOPE, MERGE_ISSUE_KINDS, MAX_ISSUES, MAX_ISSUE_TEXT',
       "scope: 'vollstaendig'",
@@ -481,5 +490,35 @@ describe('docs/data-model.html against the code', () => {
     expect(AUDIT_PERIOD).toEqual({ fromMonth: 11, fromDay: 1, toMonth: 11, toDay: 30 });
     expect(html).toContain('gwg versendet nichts');
     expect(html).toContain('nie selbst');
+  });
+  it('documents round 30: the stored relations, the actions and the entry kinds', () => {
+    const num = (n: number) => n.toLocaleString('de-DE').replace(/\u202f|\u00a0/g, ' ');
+    for (const [name, value] of Object.entries({
+      MAX_CLARIFICATION_PARTIES,
+      MAX_CLARIFICATION_RELATIONS,
+      MAX_CLARIFICATION_MANDATE_PARTIES,
+      MAX_CLARIFICATION_UNSCREENED,
+      MAX_CLARIFICATION_QUESTIONS,
+      MAX_CLARIFICATION_KEY_LENGTH,
+      CLARIFY_PAGE_SIZE,
+    }))
+      expect(html).toMatch(
+        new RegExp(`<td>${name}</td><td>${num(value).replace(' ', '[ \\u202f\\u00a0]?')}</td>`),
+      );
+    expect(PART_NAMES).toHaveLength(7);
+    for (const n of PART_NAMES) expect(html).toContain(`<code>${n}</code>`);
+    for (const k of [...CLARIFY_ENTRY_KINDS, 'relations-replaced'])
+      expect(html).toContain(`<tr><td>${k}</td>`);
+    for (const f of [
+      'snapshotOf',
+      'serializeClarification, parseClarification',
+      'clarifyState',
+      'applyClarifyAction',
+      'previewClarifyAction, clarifyEffect',
+      'previewSnapshotReplace, applyClarificationSnapshot',
+      'ClarificationSnapshot',
+      'notScreenedAnymore',
+    ])
+      expect(html).toContain(f);
   });
 });

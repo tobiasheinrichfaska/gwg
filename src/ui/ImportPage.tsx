@@ -26,9 +26,11 @@ import {
   fieldValueText,
   fileSizeProblem,
   importBlock,
+  importSnapshot,
   mergeCounts,
   previewMerge,
   rejectedPage,
+  relationsView,
   runImport,
   summarizeImport,
   type ApplyMode,
@@ -458,6 +460,8 @@ interface Done {
   mode: ApplyMode;
   info: SaveInfo;
   merge: MergeResult;
+  /** The stored relations were replaced in the same save. */
+  relations: boolean;
 }
 
 function DoneView({ done, onRestart }: { done: Done; onRestart: () => void }) {
@@ -493,6 +497,11 @@ function DoneView({ done, onRestart }: { done: Done; onRestart: () => void }) {
           </div>
         ))}
       </dl>
+      {done.relations && (
+        <p data-testid="done-relations">
+          {T.doneRelations}: {T.doneRelationsText}
+        </p>
+      )}
       <p>{T.doneLogged}</p>
       <p>{T.doneToList}</p>
       <button type="button" className="btn btn-primary" onClick={onRestart}>
@@ -556,6 +565,13 @@ export function ImportPage() {
     deferred !== null && deferred.key.every((v, i) => Object.is(v, deferredKey[i]));
   const run = heavy ? (deferredFresh ? deferred.run : null) : syncRun;
   const parsing = heavy && mandates !== null && !deferredFresh;
+  const relView = useMemo(
+    () =>
+      state && merge && run?.ok ? relationsView(state, run.value, controller.todayKey()) : null,
+    // computed once per preview: the numbers must not change while the user reads them
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [merge, run],
+  );
   if (!state) return null;
   const forms = effectiveLegalForms(state.legalFormBook);
 
@@ -604,9 +620,20 @@ export function ImportPage() {
     if (!merge || blocked) return;
     setApplying(true);
     setError(null);
-    const r = await applyImport(controller, merge, mode);
+    // the relations of a persons file are replaced in the same save (mandates, relations and log together, or nothing)
+    let snapshot = null;
+    if (mode === 'uebernehmen' && run?.ok) {
+      const sn = importSnapshot(run.value, controller.todayKey());
+      if (!sn.ok) {
+        setApplying(false);
+        setError(sn.reason);
+        return;
+      }
+      snapshot = sn.value;
+    }
+    const r = await applyImport(controller, merge, mode, snapshot);
     setApplying(false);
-    if (r.ok) setDone({ mode, info: r.value, merge });
+    if (r.ok) setDone({ mode, info: r.value, merge, relations: snapshot !== null });
     else setError(r.reason);
   };
 
@@ -790,6 +817,42 @@ export function ImportPage() {
                 </p>
               )}
               <MergeView merge={merge} forms={forms} />
+              {relView !== null && relView.kind === 'keep' && (
+                <p className="box box-info" data-testid="relations-keep">
+                  {T.relationsKept}
+                </p>
+              )}
+              {relView !== null && relView.kind === 'error' && (
+                <p role="alert" className="box box-error" data-testid="relations-error">
+                  {APPLY_ERROR_TEXTS[relView.reason] ?? IMPORT_REASON_TEXTS[relView.reason]}
+                </p>
+              )}
+              {relView !== null && relView.kind === 'replace' && (
+                <section className="box box-warn" data-testid="relations-replace">
+                  <p>
+                    <strong>
+                      {T.relationsReplace(
+                        relView.preview.after.relations,
+                        relView.preview.after.parties,
+                        relView.preview.before
+                          ? T.relationsBefore(
+                              relView.preview.before.relations,
+                              relView.preview.before.parties,
+                            )
+                          : T.relationsBeforeNone,
+                      )}
+                    </strong>
+                  </p>
+                  <p>
+                    {T.relationsAfterOpen(
+                      relView.preview.after.open,
+                      relView.preview.before?.open ?? null,
+                      relView.preview.after.stale,
+                      relView.preview.before?.stale ?? null,
+                    )}
+                  </p>
+                </section>
+              )}
               {error !== null && (
                 <p role="alert" className="box box-error" data-testid="apply-error">
                   <strong>{T.applyFailed}:</strong>{' '}
@@ -816,7 +879,13 @@ export function ImportPage() {
                   type="button"
                   className="btn btn-primary"
                   data-testid="apply-button"
-                  disabled={!confirmed || applying || blocked || merge.conflicts.length > 0}
+                  disabled={
+                    !confirmed ||
+                    applying ||
+                    blocked ||
+                    merge.conflicts.length > 0 ||
+                    relView?.kind === 'error'
+                  }
                   onClick={() => void apply('uebernehmen')}
                 >
                   {applying ? T.applying : T.applyButton}

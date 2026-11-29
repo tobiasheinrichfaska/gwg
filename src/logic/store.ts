@@ -50,11 +50,16 @@ import {
   type RelevanceDecision,
   type WithdrawLog,
 } from './relations.ts';
+import {
+  parseClarification,
+  serializeClarification,
+  type ClarificationSnapshot,
+} from './snapshot.ts';
 import { isDateKey } from './time.ts';
 
 /*
  * Storage layer without any I/O of its own: the logic only knows the interface `DocumentStore`. An adapter (src/io)
- * puts it on `local-vault` blobs. The state is cut into six parts; a save writes all parts of a NEW generation under
+ * puts it on `local-vault` blobs. The state is cut into seven parts; a save writes all parts of a NEW generation under
  * their own keys first and only then the small pointer `state/current`, so a crash or an error at any write leaves the
  * old state readable. Every read goes through the strict parsers; there is no silent partial load.
  *
@@ -196,6 +201,8 @@ export interface AppState {
   logs: AuditLogEntry[];
   /** Open merge findings (part 'issues'; a stored state of an older version has none: loads as an empty list). */
   issues: MergeIssue[];
+  /** The stored relations of the last import with persons data (part 'clarification', round 30); null = none yet (also every older stored state). */
+  clarification: ClarificationSnapshot | null;
   /** Day of the last save (the caller says; "today" is always a parameter). */
   savedOn: DateKey;
   /** The generation this state was loaded from (0 = never saved). `saveState` writes the next one. */
@@ -209,6 +216,7 @@ export const emptyAppState = (savedOn: DateKey): AppState => ({
   riskGroups: DEFAULT_RISK_GROUPS.map((g) => ({ ...g })),
   logs: [],
   issues: [],
+  clarification: null,
   savedOn,
   generation: 0,
 });
@@ -220,14 +228,22 @@ export const PART_NAMES = [
   'risk-groups',
   'logs',
   'issues',
+  'clarification',
 ] as const;
 export type PartName = (typeof PART_NAMES)[number];
 export type StateParts = Record<PartName, string>;
 /**
  * Parts of the first storage layout (before 'issues' existed): a stored generation or a backup with exactly these five still
- * loads, with `issues` = []. Everything written now has all of `PART_NAMES`.
+ * loads, with `issues` = [] and `clarification` = null; with six (before 'clarification', round 30) it loads with `clarification` = null.
+ * Everything written now has all of `PART_NAMES`; an older reader cannot read it.
  */
-export const LEGACY_PART_NAMES = PART_NAMES.filter((n) => n !== 'issues');
+export const LEGACY_PART_NAMES = PART_NAMES.filter((n) => n !== 'issues' && n !== 'clarification');
+/** Part counts a stored generation may have (the layouts above are prefixes of `PART_NAMES`). */
+const LAYOUT_SIZES: readonly number[] = [
+  LEGACY_PART_NAMES.length,
+  LEGACY_PART_NAMES.length + 1,
+  PART_NAMES.length,
+];
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -582,8 +598,10 @@ export function parseParts(parts: Readonly<Record<string, unknown>>): Result<Par
     !LEGACY_PART_NAMES.every((n) => Object.hasOwn(parts, n))
   )
     return fail('bad-response');
+  if (Object.hasOwn(parts, 'clarification') && !Object.hasOwn(parts, 'issues'))
+    return fail('bad-response');
   for (const n of PART_NAMES) {
-    if (!Object.hasOwn(parts, n)) continue; // only 'issues' of an older layout
+    if (!Object.hasOwn(parts, n)) continue; // only 'issues' / 'clarification' of an older layout
     const t = parts[n];
     if (typeof t !== 'string') return fail('bad-response');
     if (t.length > MAX_STATE_PART_CHARS) return fail('too-large');
@@ -607,6 +625,12 @@ export function parseParts(parts: Readonly<Record<string, unknown>>): Result<Par
     if (!r.ok) return r;
     issues = r.value;
   }
+  let clarification: ClarificationSnapshot | null = null;
+  if (Object.hasOwn(parts, 'clarification')) {
+    const r = parseClarification(parts.clarification);
+    if (!r.ok) return r;
+    clarification = r.value;
+  }
   const { decisions, rules, acknowledged, acknowledgeLogs } = dec.value;
   return ok({
     mandates: mandates.value,
@@ -615,11 +639,12 @@ export function parseParts(parts: Readonly<Record<string, unknown>>): Result<Par
     riskGroups: groups.value,
     logs: logs.value,
     issues,
+    clarification,
   });
 }
 
 /**
- * The six part texts of a state. The texts are read back through `parseParts` before they are returned: a state that
+ * The seven part texts of a state. The texts are read back through `parseParts` before they are returned: a state that
  * could not be loaded again is refused here (with the code of the first problem) and never written.
  */
 export function serializeParts(state: AppState): Result<StateParts> {
@@ -672,6 +697,7 @@ export function serializeParts(state: AppState): Result<StateParts> {
           text: i.text,
         })),
       }),
+      clarification: serializeClarification(state.clarification),
     };
   } catch {
     // a null entry or a missing list: the caller handed over something that is not a state
@@ -724,11 +750,7 @@ function parseManifest(m: unknown): Manifest | null {
     return null;
   if (typeof savedOn !== 'string' || !isDateKey(savedOn)) return null;
   // the first layout had five parts (no 'issues'): still readable
-  if (
-    !Array.isArray(parts) ||
-    (parts.length !== PART_NAMES.length && parts.length !== LEGACY_PART_NAMES.length)
-  )
-    return null;
+  if (!Array.isArray(parts) || !LAYOUT_SIZES.includes(parts.length)) return null;
   const out: PartInfo[] = [];
   for (let i = 0; i < parts.length; i++) {
     const p: unknown = parts[i];
@@ -1056,7 +1078,7 @@ export function backupFileName(createdOn: DateKey): Result<string> {
 }
 
 /**
- * One JSON document {format, version, createdOn, notice, parts, checksum}: the six part texts as strings plus a SHA-256
+ * One JSON document {format, version, createdOn, notice, parts, checksum}: the seven part texts as strings plus a SHA-256
  * over their lengths and hashes. UNENCRYPTED by decision; the checksum detects damage, not manipulation. The state is
  * validated first (as for a save): a state that could not be read back is refused. Never throws.
  */
@@ -1241,6 +1263,8 @@ export interface StateDiff {
   logs: ListDiff;
   /** Open merge findings (key: number and kind). */
   issues: ListDiff;
+  /** Stored relations (round 30): relations, parties and the snapshot's own day and source. */
+  clarification: ListDiff;
   /** Nothing differs in any list (`savedOn` and `generation` do not count). */
   identical: boolean;
 }
@@ -1269,6 +1293,24 @@ function diffList<T>(a: readonly T[], b: readonly T[], keyOf: (t: T) => string):
   for (const k of left.keys()) if (!right.has(k)) out.removed++;
   return out;
 }
+
+const clarificationItems = (s: AppState): { key: string; value: unknown }[] => {
+  const c = s.clarification;
+  if (c === null) return [];
+  return [
+    { key: 'meta', value: [c.importedOn, c.source] },
+    ...Object.keys(c.parties).map((k) => ({ key: `p:${k}`, value: c.parties[k] })),
+    ...c.relations.map((r) => ({ key: `r:${JSON.stringify([r.from, r.to, r.kind])}`, value: r })),
+    ...Object.keys(c.mandateParties).map((k) => ({ key: `m:${k}`, value: c.mandateParties[k] })),
+    ...Object.keys(c.pendingMandateParties).map((k) => ({
+      key: `w:${k}`,
+      value: c.pendingMandateParties[k],
+    })),
+    ...c.ambiguous.map((k) => ({ key: `a:${k}`, value: k })),
+    ...c.legalFormQuestions.map((q) => ({ key: `q:${q.text}`, value: q })),
+    ...c.unscreened.map((u, i) => ({ key: `u:${i}`, value: u })),
+  ];
+};
 
 /**
  * What applying `imported` over `current` would change, as numbers per list (added = only in `imported`, removed = only
@@ -1306,6 +1348,11 @@ export function diffStates(current: AppState, imported: AppState): StateDiff {
     riskGroups: diffList(current.riskGroups, imported.riskGroups, (g) => g.id),
     logs: diffList(current.logs, imported.logs, whole),
     issues: diffList(current.issues, imported.issues, (i) => JSON.stringify([i.id, i.kind])),
+    clarification: diffList(
+      clarificationItems(current),
+      clarificationItems(imported),
+      (i) => i.key,
+    ),
   };
   const identical = Object.values(d).every((l) => l.added + l.removed + l.changed === 0);
   return { ...d, identical };

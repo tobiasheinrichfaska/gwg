@@ -135,6 +135,7 @@ export const BUILT_PAGES = [
   'risikogruppen',
   'aufgaben',
   'audit',
+  'beziehungen',
 ] as const;
 
 export type PlaceholderPageId = Exclude<keyof typeof NAV_TEXTS.pages, (typeof BUILT_PAGES)[number]>;
@@ -148,11 +149,6 @@ export interface PlaceholderText {
 
 /** The honest text of a page that does not exist yet: what it will be and what is already there behind it. */
 export const PLACEHOLDER_TEXTS: Readonly<Record<PlaceholderPageId, PlaceholderText>> = {
-  beziehungen: {
-    what: 'Hier entstehen die Klärung der Beziehungen zwischen Personen und Gesellschaften und die Sanktionsprüfung ihrer Beteiligten.',
-    leadsTo:
-      'Dahinter liegt die getestete Klärungslogik. Entscheidungen und Regeln werden noch nicht gespeichert; der Bildschirm fehlt.',
-  },
   rechtsformen: {
     what: 'Hier entsteht die Verwaltung eigener Rechtsformen und zusätzlicher Schreibweisen sowie die Beantwortung offener Rechtsform-Fragen des Imports.',
     leadsTo:
@@ -502,7 +498,22 @@ export const IMPORT_UI = {
   unscreenedText: (n: number) =>
     `${n} ${n === 1 ? 'Beteiligter' : 'Beteiligte'} aus abgelehnten Zeilen ${n === 1 ? 'wird' : 'werden'} noch nicht geprüft. Die Zeilen in der Quelle korrigieren und neu einlesen.`,
   personsInfo: (n: number) =>
-    `Personen-Datei: ${n} Beziehungen gelesen. Sie werden noch nicht gespeichert (Klärliste folgt); gespeichert werden nur die Mandate.`,
+    `Personen-Datei: ${n} Beziehungen gelesen. Beim Übernehmen ersetzen sie die gespeicherten Beziehungen (Klären › Beziehungen); Entscheidungen und Regeln bleiben erhalten.`,
+  relationsReplace: (n: number, parties: number, before: string) =>
+    `Beziehungen ersetzen: ${n} Beziehungen, ${parties} Beteiligte (vorher: ${before}).`,
+  relationsBeforeNone: 'keine gespeichert',
+  relationsBefore: (n: number, parties: number) => `${n} Beziehungen, ${parties} Beteiligte`,
+  relationsAfterOpen: (
+    open: number,
+    before: number | null,
+    stale: number,
+    staleBefore: number | null,
+  ) =>
+    `Danach offen: ${open}${before === null ? '' : ` (vorher ${before})`}; veraltete Entscheidungen: ${stale}${staleBefore === null ? '' : ` (vorher ${staleBefore})`}. Gespeicherte Entscheidungen und Regeln werden gegen den neuen Stand geprüft (Fingerabdruck, Umfeld).`,
+  relationsKept:
+    'Keine Personen-Datei gewählt: Die bisher gespeicherten Beziehungen bleiben unverändert.',
+  doneRelations: 'Beziehungen ersetzt',
+  doneRelationsText: 'Die Beziehungen stehen jetzt unter Klären › Beziehungen zur Klärung.',
   scopeTitle: 'Enthält diese Datei ALLE Mandanten oder nur aktive?',
   scopeOnlyActive: 'Nur aktive Mandanten (Standard, vorsichtig)',
   scopeOnlyActiveHelp:
@@ -1090,4 +1101,214 @@ export const AUDIT_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
   'stale-state': AUDIT_UI.staleState,
   'bad-date': 'Der Stichtag ist ungültig oder liegt nach heute.',
   'needs-confirmation': AUDIT_UI.pastNeedsConfirm,
+};
+
+/** "Klären › Beziehungen" (round 30): the clarification list of the stored relations. */
+export const CLARIFY_UI = {
+  title: 'Beziehungen klären',
+  openHeader: (n: number) => `Offen: ${n}`,
+  intro:
+    'Hier stehen die Beziehungen zwischen Personen und Gesellschaften aus dem letzten Import mit Personen-Datei. Beziehungen mit einer Kernrolle (Gesellschafter, gesetzlicher Vertreter, wirtschaftlich Berechtigter, Betriebsinhaber) gelten immer. Bei allen anderen Texten entscheiden Sie, ob die Beziehung für die Pflichten nach dem GwG eine Rolle spielt.',
+  warnNotRelevant:
+    '„Nicht relevant“ beendet die Sanktionsprüfung dieser Person AUS dieser Beziehung: Kommt die Person in keiner anderen Beziehung vor, wird sie nicht mehr geprüft. Die Entscheidung kann jederzeit zurückgenommen werden (Liste „Entschieden“ oder „Veraltete Entscheidungen“, Knopf „Entscheidung zurückziehen“). gwg entscheidet nichts rechtlich: Sie tragen die Entscheidung.',
+  noSnapshotTitle: 'Noch keine Beziehungen gespeichert',
+  noSnapshot:
+    'Beziehungen werden beim Import gespeichert, wenn neben der Mandanten-Datei eine Personen-Datei gewählt wird (Mandanten › Import).',
+  standLine: (date: string, source: string, relations: number, parties: number, age: number) =>
+    `Stand: Import vom ${date} (${source}, vor ${age} ${age === 1 ? 'Tag' : 'Tagen'}): ${relations} Beziehungen, ${parties} Beteiligte.`,
+  sources: { csv: 'CSV', worker: 'DATEV-Abruf' } as Record<string, string>,
+  countsTitle: 'Zahlen',
+  counts: {
+    open: 'Offen',
+    ignoredByDecision: 'Entschieden: nicht relevant',
+    ignoredByRule: 'Durch Regel ausgeblendet (quittiert)',
+    accepted: 'Angenommen (Kernrolle oder „relevant“)',
+    staleDecisions: 'Veraltete Entscheidungen',
+    rules: 'Regeln',
+    targets: 'Beteiligte in der Sanktionsprüfung',
+    notScreened: 'Beteiligte, die nicht geprüft werden können',
+    onlyIgnored: 'Beteiligte, die nicht mehr geprüft werden (nur „nicht relevant“)',
+  } as Record<string, string>,
+  reasonsTitle: 'Offen nach Grund',
+  reasons: {
+    'unbekannte-rolle': 'Unbekannter Beziehungstext: noch nicht entschieden',
+    veraltet: 'Veraltet: Person oder Text hat sich seit der Entscheidung geändert',
+    'umfeld-geaendert': 'Umfeld geändert: eine neue oder geänderte Beziehung der Person',
+    'umfeld-unbekannt': 'Umfeld unbekannt: Regeltreffer noch nicht quittiert',
+    'mehrdeutige-person': 'Mehrdeutige Person: ein Schlüssel für mehrere Personen',
+    'richtung-unklar': 'Richtung unklar: die Quelle sagt nicht, wer die Rolle hat',
+    unbestaetigt: 'Unbestätigt: „nicht relevant“ auf einen Vorsicht-Text ohne Bestätigung',
+    selbstbeziehung: 'Selbstbeziehung: eine Person steht in Beziehung zu sich selbst',
+    'unbekannte-person': 'Unbekannte Person: keine Angaben zur Person gespeichert',
+  } as Record<string, string>,
+  reasonHelp: {
+    'mehrdeutige-person':
+      'Die Quelle muss ergänzt werden (z. B. Geburtsdatum), dann neu importieren. Hier lässt sich nichts entscheiden.',
+    'richtung-unklar':
+      'Die Quelle muss korrigiert werden, dann neu importieren. Beide Beteiligte werden bis dahin vorläufig geprüft.',
+    selbstbeziehung: 'Die Quelle muss korrigiert werden. Hier lässt sich nichts entscheiden.',
+    'unbekannte-person': 'Die Quelle muss ergänzt werden, dann neu importieren.',
+  } as Record<string, string>,
+  groupsTitle: 'Regelvorschläge: gleiche Beziehungstexte',
+  groupsText:
+    'Viele Beziehungen tragen denselben Text (z. B. „Ehemann“). Eine Regel erklärt ALLE Beziehungen mit diesem Text für nicht relevant; beim Anlegen wird jeder Treffer einmal für sein heutiges Umfeld quittiert. Ändert sich das Umfeld einer Person später, öffnet sich ihr Treffer wieder.',
+  groupLine: (kind: string, count: number) => `„${kind}“: ${count} Beziehungen`,
+  groupCaution: 'Vorsicht-Text: könnte eine wichtige Rolle sein, Bestätigung nötig',
+  groupExamples: 'Beispiele',
+  groupRule: 'Regel für diesen Text …',
+  moreGroups: (n: number) => `Weitere ${n} Texte anzeigen`,
+  listsTitle: 'Beziehungen',
+  listLabel: 'Liste',
+  lists: {
+    offen: 'Offen',
+    entschieden: 'Entschieden: nicht relevant',
+    regel: 'Durch Regel ausgeblendet',
+    angenommen: 'Angenommen',
+  } as Record<string, string>,
+  reasonFilter: 'Grund',
+  reasonAll: 'Alle Gründe',
+  searchLabel: 'Suche (Name, Beziehungstext)',
+  count: (shown: number, total: number) =>
+    shown === total ? `${total} Beziehungen` : `${shown} von ${total} Beziehungen`,
+  empty: 'In dieser Liste steht nichts.',
+  emptyOpen: 'Nichts offen: alle gespeicherten Beziehungen sind geklärt.',
+  page: (p: number, n: number) => `Seite ${p} von ${n}`,
+  prev: 'Zurück',
+  next: 'Weiter',
+  cardTitle: (from: string, kind: string, to: string) => `${from} · ${kind} · ${to}`,
+  person: 'Person',
+  company: 'Gesellschaft',
+  unknownParty: 'ohne gespeicherte Angaben',
+  born: (d: string) => `geboren ${d}`,
+  mandatesOf: (ids: string[], total: number) =>
+    `Mandat${total === 1 ? '' : 'e'} ${ids.join(', ')}${total > ids.length ? ` und ${total - ids.length} weitere` : ''}`,
+  noMandate: 'ohne Mandat',
+  textLabel: 'Beziehungstext',
+  directionNote: (from: string, to: string) =>
+    `${from} hat die Rolle bei ${to} (Richtung der Quelle)`,
+  reasonLabel: 'Grund',
+  status: {
+    'ignored-decision': 'Entschieden: nicht relevant',
+    'ignored-rule': 'Durch Regel ausgeblendet',
+    'accepted-role': 'Kernrolle, gilt immer',
+    'accepted-decision': 'Als relevant entschieden',
+  } as Record<string, string>,
+  roleAs: (role: string) => `zählt als: ${role}`,
+  roles: {
+    betriebsinhaber: 'Betriebsinhaber',
+    gesellschafter: 'Gesellschafter',
+    'gesetzlicher-vertreter': 'Gesetzlicher Vertreter',
+    'wirtschaftlich-berechtigter': 'Wirtschaftlich Berechtigter',
+  } as Record<string, string>,
+  staleNext: 'Alte Entscheidung daneben',
+  staleNextLine: (kind: string, relevance: string, on: string) =>
+    `${relevance} vom ${on} für „${kind}“`,
+  relevance: { relevant: 'relevant', 'nicht-relevant': 'nicht relevant' } as Record<string, string>,
+  cautionNote: 'Vorsicht-Text: könnte eine wichtige Rolle sein.',
+  ruleNote: 'Für diesen Text gibt es eine Regel.',
+  actionRelevant: 'Relevant …',
+  actionNotRelevant: 'Nicht relevant …',
+  actionRule: 'Regel für diesen Beziehungstext …',
+  actionAcknowledge: 'Quittieren …',
+  actionWithdraw: 'Entscheidung zurückziehen …',
+  actionLabel: (action: string, title: string) => `${action} (${title})`,
+  panelTitle: {
+    relevant: 'Als relevant entscheiden',
+    'nicht-relevant': 'Als nicht relevant entscheiden',
+    rule: 'Regel für den Beziehungstext anlegen',
+    acknowledge: 'Regeltreffer quittieren',
+    withdraw: 'Entscheidung zurückziehen',
+  } as Record<string, string>,
+  panelText: {
+    relevant:
+      'Die Beziehung zählt dann wie die gewählte Rolle; die Beteiligten bleiben in der Sanktionsprüfung.',
+    'nicht-relevant':
+      'Die Beziehung wird für die Pflichten nicht berücksichtigt. Wird die Person dadurch in keiner Beziehung mehr gebraucht, ENDET ihre Sanktionsprüfung.',
+    rule: 'Alle Beziehungen mit diesem Text gelten als nicht relevant. Jeder Treffer wird jetzt einmal für sein heutiges Umfeld quittiert (Sammelprotokoll).',
+    acknowledge:
+      'Sie bestätigen: Der Treffer der Regel ist im heutigen Umfeld beider Beteiligten weiterhin nicht relevant.',
+    withdraw:
+      'Die Entscheidung wird aus dem Bestand genommen und im Protokoll festgehalten. Die Beziehung ist danach wieder offen (oder von einer Regel erfasst).',
+  } as Record<string, string>,
+  roleLabel: 'Rolle, als die die Beziehung zählt',
+  roleNone: 'Bitte wählen …',
+  confirmCaution:
+    'Ich bestätige: dieser Text kann eine wichtige Rolle sein, und ich habe das geprüft.',
+  confirmNeeded:
+    'Gesperrt, solange die Bestätigung fehlt: Der Text steht auf der Vorsichtliste (z. B. Prokurist, Bevollmächtigter) oder enthält eine Kernrolle.',
+  reasonInputLabel: 'Begründung (Pflicht, mindestens 3 Buchstaben oder Ziffern)',
+  reasonInvalid: 'Die Begründung fehlt oder ist ungültig.',
+  draftNote: 'Entwurf: geht beim Neuladen verloren',
+  previewTitle: 'Wirkung',
+  previewNone: 'Wirkung wird berechnet, sobald die Eingaben vollständig sind.',
+  previewRelations: (n: number) =>
+    `${n} ${n === 1 ? 'Beziehung wechselt' : 'Beziehungen wechseln'} die Liste.`,
+  previewOpen: (before: number, after: number) => `Offen: ${before} → ${after}`,
+  previewIgnored: (before: number, after: number) =>
+    `Nicht relevant (ausgeblendet): ${before} → ${after}`,
+  previewAck: (n: number) => `${n} Regeltreffer werden quittiert.`,
+  previewNotScreened: (name: string, kind: string) =>
+    `${kind === 'gesellschaft' ? 'Gesellschaft' : 'Person'} ${name} wird nicht mehr geprüft.`,
+  previewScreenedAgain: (name: string, kind: string) =>
+    `${kind === 'gesellschaft' ? 'Gesellschaft' : 'Person'} ${name} wird wieder geprüft.`,
+  previewMoreTargets: (n: number) => `… und ${n} weitere`,
+  previewNoScreenChange: 'Die Sanktionsprüfung ändert sich nicht.',
+  previewFailed: 'Die Wirkung lässt sich nicht berechnen',
+  save: 'Speichern',
+  saving: 'Wird gespeichert …',
+  cancel: 'Abbrechen',
+  failed: 'Nicht gespeichert',
+  savedTitle: 'Gespeichert',
+  savedText: (generation: number) =>
+    `Gespeichert (Generation ${generation}). Die Aktion steht im Protokoll.`,
+  savedKinds: {
+    relevant: 'Entscheidung „relevant“ gespeichert.',
+    'nicht-relevant': 'Entscheidung „nicht relevant“ gespeichert.',
+    rule: 'Regel gespeichert.',
+    acknowledge: 'Regeltreffer quittiert.',
+    withdraw: 'Entscheidung zurückgezogen.',
+  } as Record<string, string>,
+  savedAcks: (n: number) => `${n} Regeltreffer quittiert (Sammelprotokoll).`,
+  dismiss: 'Meldung schließen',
+  discardDrafts: 'Entwürfe verwerfen',
+  staleTitle: 'Veraltete Entscheidungen',
+  staleText:
+    'Diese Entscheidungen passen nicht mehr zu den gespeicherten Angaben (Person umbenannt, Text geändert, Person fehlt) oder ihr Umfeld hat sich geändert. Sie gelten nicht; die Beziehung ist offen. Sie lassen sich nur ausdrücklich zurückziehen.',
+  staleWhy: {
+    'person-fehlt': 'Person nicht mehr gespeichert',
+    geaendert: 'Name, Geburtsdatum oder Text geändert',
+    'umfeld-geaendert': 'Umfeld geändert',
+    'umfeld-unbekannt': 'Umfeld nie festgehalten',
+  } as Record<string, string>,
+  staleLine: (from: string, kind: string, to: string) => `${from} · ${kind} · ${to}`,
+  onlyIgnoredTitle: 'Nicht mehr geprüft',
+  onlyIgnoredText:
+    'Diese Beteiligten kommen nur noch in Beziehungen vor, die als „nicht relevant“ entschieden sind. Sie werden nicht auf Sanktionslisten geprüft.',
+  notScreenedTitle: 'Nicht prüfbar',
+  notScreenedText:
+    'Für diese Beteiligten fehlt der Name (keine Angaben gespeichert) oder sie stammen aus abgelehnten Zeilen des Imports. Sie lassen sich nicht prüfen: Quelle korrigieren und neu importieren.',
+  notScreenedLine: (name: string, why: string) => `${name}: ${why}`,
+  notScreenedWhy: {
+    'keine-identitaet': 'keine Angaben gespeichert',
+    'zeile-abgelehnt': 'aus abgelehnter Zeile des Imports',
+  } as Record<string, string>,
+  showMore: (n: number) => `Weitere ${n} anzeigen`,
+  noise:
+    'Hinweis: Das Umfeld zählt JEDE Beziehung einer Person. Bei Personen mit vielen Beziehungen (z. B. eine Holding) öffnet jede neue Beziehung alle ihre „nicht relevant“-Einträge wieder; das ist gewollt, kann die Liste aber füllen.',
+  ruleNoRemove:
+    'Eine Regel lässt sich in dieser Version nicht entfernen. Einzelne Treffer lassen sich über „Relevant …“ gesondert entscheiden.',
+  staleBannerLead: 'Der gespeicherte Stand hat sich geändert, seit die Maske geöffnet wurde.',
+} as const;
+
+/** Why an action of the clarification list was refused (falls back to the edit texts and `IMPORT_REASON_TEXTS`). */
+export const CLARIFY_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
+  'bad-decision':
+    'Diese Aktion ist für die Beziehung nicht möglich (Beziehung nicht mehr gespeichert, Richtung unklar, Person mehrdeutig, Kernrolle, keine Regel oder keine Entscheidung vorhanden).',
+  'needs-confirmation':
+    'Der Text steht auf der Vorsichtliste: Die ausdrückliche Bestätigung fehlt.',
+  'core-role-rule': 'Für einen Text, der eine Kernrolle ist, gibt es keine Regel.',
+  'duplicate-id': 'Für diesen Beziehungstext gibt es schon eine Regel.',
+  'bad-response': 'Es sind keine Beziehungen gespeichert.',
+  'too-large':
+    'Zu groß: Das Protokoll oder eine Liste (Entscheidungen, Regeln, Quittungen) ist voll. Es wurde nichts gespeichert.',
 };

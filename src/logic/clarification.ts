@@ -19,6 +19,21 @@ import {
  * acknowledgements come in as parameters (where they live, `local-vault`, is open).
  */
 
+/**
+ * What the clarification needs of an import result: the parties, relations and the lists around them. An `ImportResult` is one;
+ * so is the stored `ClarificationSnapshot` (round 30), which keeps exactly these fields, so the list works on the stored stand.
+ */
+export type ClarificationSource = Pick<
+  ImportResult,
+  | 'relations'
+  | 'parties'
+  | 'mandateParties'
+  | 'pendingMandateParties'
+  | 'ambiguous'
+  | 'unscreened'
+  | 'legalFormQuestions'
+>;
+
 /** What the user has decided so far (all optional: a first run has nothing). */
 export interface ClarificationStored {
   decisions?: readonly RelevanceDecision[];
@@ -46,7 +61,7 @@ export interface ClarificationInput {
 
 /** Input for `resolveRelations(relations, identities, decisions, rules, ambiguous, acknowledged)` from an import result. */
 export function clarificationInput(
-  result: ImportResult,
+  result: ClarificationSource,
   stored: ClarificationStored = {},
 ): ClarificationInput {
   return {
@@ -88,7 +103,7 @@ export interface Clarification {
  * to `screening.notScreened` as 'zeile-abgelehnt' with a synthetic key 'zeile:<source>:<line>:<n>': never silent.
  */
 export function clarify(
-  result: ImportResult,
+  result: ClarificationSource,
   stored: ClarificationStored = {},
   options: { maxDepth?: number } = {},
 ): Clarification {

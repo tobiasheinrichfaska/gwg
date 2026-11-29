@@ -437,6 +437,21 @@ export type MergeIssueKind = (typeof MERGE_ISSUE_KINDS)[number];
 export const MERGE_SCOPES = ['vollstaendig', 'nur-aktive'] as const;
 export type MergeScope = (typeof MERGE_SCOPES)[number];
 export const DEFAULT_MERGE_SCOPE: MergeScope = 'nur-aktive';
+/**
+ * Limits of the stored relation snapshot (`AppState.clarification`, round 30). The snapshot is what an import with persons file (or
+ * worker data) derived: parties, relations, ambiguous keys, legal form questions, parties of rejected rows. More than a limit =
+ * `too-large` (the import is not applied, nothing is cut). Starting proposals, sized so the part stays below `MAX_STATE_PART_CHARS`.
+ */
+export const MAX_CLARIFICATION_PARTIES = 300_000;
+export const MAX_CLARIFICATION_RELATIONS = 300_000;
+/** Mandate parties (accepted and pending mandates each). */
+export const MAX_CLARIFICATION_MANDATE_PARTIES = 50_000;
+export const MAX_CLARIFICATION_UNSCREENED = 100_000;
+export const MAX_CLARIFICATION_QUESTIONS = 20_000;
+/** Longest party key and relation text the snapshot reader accepts (characters); a key longer than `MAX_PERSON_KEY_LENGTH` cannot be decided on. */
+export const MAX_CLARIFICATION_KEY_LENGTH = 4_000;
+/** Relations shown per page of the clarification list. */
+export const CLARIFY_PAGE_SIZE = 20;
 /** Name of the exclusive lock (`DocumentStore.withExclusive`) around `saveState` and `startStore`. */
 export const STORE_LOCK_NAME = 'store';
 /** Longest single part of the stored state (characters); more = `too-large`. */

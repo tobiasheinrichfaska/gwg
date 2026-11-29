@@ -4,6 +4,7 @@
 import {
   IMPORT_SEPARATORS,
   MAX_IMPORT_BYTES,
+  applyClarificationSnapshot,
   applyMerge,
   detectSeparator,
   effectiveLegalForms,
@@ -12,9 +13,12 @@ import {
   legalFormSet,
   mergeImport,
   ok,
+  previewSnapshotReplace,
   recordMergeIssues,
   retentionDueFrom,
+  snapshotOf,
   type AppState,
+  type ClarificationSnapshot,
   type DateKey,
   type DatevMandateField,
   type ImportRejected,
@@ -29,6 +33,7 @@ import {
   type Result,
   type SaveInfo,
   type Separator,
+  type SnapshotReplacePreview,
 } from '../../logic/index.ts';
 import type { CheckedUpdater } from '../state/controller.ts';
 
@@ -394,15 +399,46 @@ export function changeViews(
 
 export type ApplyMode = 'uebernehmen' | 'befunde';
 
-/** The stored state after a merge, or the reason the merge cannot be applied to THIS state. */
+/**
+ * The relations an import would store (round 30): only when a persons file (or worker data) was read; without it the stored
+ * relations stay (null). 'too-large' when a limit of the snapshot is exceeded.
+ */
+export function importSnapshot(
+  run: ImportRun,
+  today: DateKey,
+): Result<ClarificationSnapshot | null> {
+  if (run.readAs.personen === null) return ok(null);
+  return snapshotOf(run.result, 'csv', today);
+}
+
+export type RelationsView =
+  | { kind: 'keep' }
+  | { kind: 'error'; reason: Reason }
+  | { kind: 'replace'; preview: SnapshotReplacePreview };
+
+/** What the import does to the stored relations: keeps them (no persons file), cannot store the new ones, or replaces them (numbers before and after). */
+export function relationsView(state: AppState, run: ImportRun, today: DateKey): RelationsView {
+  const sn = importSnapshot(run, today);
+  if (!sn.ok) return { kind: 'error', reason: sn.reason };
+  if (sn.value === null) return { kind: 'keep' };
+  return { kind: 'replace', preview: previewSnapshotReplace(state, sn.value) };
+}
+
+/**
+ * The stored state after a merge, or the reason the merge cannot be applied to THIS state. With a `snapshot` (an import with
+ * persons data) the stored relations are replaced in the SAME step: mandates, relations and log together, or nothing.
+ */
 export function applyToState(
   state: AppState,
   merge: MergeResult,
   mode: ApplyMode,
   today: DateKey,
+  snapshot: ClarificationSnapshot | null = null,
 ): Result<AppState> {
   if (mode === 'befunde') return recordMergeIssues(state, merge, today);
-  return applyMerge(state, merge, today);
+  const merged = applyMerge(state, merge, today);
+  if (!merged.ok || snapshot === null) return merged;
+  return applyClarificationSnapshot(merged.value, snapshot, today);
 }
 
 /** The part of the state container the import needs (`AppController` has it). */
@@ -415,14 +451,16 @@ export interface Committer {
  * Applies a preview and saves, through the one central save. The merge is applied to the state that is current when the save's
  * turn comes: a state that changed since the preview (another save of this tab, a reload) answers 'stale-state' and nothing is
  * saved. 'duplicate-id' (a number twice) is the answer of `applyMerge` for conflicts: mode 'befunde' stores only the findings.
+ * `snapshot` (round 30): the relations of an import with a persons file, replaced together with the mandates (mode 'uebernehmen' only).
  */
 export async function applyImport(
   committer: Committer,
   merge: MergeResult,
   mode: ApplyMode,
+  snapshot: ClarificationSnapshot | null = null,
 ): Promise<Result<SaveInfo>> {
   if (merge === null || typeof merge !== 'object') return fail('bad-response');
   const today = committer.todayKey();
-  const r = await committer.commitChecked((cur) => applyToState(cur, merge, mode, today));
+  const r = await committer.commitChecked((cur) => applyToState(cur, merge, mode, today, snapshot));
   return r.ok ? ok(r.value) : r;
 }

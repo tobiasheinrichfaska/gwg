@@ -2,11 +2,11 @@
 import { areaNode, distributor, type NavNode, type PageTable } from 'rad-navi';
 import { NAV_TEXTS as N } from './texts.ts';
 
-/** Every page but 'info', 'liste', 'import', 'risikogruppen', 'aufgaben' and 'audit' is `planned` (not built); rad-navi marks those pieces as planned for screen readers. */
+/** Every page but 'info', 'liste', 'import', 'beziehungen', 'risikogruppen', 'aufgaben' and 'audit' is `planned` (not built); rad-navi marks those pieces as planned for screen readers. */
 export const PAGES: PageTable = {
   liste: { name: N.pages.liste },
   import: { name: N.pages.import },
-  beziehungen: { name: N.pages.beziehungen, planned: true },
+  beziehungen: { name: N.pages.beziehungen },
   rechtsformen: { name: N.pages.rechtsformen, planned: true },
   offene: { name: N.pages.offene, planned: true },
   aufgaben: { name: N.pages.aufgaben },

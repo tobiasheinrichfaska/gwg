@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { VaultGate } from 'local-vault';
 import { WheelNav } from 'rad-navi';
 import { startStore } from '../io/vaultStore.ts';
+import { clearClarifyDrafts } from './clarifyDrafts.ts';
 import { clearDrafts } from './drafts.ts';
 import type { TabLockResult } from '../io/tabLock.ts';
 import { readLastPage, writeLastPage } from './lastPage.ts';
@@ -85,6 +86,7 @@ export function App() {
   const [gate, setGate] = useState(0);
   const lock = useCallback(() => {
     clearDrafts();
+    clearClarifyDrafts();
     void vault.close().then(() => setGate((g) => g + 1));
   }, []);
   return (

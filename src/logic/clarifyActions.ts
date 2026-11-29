@@ -1,0 +1,373 @@
+import { MAX_DECISIONS, MAX_KIND_RULES } from './config.ts';
+import { clarify, type Clarification } from './clarification.ts';
+import { PREVIEW_REASON, checkEditReason } from './edit.ts';
+import { fail, ok, type DateKey, type PersonRole, type Result } from './model.ts';
+import {
+  acknowledge,
+  acknowledgeMany,
+  appendAcknowledgeLog,
+  buildContextIndex,
+  coreRoleOf,
+  decide,
+  makeRule,
+  mergeAcknowledgements,
+  normalizeKind,
+  resolveRelations,
+  withdrawDecision,
+  type AcknowledgeLog,
+  type Relation,
+} from './relations.ts';
+import type { ClarificationSnapshot } from './snapshot.ts';
+import { isDateKey } from './time.ts';
+import {
+  appendAuditLogs,
+  logWithdraw,
+  recordEntry,
+  type AppState,
+  type AuditLogEntry,
+} from './store.ts';
+
+/**
+ * The actions of the clarification list on the STORED state (round 30): decide a relation, make a rule for a relation text,
+ * acknowledge a rule hit, withdraw a decision. Pure functions `AppState -> Result<AppState>` over the functions of `relations.ts`;
+ * each action needs a reason (`checkEditReason`), writes exactly ONE audit log entry (kinds 'decision-made', 'rule-made',
+ * 'acknowledged', 'decision-withdrawn', whole record canonical in `data.json`) and refuses 'too-large' without partial application
+ * when the log or a list is full. No save, no clock.
+ */
+
+/** The clarification of the stored state, or null when no relations are stored yet. */
+export function clarifyState(state: AppState): Clarification | null {
+  const s = state.clarification;
+  if (s === null || s === undefined) return null;
+  return clarify(s, {
+    decisions: state.decisions.decisions,
+    rules: state.decisions.rules,
+    acknowledged: state.decisions.acknowledged,
+  });
+}
+
+export type ClarifyAction =
+  | { kind: 'relevant'; relation: Relation; asRole: PersonRole }
+  | { kind: 'nicht-relevant'; relation: Relation; confirmed: boolean }
+  | { kind: 'rule'; text: string; confirmed: boolean }
+  | { kind: 'acknowledge'; relation: Relation }
+  | { kind: 'withdraw'; relation: Pick<Relation, 'from' | 'to' | 'kind'> };
+
+export const CLARIFY_ENTRY_KINDS = [
+  'decision-made',
+  'rule-made',
+  'acknowledged',
+  'decision-withdrawn',
+] as const;
+
+export interface ActionOutcome {
+  state: AppState;
+  entry: AuditLogEntry;
+  /** Acknowledgements made by the action (a rule: the first run for its text; 'acknowledge': 1). */
+  acknowledged: number;
+}
+
+const sameRelation = (a: Pick<Relation, 'from' | 'to' | 'kind'>, b: Relation) =>
+  a.from === b.from && a.to === b.to && a.kind === b.kind;
+
+/** A relation the user may decide on: stored, direction known, two different known parties, not ambiguous, not a core role. */
+function decidable(snap: ClarificationSnapshot, r: Relation): Relation | null {
+  const found = snap.relations.find((x) => sameRelation(x, r));
+  if (!found) return null;
+  if (found.directionUnclear === true || found.from === found.to) return null;
+  if (found.role !== null || coreRoleOf(found.kind) !== null) return null;
+  if (!Object.hasOwn(snap.parties, found.from) || !Object.hasOwn(snap.parties, found.to))
+    return null;
+  const amb = new Set(snap.ambiguous);
+  if (amb.has(found.from) || amb.has(found.to)) return null;
+  return found;
+}
+
+function finish(
+  state: AppState,
+  patch: Partial<AppState['decisions']>,
+  entry: Result<AuditLogEntry>,
+  acknowledged: number,
+): Result<ActionOutcome> {
+  if (!entry.ok) return entry;
+  const logs = appendAuditLogs(state.logs, [entry.value]);
+  if (!logs.ok) return logs;
+  const last = logs.value[logs.value.length - 1] as AuditLogEntry;
+  return ok({
+    state: { ...state, decisions: { ...state.decisions, ...patch }, logs: logs.value },
+    entry: last,
+    acknowledged,
+  });
+}
+
+/**
+ * Applies one action to the state (the relations come from `state.clarification`). Refusals: 'bad-response' (no stored relations
+ * or a state of the wrong shape), 'bad-date', 'bad-edit-reason', 'bad-decision' (relation not stored, not decidable, no rule for an
+ * acknowledgement, unknown decision), 'needs-confirmation' (caution text without confirmation), 'core-role-rule', 'duplicate-id'
+ * (a rule for this text exists), 'too-large' (decisions, rules, acknowledgements or log full).
+ */
+export function applyClarifyAction(
+  state: AppState,
+  action: ClarifyAction,
+  today: DateKey,
+  reason: string,
+): Result<ActionOutcome> {
+  const snap = state?.clarification;
+  if (!snap || !state.decisions) return fail('bad-response');
+  if (!isDateKey(today)) return fail('bad-date');
+  const why = checkEditReason(reason);
+  if (!why.ok) return why;
+  const text = why.value;
+  const d = state.decisions;
+
+  if (action.kind === 'relevant' || action.kind === 'nicht-relevant') {
+    const rel = decidable(snap, action.relation);
+    if (!rel) return fail('bad-decision');
+    const made =
+      action.kind === 'relevant'
+        ? decide(rel, 'relevant', action.asRole, today, text, snap.parties, undefined, false)
+        : decide(
+            rel,
+            'nicht-relevant',
+            undefined,
+            today,
+            text,
+            snap.parties,
+            undefined,
+            action.confirmed === true,
+            buildContextIndex(snap.relations),
+          );
+    if (!made.ok) return made;
+    const same = (x: { from: string; to: string; kind: string }) =>
+      x.from === made.value.from && x.to === made.value.to && x.kind === made.value.kind;
+    const replaced = d.decisions.find(same) ?? null;
+    const list = [...d.decisions.filter((x) => !same(x)), made.value];
+    if (list.length > MAX_DECISIONS) return fail('too-large');
+    return finish(
+      state,
+      { decisions: list },
+      recordEntry(
+        today,
+        'decision-made',
+        `Beziehung „${made.value.kind}“ entschieden: ${action.kind === 'relevant' ? 'relevant' : 'nicht relevant'}`,
+        { decision: made.value, replaced, reason: text },
+      ),
+      0,
+    );
+  }
+
+  if (action.kind === 'rule') {
+    if (typeof action.text !== 'string') return fail('bad-decision');
+    const rule = makeRule(action.text, today, text, action.confirmed === true);
+    if (!rule.ok) return rule;
+    if (d.rules.some((r) => r.kind === rule.value.kind)) return fail('duplicate-id');
+    if (d.rules.length >= MAX_KIND_RULES) return fail('too-large');
+    const rules = [...d.rules, rule.value];
+    // first run: every relation of this text that the rule now hides needs one acknowledgement of its environment
+    const after = resolveRelations(
+      snap.relations,
+      snap.parties,
+      d.decisions,
+      rules,
+      new Set(snap.ambiguous),
+      d.acknowledged,
+    );
+    const hits = after.open
+      .filter(
+        (o) =>
+          o.reason === 'umfeld-unbekannt' && normalizeKind(o.relation.kind) === rule.value.kind,
+      )
+      .map((o) => o.relation);
+    const many = acknowledgeMany(hits, buildContextIndex(snap.relations), today, text, rules);
+    if (!many.ok) return many;
+    const merged = mergeAcknowledgements(d.acknowledged, many.value.acknowledged);
+    if (!merged.ok) return merged;
+    let logs: AcknowledgeLog[] = d.acknowledgeLogs;
+    const count = many.value.log.count;
+    if (count > 0) {
+      const appended = appendAcknowledgeLog(d.acknowledgeLogs, many.value.log);
+      if (appended.ok) logs = appended.value;
+      else if (appended.reason !== 'duplicate-id') return appended;
+    }
+    return finish(
+      state,
+      { rules, acknowledged: merged.value, acknowledgeLogs: logs },
+      recordEntry(today, 'rule-made', `Regel für Beziehungstext „${rule.value.kind}“ angelegt`, {
+        rule: rule.value,
+        acknowledgeLog: count > 0 ? many.value.log : null,
+        skipped: many.value.skipped.length,
+        reason: text,
+      }),
+      count,
+    );
+  }
+
+  if (action.kind === 'acknowledge') {
+    const found = snap.relations.find((x) => sameRelation(x, action.relation));
+    if (!found) return fail('bad-decision');
+    const ack = acknowledge(found, buildContextIndex(snap.relations), today, text, d.rules);
+    if (!ack.ok) return ack;
+    const merged = mergeAcknowledgements(d.acknowledged, [ack.value]);
+    if (!merged.ok) return merged;
+    return finish(
+      state,
+      { acknowledged: merged.value },
+      recordEntry(today, 'acknowledged', `Regeltreffer „${ack.value.kind}“ quittiert`, {
+        acknowledgement: ack.value,
+      }),
+      1,
+    );
+  }
+
+  if (action.kind === 'withdraw') {
+    const w = withdrawDecision(d.decisions, action.relation, today, text);
+    if (!w.ok) return w;
+    return finish(state, { decisions: w.value.decisions }, logWithdraw(w.value.log), 0);
+  }
+  return fail('bad-decision');
+}
+
+/* ---------------------------------------------------------------- effect */
+
+export interface TargetRef {
+  key: string;
+  name: string;
+  kind: 'person' | 'gesellschaft';
+}
+
+export interface ClarifyEffect {
+  open: { before: number; after: number };
+  ignored: { before: number; after: number };
+  accepted: { before: number; after: number };
+  /** Decisions that no longer fit (`Resolved.stale`). */
+  stale: { before: number; after: number };
+  /** Relations that land in another list or open for another reason. */
+  changedRelations: number;
+  /** Parties that were sanctions-screening targets and are NOT any more ("Person X wird nicht mehr geprüft"). */
+  notScreenedAnymore: TargetRef[];
+  /** Parties that are screening targets now and were not before ("wird wieder geprüft"). */
+  screenedAgain: TargetRef[];
+  /** Acknowledgements the action makes. */
+  acknowledged: number;
+}
+
+const bucketOf = (c: Clarification): Map<Relation, string> => {
+  const m = new Map<Relation, string>();
+  for (const a of c.resolved.accepted) m.set(a.relation, `accepted:${a.by}`);
+  for (const i of c.resolved.ignored) m.set(i.relation, `ignored:${i.by}`);
+  for (const o of c.resolved.open) m.set(o.relation, `open:${o.reason}`);
+  return m;
+};
+
+/** What changes between two clarifications of the SAME relations (before and after an action). */
+export function clarifyEffect(
+  before: Clarification,
+  after: Clarification,
+  acknowledged = 0,
+): ClarifyEffect {
+  const b = bucketOf(before);
+  const a = bucketOf(after);
+  let changed = 0;
+  for (const [r, v] of b) if (a.get(r) !== v) changed++;
+  const ref = (t: Clarification['screening']['targets'][number]): TargetRef => ({
+    key: t.key,
+    name: t.name,
+    kind: t.kind,
+  });
+  const was = new Map(before.screening.targets.map((t) => [t.key, t]));
+  const now = new Map(after.screening.targets.map((t) => [t.key, t]));
+  return {
+    open: { before: before.resolved.open.length, after: after.resolved.open.length },
+    ignored: { before: before.resolved.ignored.length, after: after.resolved.ignored.length },
+    accepted: { before: before.resolved.accepted.length, after: after.resolved.accepted.length },
+    stale: { before: before.resolved.stale.length, after: after.resolved.stale.length },
+    changedRelations: changed,
+    notScreenedAnymore: [...was].filter(([k]) => !now.has(k)).map(([, t]) => ref(t)),
+    screenedAgain: [...now].filter(([k]) => !was.has(k)).map(([, t]) => ref(t)),
+    acknowledged,
+  };
+}
+
+/**
+ * The effect of an action without saving: applies it with a placeholder reason and compares the clarification before and after.
+ * Pass `before` (the clarification of `state`) to save one run. A refusal is returned as it is.
+ */
+export function previewClarifyAction(
+  state: AppState,
+  action: ClarifyAction,
+  today: DateKey,
+  before: Clarification | null = clarifyState(state),
+): Result<{ outcome: ActionOutcome; effect: ClarifyEffect }> {
+  if (before === null) return fail('bad-response');
+  const outcome = applyClarifyAction(state, action, today, PREVIEW_REASON);
+  if (!outcome.ok) return outcome;
+  const after = clarifyState(outcome.value.state);
+  if (after === null) return fail('bad-response');
+  return ok({
+    outcome: outcome.value,
+    effect: clarifyEffect(before, after, outcome.value.acknowledged),
+  });
+}
+
+/* ---------------------------------------------------------------- replacing the snapshot */
+
+export interface SnapshotReplacePreview {
+  before: { relations: number; parties: number; open: number; stale: number } | null;
+  after: { relations: number; parties: number; open: number; stale: number };
+}
+
+const standOf = (state: AppState) => {
+  const c = clarifyState(state);
+  return c === null
+    ? null
+    : {
+        relations: c.input.relations.length,
+        parties: Object.keys(c.input.identities).length,
+        open: c.resolved.open.length,
+        stale: c.resolved.stale.length,
+      };
+};
+
+/** What replacing the stored relations by `snapshot` does: numbers before and after (decisions and rules are checked against the new stand). */
+export function previewSnapshotReplace(
+  state: AppState,
+  snapshot: ClarificationSnapshot,
+): SnapshotReplacePreview {
+  return {
+    before: standOf(state),
+    after: standOf({ ...state, clarification: snapshot }) as NonNullable<
+      ReturnType<typeof standOf>
+    >,
+  };
+}
+
+/**
+ * Replaces the stored relations by `snapshot` (an import with persons data) and writes one log entry 'relations-replaced' (day,
+ * source, numbers before and after). Decisions, rules and acknowledgements stay. 'too-large' when the log is full (nothing changes).
+ * Meant to run in the same `commitChecked` step as `applyMerge`, so mandates, snapshot and log are stored together or not at all.
+ */
+export function applyClarificationSnapshot(
+  state: AppState,
+  snapshot: ClarificationSnapshot,
+  today: DateKey,
+): Result<AppState> {
+  if (!Array.isArray(state?.logs)) return fail('bad-response');
+  if (!isDateKey(today)) return fail('bad-date');
+  const before = state.clarification;
+  const entry: AuditLogEntry = {
+    at: today,
+    kind: 'relations-replaced',
+    text: `Beziehungen ersetzt: ${snapshot.relations.length} Beziehungen, ${Object.keys(snapshot.parties).length} Beteiligte`,
+    data: {
+      source: snapshot.source,
+      relations: snapshot.relations.length,
+      parties: Object.keys(snapshot.parties).length,
+      beforeRelations: before ? before.relations.length : 0,
+      beforeParties: before ? Object.keys(before.parties).length : 0,
+      beforeImportedOn: before ? before.importedOn : null,
+    },
+  };
+  const logs = appendAuditLogs(state.logs, [entry]);
+  if (!logs.ok) return logs;
+  return ok({ ...state, clarification: snapshot, logs: logs.value });
+}
