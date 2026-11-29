@@ -37,7 +37,7 @@ export const SANCTION_THRESHOLDS = { possible: 0.85, strong: 0.9 } as const;
 export const MAX_NAME_LENGTH = 200;
 export const MAX_NAME_TOKENS = 20;
 
-/** Legal forms and the review type each one gets. A plain GbR is a company (type C: representatives and beneficial owners are identified) but has no register entry, so no register lookup (Tobias 2026-11-23, to be confirmed with the chamber). */
+/** Legal forms and the review type each one gets. A plain GbR is a company (type C: representatives and beneficial owners are identified) but has no register entry, so no register lookup (Tobias 2026-11-23, to be confirmed with the chamber). eG, SE, GmbH & Co. KG and the non-registered association were added by decision of Tobias 2026-11-29; the non-registered association is classed like the plain GbR (type C, no register lookup). */
 export const LEGAL_FORMS: readonly LegalForm[] = [
   { key: 'natuerliche-person', label: 'Natürliche Person', checkType: 'A', registerLookup: false },
   {
@@ -57,6 +57,15 @@ export const LEGAL_FORMS: readonly LegalForm[] = [
   { key: 'gbr', label: 'GbR (nicht eingetragen)', checkType: 'C', registerLookup: false },
   { key: 'verein', label: 'Verein', checkType: 'C', registerLookup: true },
   { key: 'stiftung', label: 'Stiftung', checkType: 'C', registerLookup: true },
+  { key: 'eg', label: 'eG (Genossenschaft)', checkType: 'C', registerLookup: true },
+  { key: 'se', label: 'SE (Europäische Gesellschaft)', checkType: 'C', registerLookup: true },
+  { key: 'gmbh-co-kg', label: 'GmbH & Co. KG', checkType: 'C', registerLookup: true },
+  {
+    key: 'nicht-eingetragener-verein',
+    label: 'Nicht eingetragener Verein',
+    checkType: 'C',
+    registerLookup: false,
+  },
 ];
 
 /** Starting risk groups (a firm edits these). */
@@ -140,6 +149,17 @@ export const LEGAL_FORM_ALIASES: Readonly<Record<string, readonly string[]>> = {
   gbr: ['GbR', 'GbR (nicht eingetragen)', 'Gesellschaft bürgerlichen Rechts', 'BGB-Gesellschaft'],
   verein: ['Verein', 'e.V.', 'eV', 'Eingetragener Verein'],
   stiftung: ['Stiftung'],
+  eg: ['eG', 'e.G.', 'Genossenschaft', 'Eingetragene Genossenschaft'],
+  se: ['SE', 'Europäische Gesellschaft', 'Societas Europaea'],
+  // 'UG & Co. KG' is its own spelling on the same form (a UG as general partner is treated like a GmbH & Co. KG).
+  'gmbh-co-kg': ['GmbH & Co. KG', 'GmbH&Co.KG', 'GmbH u. Co. KG', 'GmbH und Co. KG', 'UG & Co. KG'],
+  // 'e.V.' stays with 'verein': the 'n.e.V.' spelling differs after normalization ('nev' vs 'ev').
+  'nicht-eingetragener-verein': [
+    'Nicht eingetragener Verein',
+    'Nichtrechtsfähiger Verein',
+    'nicht rechtsfähiger Verein',
+    'n.e.V.',
+  ],
 };
 
 /** The fixed role list and the spellings (DATEV names and abbreviations included) that map to each role. */

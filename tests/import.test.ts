@@ -195,6 +195,40 @@ describe('alias tables', () => {
       true,
     );
   });
+  it('resolves the spellings of the four forms added 2026-11-29', () => {
+    const cases: Record<string, string[]> = {
+      eg: ['eG', 'e.G.', 'Genossenschaft', 'Eingetragene Genossenschaft'],
+      se: ['SE', 'Europäische Gesellschaft', 'Societas Europaea'],
+      'gmbh-co-kg': [
+        'GmbH & Co. KG',
+        'GmbH&Co.KG',
+        'GmbH u. Co. KG',
+        'GmbH und Co. KG',
+        'UG & Co. KG',
+      ],
+      'nicht-eingetragener-verein': [
+        'Nicht eingetragener Verein',
+        'Nichtrechtsfähiger Verein',
+        'nicht rechtsfähiger Verein',
+        'n.e.V.',
+      ],
+    };
+    for (const [key, list] of Object.entries(cases)) {
+      for (const s of list) expect(legalFormKeyOf(s)).toBe(key);
+    }
+    expect(legalFormKeyOf('e.V.')).toBe('verein');
+    expect(legalFormKeyOf('KG')).toBe('kg');
+  });
+  it('no legal form spelling hits two forms', () => {
+    const seen = new Map<string, string>();
+    for (const f of LEGAL_FORMS) {
+      for (const s of [f.key, f.label, ...(LEGAL_FORM_ALIASES[f.key] ?? [])]) {
+        const n = s.normalize('NFC').toLowerCase().replace(/[\s.]/g, '');
+        expect(seen.get(n) ?? f.key).toBe(f.key);
+        seen.set(n, f.key);
+      }
+    }
+  });
   it('every role spelling finds its own role', () => {
     for (const [role, list] of Object.entries(PERSON_ROLE_ALIASES)) {
       for (const s of [role, ...list]) expect(personRoleOf(s)).toBe(role as PersonRole);
@@ -203,8 +237,9 @@ describe('alias tables', () => {
   it('is tolerant for case and blanks but does not guess', () => {
     expect(legalFormKeyOf('  g m b h ')).toBe('gmbh');
     expect(legalFormKeyOf('E. K.')).toBe('ek');
-    expect(legalFormKeyOf('GmbH & Co. KG')).toBeNull();
-    expect(legalFormKeyOf('eG')).toBeNull();
+    expect(legalFormKeyOf('GmbH & Co. KG')).toBe('gmbh-co-kg');
+    expect(legalFormKeyOf('eG')).toBe('eg');
+    expect(legalFormKeyOf('e.G.')).toBe('eg');
     expect(legalFormKeyOf('')).toBeNull();
     expect(legalFormKeyOf('constructor')).toBeNull();
     expect(personRoleOf('Kind')).toBeNull();
@@ -253,7 +288,7 @@ describe('mapMandateRow', () => {
       const r = mapMandateRow(row(over));
       return r.ok ? 'ok' : r.reason;
     };
-    expect(code({ Rechtsform: 'GmbH & Co. KG' })).toBe('unknown-legal-form');
+    expect(code({ Rechtsform: 'Stille Gesellschaft' })).toBe('unknown-legal-form');
     expect(code({ Rechtsform: '' })).toBe('unknown-legal-form');
     expect(code({ Status: 'vielleicht' })).toBe('bad-status');
     expect(code({ Status: '' })).toBe('bad-status');
@@ -384,7 +419,7 @@ describe('importMandates', () => {
     '10003;Alt UG;UG (haftungsbeschränkt);inaktiv;30.06.2020',
     '10004;Doppel AG;AG;aktiv;',
     '10004;Doppel AG neu;AG;aktiv;',
-    '10005;Seltsam;GmbH & Co. KG;aktiv;',
+    '10005;Seltsam;Stille Gesellschaft;aktiv;',
     '10006;Kurz;GmbH',
     '10007;Fehler GmbH;GmbH;aktiv;31.02.2024',
   ].join('\r\n');
@@ -460,7 +495,7 @@ describe('importMandates', () => {
 const data = (): FakeData => ({
   legalForms: [
     { id: 'lf1', name: 'GmbH' },
-    { id: 'lf2', name: 'GmbH & Co. KG' },
+    { id: 'lf2', name: 'Stille Gesellschaft' },
   ],
   clients: [
     { number: 10001, name: 'Muster GmbH', status: 'active', legal_person_id: 'a1' },
@@ -472,7 +507,12 @@ const data = (): FakeData => ({
       client_to: '2021-12-31',
       legal_person_id: 'a3',
     },
-    { number: '10004', name: 'Seltsam GmbH & Co. KG', status: 'active', legal_person_id: 'a4' },
+    {
+      number: '10004',
+      name: 'Seltsam Stille Gesellschaft',
+      status: 'active',
+      legal_person_id: 'a4',
+    },
   ],
   addressees: [
     { id: 'a1', current_legal_form_id: 'lf1' },

@@ -33,6 +33,16 @@ describe('legal forms', () => {
     expect(needsRegisterLookup('einzelunternehmen')).toBe(false);
     expect(needsRegisterLookup('unbekannt')).toBe(false);
   });
+  it('classes eG, SE, GmbH & Co. KG and the non-registered association as type C (Tobias 2026-11-29)', () => {
+    for (const k of ['eg', 'se', 'gmbh-co-kg', 'nicht-eingetragener-verein']) {
+      expect(checkTypeOf(k)).toBe('C');
+    }
+    expect(needsRegisterLookup('eg')).toBe(true);
+    expect(needsRegisterLookup('se')).toBe(true);
+    expect(needsRegisterLookup('gmbh-co-kg')).toBe(true);
+    expect(needsRegisterLookup('nicht-eingetragener-verein')).toBe(false);
+    expect(needsRegisterLookup('verein')).toBe(true);
+  });
   it('has unique keys', () => {
     expect(new Set(LEGAL_FORMS.map((f) => f.key)).size).toBe(LEGAL_FORMS.length);
   });

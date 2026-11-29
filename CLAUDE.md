@@ -122,9 +122,7 @@ session the model changes.
   NIE direkt mit `>=`/`<` vergleichen, nur über `classifyMatch`/`classifyMatchAny` (NaN = gelb); `normalizeName`
   kappt nicht. `checkMandate` (ohne `today`) akzeptiert `lastCheckOn`/`firstRequestOn` in der Zukunft, ebenso `endedOn` vor
   `lastCheckOn`; `auditExceptions` legt Mandate mit solchen Zukunftsdaten (nach `today`) sowie identifizierte Mandate
-  ohne berechenbaren Prüftermin in `invalid`. `DISCREPANCY_RECHECK_DAYS` hat noch keine Regel. `LEGAL_FORMS` kennt nur 13 Formen (eG, SE,
-  GmbH & Co. KG fehlen: rechtliche Einordnung offen, Entscheidung Tobias). PEP/H-04-Redundanz ungeprüft; nicht
-  eingetragener Verein ungeklärt.
+  ohne berechenbaren Prüftermin in `invalid`. `DISCREPANCY_RECHECK_DAYS` hat noch keine Regel. `LEGAL_FORMS` kennt 17 Formen (eG, SE, GmbH & Co. KG, nicht eingetragener Verein kamen am 2026-11-29 dazu: alle Typ C, die nicht eingetragenen Formen ohne Registerabruf; die Einordnung ist Tobias' Entscheidung vom 2026-11-29). Transparenzregister-Pflicht der nicht eingetragenen Formen (GbR, Verein) nach Sekundärquellen nicht gegeben, offen, siehe `gwg-privat/docs/privat/rechtspruefung.md`. PEP/H-04-Redundanz ungeprüft.
 - **Import (`src/logic/import.ts`), open points:** the logic is built and tested with invented data only; no screen
   and no `src/io` client yet. The CSV column names (`DEFAULT_MANDATE_COLUMNS`, `DEFAULT_PERSON_COLUMNS`) and the
   spelling tables (`LEGAL_FORM_ALIASES`, `PERSON_ROLE_ALIASES`) are a starting proposal until the real export
