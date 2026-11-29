@@ -1588,12 +1588,14 @@ export interface ScreeningTargets {
  * `classifyMatch(similarity, null, listBirth)`: without a birth date the result is never green by date, so a name at
  * or above the possible threshold is yellow at least. A party key that is `ambiguous` stands for several records but has
  * one identity: only that one is screened, the open relation tells the caller to clarify the rest.
+ * `options.alsoParties`: further parties that are screened although no relation touches them (a mandate without any
+ * relationship; the clarification input passes every party of the import), marked 'bestaetigt'.
  */
 export function screeningTargets(
   accepted: readonly AcceptedRelation[],
   open: readonly OpenRelation[],
   identities: Readonly<Record<PartyKey, PartyIdentity>>,
-  options: { maxDepth?: number } = {},
+  options: { maxDepth?: number; alsoParties?: readonly PartyKey[] } = {},
 ): ScreeningTargets {
   const maxDepth = options.maxDepth === undefined ? MAX_CHAIN_DEPTH : normDepth(options.maxDepth);
   const up = new Map<PartyKey, PartyKey[]>(); // from -> its `to` parties
@@ -1618,6 +1620,11 @@ export function screeningTargets(
       const set = reasons.get(k) ?? new Set<OpenReason>();
       reasons.set(k, set.add(o.reason));
     }
+  }
+  // parties that hang on no relation (a mandate without any relationship) are screened, too
+  for (const k of options.alsoParties ?? []) {
+    all.add(k);
+    confirmed.add(k);
   }
   const out: ScreeningTargets = { targets: [], notScreened: [] };
   for (const key of [...all].sort()) {

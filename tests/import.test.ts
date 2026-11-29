@@ -10,6 +10,7 @@ import {
   importMandates,
   legalFormKeyOf,
   mapMandateRow,
+  mapPartyRow,
   mapPersonRow,
   mapWorkerResponse,
   parseBirthLoose,
@@ -355,6 +356,35 @@ describe('mapPersonRow', () => {
   });
 });
 
+describe('mapPartyRow', () => {
+  const p = (over: Record<string, string> = {}) => ({
+    Mandantennummer: '10001',
+    Rolle: 'Ehefrau',
+    Name: 'Beispiel',
+    Vorname: 'Erika',
+    Geburtsdatum: '',
+    ...over,
+  });
+  it('keeps an unknown role as raw text with role null, a core role with its role', () => {
+    expect(value(mapPartyRow(p()))).toMatchObject({ roleText: 'Ehefrau', role: null });
+    expect(value(mapPartyRow(p({ Rolle: ' Geschäftsführer ' })))).toMatchObject({
+      roleText: 'Geschäftsführer',
+      role: 'gesetzlicher-vertreter',
+    });
+    expect(value(mapPartyRow(p({ Rolle: 'Geschaeftsfuehrer' })))).toMatchObject({
+      role: 'gesetzlicher-vertreter',
+    });
+  });
+  it('rejects an empty or unusable role text and keeps the other checks', () => {
+    expect(mapPartyRow(p({ Rolle: '' }))).toEqual({ ok: false, reason: 'bad-role' });
+    expect(mapPartyRow(p({ Rolle: '---' }))).toEqual({ ok: false, reason: 'bad-role' });
+    expect(mapPartyRow(p({ Rolle: 'a\u0001b' }))).toEqual({ ok: false, reason: 'bad-role' });
+    expect(mapPartyRow(p({ Rolle: 'x'.repeat(300) }))).toEqual({ ok: false, reason: 'bad-role' });
+    expect(mapPartyRow(p({ Name: '' }))).toEqual({ ok: false, reason: 'bad-id' });
+    expect(mapPartyRow(p({ Geburtsdatum: '80' }))).toEqual({ ok: false, reason: 'bad-date' });
+  });
+});
+
 describe('importMandates, limits and incomplete results', () => {
   const H = 'Mandantennummer;Name;Rechtsform;Status';
   it('limits the mandates CSV to MAX_IMPORT_ROWS, the persons CSV stays at the larger limit', () => {
@@ -445,10 +475,24 @@ describe('importMandates', () => {
     ]);
     expect(r.persons).toHaveLength(3);
     expect(r.persons[1]).toMatchObject({ role: 'gesetzlicher-vertreter', birth: '1980-03-05' });
+    // Round 16: the unknown role 'Kind' (line 7) is no longer rejected as 'bad-role', it is a relation
     expect(r.rejected.filter((x) => x.source === 'persons')).toEqual([
       { line: 5, reason: 'duplicate-id', source: 'persons' },
       { line: 6, reason: 'unknown-mandate', source: 'persons' },
-      { line: 7, reason: 'bad-role', source: 'persons' },
+    ]);
+    const kind = r.relations.find((x) => x.kind === 'Kind');
+    expect(kind).toMatchObject({ role: null, to: r.mandateParties['10001'] });
+    expect(r.parties[kind?.from ?? '']).toEqual({
+      surname: 'Klein',
+      firstname: 'Kim',
+      birth: '2010',
+    });
+    expect(r.persons.map((x) => x.surname)).not.toContain('Klein'); // `persons` holds core roles only
+  });
+  it('keeps the unknown legal form as a clarification question', () => {
+    const r = value(importMandates(mandates, { personsCsv: persons }));
+    expect(r.legalFormQuestions).toEqual([
+      { text: 'fantasia gesellschaft', count: 1, mandateIds: ['10005'] },
     ]);
   });
   it('accounts for every data row', () => {
@@ -457,7 +501,10 @@ describe('importMandates', () => {
     expect(
       r.mandates.length + dupRows + r.rejected.filter((x) => x.source === 'mandates').length,
     ).toBe(8);
-    expect(r.persons.length + r.rejected.filter((x) => x.source === 'persons').length).toBe(6);
+    const unknownRole = r.relations.filter((x) => x.role === null).length;
+    expect(
+      r.persons.length + unknownRole + r.rejected.filter((x) => x.source === 'persons').length,
+    ).toBe(6);
   });
   it('works with tab and explicit separators and a custom mapping', () => {
     const tsv = 'Nr\tFirma\tForm\tAktiv\n1\tMuster GmbH\tGmbH\tja';
@@ -520,7 +567,7 @@ const data = (): FakeData => ({
     { id: 'a4', current_legal_form_id: 'lf2' },
     { id: 'p1', current_surname: 'Beispiel', firstname: 'Erika', date_of_birth: '1980-03-05' },
     { id: 'p2', current_surname: 'Mustermann', firstname: 'Max', date_of_birth: '1975-11-30' },
-    { id: 'a9', current_legal_form_id: 'lf1' },
+    { id: 'a9', current_legal_form_id: 'lf1', name: 'Beteiligte GmbH' },
   ],
   relationships: [
     {
@@ -590,10 +637,184 @@ describe('worker interface v1 (test double, invented data)', () => {
   });
   it('reports what it cannot take over, with codes', async () => {
     const r = value(await run(data()));
+    // Round 16: a company as a party ('not-natural-person') and an unknown role ('bad-role') are relations now
+    expect(r.rejected).toEqual([{ line: 4, reason: 'unknown-legal-form', source: 'worker' }]);
+    expect(r.legalFormQuestions).toEqual([
+      { text: 'fantasia gesellschaft', count: 1, mandateIds: ['10004'] },
+    ]);
+  });
+  it('turns every relationship into a relation between parties, companies and unknown roles included', async () => {
+    const r = value(await run(data()));
+    const key = (id: string) => `datev:${id}`;
+    expect(r.relations).toEqual([
+      { from: key('p2'), to: key('a1'), kind: 'Gesellschafter', role: 'gesellschafter' },
+      { from: key('a9'), to: key('a1'), kind: 'Gesellschafter', role: 'gesellschafter' },
+      {
+        from: key('p2'),
+        to: key('a1'),
+        kind: 'Gesetzlicher Vertreter des Unternehmens',
+        role: 'gesetzlicher-vertreter',
+      },
+      { from: key('p1'), to: key('p2'), kind: 'Kind', role: null },
+    ]);
+    expect(r.parties[key('a9')]).toEqual({
+      kind: 'gesellschaft',
+      name: 'Beteiligte GmbH',
+      legalForm: 'gmbh',
+      registerNumber: null,
+    });
+    // the mandate itself is a party: a company, or a person for a natural person (SIMPLIFICATION: named like the addressee)
+    expect(r.parties[key('a1')]).toMatchObject({ kind: 'gesellschaft', name: 'Muster GmbH' });
+    expect(r.parties[key('p1')]).toEqual({
+      surname: 'Beispiel',
+      firstname: 'Erika',
+      birth: '1980-03-05',
+    });
+    expect(r.mandateParties).toEqual({
+      '10001': key('a1'),
+      '10002': key('p1'),
+      '10003': key('a3'),
+    });
+    expect(r.ambiguous).toEqual([]);
+  });
+  it('names a person-like mandate after the mandate when the addressee has no name', () => {
+    const r = value(
+      mapWorkerResponse({
+        legalForms: [{ id: 'lf', name: 'Einzelunternehmen' }],
+        failures: [],
+        clients: [{ number: '1', name: 'Muster Max', status: 'active', legal_person_id: 'x' }],
+        addressees: [{ id: 'x', current_legal_form_id: 'lf' }],
+        relationships: [],
+      }),
+    );
+    expect(r.parties['datev:x']).toEqual({ surname: 'Muster Max', firstname: '', birth: null });
+  });
+  it('reads the register number and the company name of a company addressee', () => {
+    const r = value(
+      mapWorkerResponse({
+        legalForms: [{ id: 'lf', name: 'GmbH' }],
+        failures: [],
+        clients: [{ number: '1', name: 'A GmbH', status: 'active', legal_person_id: 'a' }],
+        addressees: [
+          { id: 'a', current_legal_form_id: 'lf' },
+          {
+            id: 'h',
+            current_legal_form_id: 'lf',
+            detail: { registration_number: 'HRB 1', registered_company_name: 'Halter GmbH' },
+          },
+        ],
+        relationships: [
+          {
+            name: 'Gesellschafter',
+            has_addressee_id: 'a',
+            is_addressee_id: 'h',
+            has_addressee_type: 'legal_person',
+            is_addressee_type: 'legal_person',
+          },
+        ],
+      }),
+    );
+    expect(r.parties['datev:h']).toEqual({
+      kind: 'gesellschaft',
+      name: 'Halter GmbH',
+      legalForm: 'gmbh',
+      registerNumber: 'HRB 1',
+    });
+    expect(r.relations).toEqual([
+      { from: 'datev:h', to: 'datev:a', kind: 'Gesellschafter', role: 'gesellschafter' },
+    ]);
+  });
+  it('still rejects an empty relationship text and a company without a name', () => {
+    const base = {
+      legalForms: [{ id: 'lf', name: 'GmbH' }],
+      failures: [],
+      clients: [{ number: '1', name: 'A GmbH', status: 'active' as const, legal_person_id: 'a' }],
+    };
+    const r = value(
+      mapWorkerResponse({
+        ...base,
+        addressees: [
+          { id: 'a', current_legal_form_id: 'lf' },
+          { id: 'n', current_legal_form_id: 'lf' },
+          { id: 'p', current_surname: 'Muster', firstname: 'Max' },
+        ],
+        relationships: [
+          { name: '  ', has_addressee_id: 'a', is_addressee_id: 'p' },
+          { name: 'Gesellschafter', has_addressee_id: 'a', is_addressee_id: 'n' },
+        ],
+      }),
+    );
     expect(r.rejected).toEqual([
-      { line: 2, reason: 'not-natural-person', source: 'worker' },
-      { line: 4, reason: 'unknown-legal-form', source: 'worker' },
-      { line: 4, reason: 'bad-role', source: 'worker' },
+      { line: 1, reason: 'bad-role', source: 'worker' },
+      { line: 2, reason: 'bad-id', source: 'worker' },
+    ]);
+    expect(r.relations).toEqual([]);
+  });
+  it('takes a relationship that hangs on a mandate only through another company', () => {
+    const r = value(
+      mapWorkerResponse({
+        legalForms: [{ id: 'lf', name: 'GmbH' }],
+        failures: [],
+        clients: [{ number: '1', name: 'Holding GmbH', status: 'active', legal_person_id: 'h' }],
+        addressees: [
+          { id: 'h', current_legal_form_id: 'lf' },
+          { id: 'v', current_legal_form_id: 'lf', name: 'Verwaltungs GmbH' },
+          { id: 'e', current_surname: 'Beispiel', firstname: 'Erika' },
+          { id: 'z', current_surname: 'Fremd', firstname: 'Fritz' },
+        ],
+        relationships: [
+          {
+            name: 'Gesellschafter',
+            has_addressee_id: 'h',
+            is_addressee_id: 'v',
+            has_addressee_type: 'legal_person',
+            is_addressee_type: 'legal_person',
+          },
+          {
+            name: 'Gesellschafter',
+            has_addressee_id: 'v',
+            is_addressee_id: 'e',
+            has_addressee_type: 'legal_person',
+            is_addressee_type: 'natural_person',
+          },
+          {
+            name: 'Ehemann',
+            has_addressee_id: 'z',
+            is_addressee_id: 'z2',
+            has_addressee_type: 'natural_person',
+            is_addressee_type: 'natural_person',
+          },
+        ],
+      }),
+    );
+    expect(r.relations.map((x) => [x.from, x.to])).toEqual([
+      ['datev:v', 'datev:h'],
+      ['datev:e', 'datev:v'],
+    ]);
+    expect(r.rejected).toEqual([{ line: 3, reason: 'unknown-mandate', source: 'worker' }]);
+  });
+  it('does not guess the direction between two companies that are no client', () => {
+    const r = value(
+      mapWorkerResponse({
+        legalForms: [{ id: 'lf', name: 'GmbH' }],
+        failures: [],
+        clients: [{ number: '1', name: 'A GmbH', status: 'active', legal_person_id: 'a' }],
+        addressees: [
+          { id: 'a', current_legal_form_id: 'lf' },
+          { id: 'b', current_legal_form_id: 'lf', name: 'B GmbH' },
+          { id: 'c', current_legal_form_id: 'lf', name: 'C GmbH' },
+        ],
+        relationships: [
+          { name: 'Gesellschafter', has_addressee_id: 'a', is_addressee_id: 'b' },
+          { name: 'Gesellschafter', has_addressee_id: 'b', is_addressee_id: 'c' },
+          { name: 'Prokurist', has_addressee_id: 'b', is_addressee_id: 'c' },
+        ],
+      }),
+    );
+    expect(r.rejected).toEqual([{ line: 2, reason: 'ambiguous-relationship', source: 'worker' }]);
+    expect(r.relations.map((x) => [x.from, x.to, x.kind])).toEqual([
+      ['datev:b', 'datev:a', 'Gesellschafter'],
+      ['datev:b', 'datev:c', 'Prokurist'],
     ]);
   });
   it('does not take over fields beyond the recording duty', async () => {

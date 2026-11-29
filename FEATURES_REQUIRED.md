@@ -15,7 +15,7 @@
 ## Bedienung (noch nicht gebaut)
 
 - [ ] **Mandantenliste einlesen** (Export der Kanzleisoftware) und prüfen — Logik fertig und getestet (`tests/import.test.ts`: CSV, Daten, Zuordnung, Worker-Testdouble), Bildschirm offen
-- [ ] **Beziehungen klären** (unbekannte Rollen je Person ODER Gesellschaft entscheiden, Gesellschaften als Gesellschafter anderer Gesellschaften samt Kettenauflösung und Sanktionsprüfung ihrer Beteiligten, Regeln je Beziehungstext, veraltete Entscheidungen; Umfeld-Regel: ändert sich die Umgebung eines Beteiligten, werden seine „nicht relevant“-Beziehungen wieder offen, Regeltreffer nur mit Quittung) — Logik fertig und getestet (`tests/relations.test.ts`), Verdrahtung mit dem Import, Bildschirm und Speicher offen
+- [ ] **Beziehungen klären** (unbekannte Rollen je Person ODER Gesellschaft entscheiden, Gesellschaften als Gesellschafter anderer Gesellschaften samt Kettenauflösung und Sanktionsprüfung ihrer Beteiligten, Regeln je Beziehungstext, veraltete Entscheidungen; Umfeld-Regel: ändert sich die Umgebung eines Beteiligten, werden seine „nicht relevant“-Beziehungen wieder offen, Regeltreffer nur mit Quittung) — Logik fertig und getestet (`tests/relations.test.ts`), mit dem Import verdrahtet (Runde 16: unbekannte Rollen und Gesellschaften als Beteiligte werden nicht mehr abgelehnt, sondern offene Beziehungen; unbekannte Rechtsformen als Klärungsfrage; `tests/clarification.test.ts`: Ende-zu-Ende und 3000-Fälle-Fuzz), Bildschirm und Speicher offen
 - [ ] **Aufgabenliste:** wer ist fällig, wer mahnt, wer eskaliert
 - [ ] **Navigation** mit `rad-navi`
 - [ ] **Jahresaudit-Assistent** 1.–30. November mit Stichtags-Export

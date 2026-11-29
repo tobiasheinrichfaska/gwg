@@ -208,6 +208,20 @@ export const IMPORT_BOOLEAN_ALIASES = {
  */
 export const WORKER_NATURAL_PERSON_TYPES: readonly string[] = ['natural_person'];
 
+/**
+ * Legal forms whose mandate is treated as a PERSON (not a company) when the mandate itself becomes a party of the
+ * clarification list (`ImportResult.parties`). SIMPLIFICATION: the person is named as the mandate is named (or by the
+ * addressee's name when the worker delivers one); a sole proprietorship is kept apart from its owner only by what
+ * DATEV delivers. Every other legal form (also 'ek') is a company.
+ */
+export const PERSON_LIKE_LEGAL_FORMS: readonly string[] = [
+  'natuerliche-person',
+  'einzelunternehmen',
+];
+
+/** Most example mandate numbers kept per legal-form question (`ImportResult.legalFormQuestions`); `count` stays exact. */
+export const MAX_LEGAL_FORM_QUESTION_EXAMPLES = 20;
+
 /** ASSUMPTION: a client that points to a natural person and has no legal form id gets this legal form. */
 export const WORKER_NATURAL_PERSON_LEGAL_FORM = 'natuerliche-person';
 

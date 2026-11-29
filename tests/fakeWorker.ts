@@ -63,8 +63,16 @@ export function fakeWorker(data: FakeData): WorkerApi & { calls: string[] } {
   };
 }
 
-/** The fetch order of section 4 of the handover, sequential, 406 retried 3 times (no waiting in tests). */
-export async function fetchAll(api: WorkerApi): Promise<WorkerResponse | { error: string }> {
+/**
+ * The fetch order of section 4 of the handover, sequential, 406 retried 3 times (no waiting in tests).
+ * `follow`: also fetch the relationships of every addressee that a relationship leads to (a company that holds a
+ * company, the spouse of a shareholder; step 5 of the handover says "je Adressat beider Seiten"), until nothing new is
+ * reached, so a chain up to the people is complete.
+ */
+export async function fetchAll(
+  api: WorkerApi,
+  options: { follow?: boolean } = {},
+): Promise<WorkerResponse | { error: string }> {
   const st = await api.status();
   if ((st.body as { datev?: string }).datev !== 'erreichbar')
     return { error: 'datev-nicht-erreichbar' };
@@ -87,9 +95,10 @@ export async function fetchAll(api: WorkerApi): Promise<WorkerResponse | { error
       }
     }
   };
-  for (const c of clients) {
-    const id = String(c.natural_person_id ?? c.legal_person_id);
-    await fetchAddressee(id);
+  const expanded = new Set<string>();
+  const queue: string[] = [];
+  const expand = async (id: string) => {
+    expanded.add(id);
     for (const side of ['has', 'is']) {
       const r = await api.datev(
         `master-data/v1/relationships?filter=${side}_addressee_id eq ${id}`,
@@ -102,8 +111,18 @@ export async function fetchAll(api: WorkerApi): Promise<WorkerResponse | { error
         relationships.push(rel);
         await fetchAddressee(String(rel.has_addressee_id));
         await fetchAddressee(String(rel.is_addressee_id));
+        if (options.follow) queue.push(String(rel.has_addressee_id), String(rel.is_addressee_id));
       }
     }
+  };
+  for (const c of clients) {
+    const id = String(c.natural_person_id ?? c.legal_person_id);
+    await fetchAddressee(id);
+    await expand(id);
+  }
+  while (queue.length > 0) {
+    const id = queue.shift() as string;
+    if (!expanded.has(id)) await expand(id);
   }
   return { clients, addressees: [...addressees.values()], relationships, legalForms, failures };
 }

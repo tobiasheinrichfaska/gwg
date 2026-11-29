@@ -65,9 +65,14 @@ Regeln für den Abruf:
 - **Höchstens 4 Anfragen gleichzeitig.** Der Worker reiht ohnehin ein; mehr bringt nichts und belastet DATEV.
 - **406 auf `expand=*`** bis zu 3-mal wiederholen (2 s, 5 s, 15 s). Bleibt es, den Adressaten **mit Grund melden**
   und ohne Ausweisdaten führen, sichtbar als „unvollständig abgerufen“. Nie still übernehmen.
-- **Richtung einer Beziehung:** die Person ist die Seite, deren Typ `natural_person` ist und die nicht der Mandant
-  ist. Sind beide Seiten natürliche Personen (z. B. zwei Mandanten), sagt DATEV nicht, wer die Rolle trägt: gwg rät
-  nicht, übernimmt nichts und meldet `ambiguous-relationship`.
+- **Richtung einer Beziehung (Stand Runde 16, ANNAHME, nicht gegen den echten Worker geprüft):** `from` hält die Rolle
+  an `to`. Eine natürliche Person hält an einer Gesellschaft; zwischen zwei Gesellschaften hält die Seite, die kein
+  Mandant ist. Lassen sich die Seiten so nicht unterscheiden (zwei natürliche Personen, zwei Gesellschaften ohne
+  Mandant) und der Text ist eine Kernrolle, rät gwg nicht, übernimmt nichts und meldet `ambiguous-relationship`; bei
+  anderen Texten (Ehemann, Kind ...) gilt has → is. Unbekannte Rollen und Gesellschaften als Beteiligte werden
+  **nicht mehr abgelehnt**, sondern kommen in die Klärungsliste (`relations`, `parties`). Eine Beziehung zählt, wenn sie
+  über beliebig viele Beziehungen an einem angenommenen Mandat hängt: der Abruf muss deshalb auch die Beziehungen der
+  erreichten Adressaten holen (im Testdouble `fetchAll(api, { follow: true })`).
 - **Doppelte Adressaten-ID** in der Antwort wird gemeldet (`duplicate-id`), keiner der Einträge wird verwendet.
 - **400 auf einen Beziehungsfilter** melden, nicht als „keine Beziehungen“ werten.
 - Jeder Fehler erreicht den Menschen: am Ende eine Liste „nicht abgerufen“ mit Grund.
