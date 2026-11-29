@@ -37,7 +37,7 @@ export const SANCTION_THRESHOLDS = { possible: 0.85, strong: 0.9 } as const;
 export const MAX_NAME_LENGTH = 200;
 export const MAX_NAME_TOKENS = 20;
 
-/** Legal forms and the review type each one gets. A plain GbR is a company (type C: representatives and beneficial owners are identified) but has no register entry, so no register lookup (Tobias 2026-11-23, to be confirmed with the chamber). eG, SE, GmbH & Co. KG and the non-registered association were added by decision of Tobias 2026-11-29; the non-registered association is classed like the plain GbR (type C, no register lookup). */
+/** Legal forms and the review type each one gets. A plain GbR is a company (type C: representatives and beneficial owners are identified) but has no register entry, so no register lookup (Tobias 2026-11-23, to be confirmed with the chamber). eG, SE, GmbH & Co. KG and the non-registered association were added by decision of Tobias 2026-11-29; the non-registered association is classed like the plain GbR (type C, no register lookup). 'Stille Gesellschaft' (a silent partnership, an internal company without register entry) is classed the same way: PROPOSAL by decision of Tobias 2026-11-29, his confirmation of the classification is still open. */
 export const LEGAL_FORMS: readonly LegalForm[] = [
   { key: 'natuerliche-person', label: 'Natürliche Person', checkType: 'A', registerLookup: false },
   {
@@ -63,6 +63,13 @@ export const LEGAL_FORMS: readonly LegalForm[] = [
   {
     key: 'nicht-eingetragener-verein',
     label: 'Nicht eingetragener Verein',
+    checkType: 'C',
+    registerLookup: false,
+  },
+  // PROPOSAL (Tobias 2026-11-29, confirmation open): internal company without register entry, classed like the plain GbR.
+  {
+    key: 'stille-gesellschaft',
+    label: 'Stille Gesellschaft',
     checkType: 'C',
     registerLookup: false,
   },
@@ -159,6 +166,13 @@ export const LEGAL_FORM_ALIASES: Readonly<Record<string, readonly string[]>> = {
     'Nichtrechtsfähiger Verein',
     'nicht rechtsfähiger Verein',
     'n.e.V.',
+  ],
+  // PROPOSAL like the legal form itself. No alias may hit a second form: 'GmbH & Still' differs from 'GmbH' and 'GmbH & Co. KG' after normalization.
+  'stille-gesellschaft': [
+    'Stille Gesellschaft',
+    'Stille Beteiligung',
+    'GmbH & Still',
+    'Atypisch stille Gesellschaft',
   ],
 };
 

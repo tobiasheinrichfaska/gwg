@@ -43,6 +43,10 @@ describe('legal forms', () => {
     expect(needsRegisterLookup('nicht-eingetragener-verein')).toBe(false);
     expect(needsRegisterLookup('verein')).toBe(true);
   });
+  it('classes the silent partnership as type C without register lookup (proposal, confirmation open)', () => {
+    expect(checkTypeOf('stille-gesellschaft')).toBe('C');
+    expect(needsRegisterLookup('stille-gesellschaft')).toBe(false);
+  });
   it('has unique keys', () => {
     expect(new Set(LEGAL_FORMS.map((f) => f.key)).size).toBe(LEGAL_FORMS.length);
   });

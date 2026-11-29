@@ -288,7 +288,7 @@ describe('mapMandateRow', () => {
       const r = mapMandateRow(row(over));
       return r.ok ? 'ok' : r.reason;
     };
-    expect(code({ Rechtsform: 'Stille Gesellschaft' })).toBe('unknown-legal-form');
+    expect(code({ Rechtsform: 'Fantasia-Gesellschaft' })).toBe('unknown-legal-form');
     expect(code({ Rechtsform: '' })).toBe('unknown-legal-form');
     expect(code({ Status: 'vielleicht' })).toBe('bad-status');
     expect(code({ Status: '' })).toBe('bad-status');
@@ -419,7 +419,7 @@ describe('importMandates', () => {
     '10003;Alt UG;UG (haftungsbeschränkt);inaktiv;30.06.2020',
     '10004;Doppel AG;AG;aktiv;',
     '10004;Doppel AG neu;AG;aktiv;',
-    '10005;Seltsam;Stille Gesellschaft;aktiv;',
+    '10005;Seltsam;Fantasia-Gesellschaft;aktiv;',
     '10006;Kurz;GmbH',
     '10007;Fehler GmbH;GmbH;aktiv;31.02.2024',
   ].join('\r\n');
@@ -495,7 +495,7 @@ describe('importMandates', () => {
 const data = (): FakeData => ({
   legalForms: [
     { id: 'lf1', name: 'GmbH' },
-    { id: 'lf2', name: 'Stille Gesellschaft' },
+    { id: 'lf2', name: 'Fantasia-Gesellschaft' },
   ],
   clients: [
     { number: 10001, name: 'Muster GmbH', status: 'active', legal_person_id: 'a1' },
@@ -509,7 +509,7 @@ const data = (): FakeData => ({
     },
     {
       number: '10004',
-      name: 'Seltsam Stille Gesellschaft',
+      name: 'Seltsam Fantasia-Gesellschaft',
       status: 'active',
       legal_person_id: 'a4',
     },
