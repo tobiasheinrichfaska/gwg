@@ -400,3 +400,48 @@ export const STORE_LOCK_NAME = 'store';
 export const MAX_STATE_PART_CHARS = 100_000_000;
 /** Longest backup text `importBackup` reads (characters); more = `too-large`. */
 export const MAX_BACKUP_CHARS = 250_000_000;
+
+/**
+ * Who owns which field of a `Mandate` when a new import is merged with the stored stand (`mergeImport`, `merge.ts`).
+ * 'key' = the mandate number (match key); 'datev' = comes from the source and a new import overwrites it; 'gwg' = kept by
+ * gwg itself, a new import NEVER overwrites it (rule of docs/uebergabe-datev.md section 1: "was gwg selbst pflegt, liegt
+ * daneben und wird von einem neuen Abruf nie überschrieben").
+ *
+ * Derived from docs/datev-stammdaten.md ("Mandanten": number, name, status, client_to, legal form) and
+ * docs/uebergabe-datev.md section 1 (what gwg keeps itself: identification as a process, risk group, PEP, sanctions
+ * check, dunning state). STARTING PROPOSAL until the real export is known; a field that is unclear is 'gwg' (kept).
+ * Fields DATEV delivers but the model does not hold (client_since, industry, seat, register, VAT id) are not carried.
+ */
+export const MANDATE_FIELD_OWNER: Record<keyof Mandate, 'key' | 'datev' | 'gwg'> = {
+  id: 'key', // clients.number
+  name: 'datev', // clients.name
+  legalForm: 'datev', // addressee current_legal_form_id -> legal-forms
+  active: 'datev', // clients.status (active/inactive)
+  endedOn: 'datev', // clients.client_to (empty = running)
+  idStatus: 'gwg', // identification as a process: DATEV has no field
+  riskGroupId: 'gwg', // risk group: not in DATEV
+  riskReason: 'gwg',
+  isPep: 'gwg', // PEP flag: not in DATEV
+  firstRequestOn: 'gwg', // dunning state: not in DATEV
+  lastCheckOn: 'gwg', // last completed review: not in DATEV
+};
+
+/** Fields a new import overwrites (`MANDATE_FIELD_OWNER` = 'datev'), in comparison order. */
+export const DATEV_MANDATE_FIELDS = [
+  'name',
+  'legalForm',
+  'active',
+  'endedOn',
+] as const satisfies readonly (keyof Mandate)[];
+export type DatevMandateField = (typeof DATEV_MANDATE_FIELDS)[number];
+
+/** Fields only gwg changes (`MANDATE_FIELD_OWNER` = 'gwg'); the import's defaults for them are 'leer', null, '', false. */
+export const GWG_MANDATE_FIELDS = [
+  'idStatus',
+  'riskGroupId',
+  'riskReason',
+  'isPep',
+  'firstRequestOn',
+  'lastCheckOn',
+] as const satisfies readonly (keyof Mandate)[];
+export type GwgMandateField = (typeof GWG_MANDATE_FIELDS)[number];

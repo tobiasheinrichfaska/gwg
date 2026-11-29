@@ -8,3 +8,4 @@ export * from './relations.ts';
 export * from './clarification.ts';
 export * from './legalforms.ts';
 export * from './store.ts';
+export * from './merge.ts';

@@ -551,6 +551,17 @@ export interface ImportResult {
   ambiguous: PartyKey[];
   /** Unknown legal forms, aggregated (the mandate rows stay rejected as 'unknown-legal-form', their mandate is a pending party). Most frequent first. */
   legalFormQuestions: LegalFormQuestion[];
+  /**
+   * EVERY mandate number the source showed in a mandate row or client, taken over or not (rejected row, unknown legal
+   * form, duplicate, bad date ...): trimmed, without a control character, unique, sorted. `mergeImport` needs it: a
+   * stored mandate whose number is here but not in `mandates` was SEEN and not read (not "vanished").
+   */
+  seenMandateIds: string[];
+  /**
+   * Mandate rows or clients whose number could NOT be read (empty or unusable number, a row the CSV layer rejected: bad
+   * quote, width, oversized field). While this is above 0 the stand cannot prove that a mandate vanished.
+   */
+  unreadMandateRows: number;
 }
 
 interface Candidate<T> {
@@ -655,6 +666,8 @@ function finish(
     | 'relations'
     | 'ambiguous'
     | 'legalFormQuestions'
+    | 'seenMandateIds'
+    | 'unreadMandateRows'
   >,
 ): ImportResult {
   const rank: Record<ImportSource, number> = { mandates: 0, persons: 1, worker: 2 };
@@ -810,6 +823,8 @@ export function importMandates(csvText: string, options: ImportOptions = {}): Re
   const unscreened: UnscreenedParty[] = [];
   const forms = options.forms ?? BUILTIN_LEGAL_FORM_SET;
   const questions = makeQuestions();
+  const seenIds = new Set<string>();
+  let unreadRows = mt.value.rejected.length; // rows the CSV layer could not read have no usable number
   // mandate rows rejected ONLY for their legal form: pending parties (see `ImportResult.pendingMandateParties`)
   const unknownForm: { line: number; id: string; name: string; identity: PartyIdentity | null }[] =
     [];
@@ -818,6 +833,9 @@ export function importMandates(csvText: string, options: ImportOptions = {}): Re
     'mandates',
     rejected,
     (row) => {
+      const rowId = (pick(row, mCols).get('id') ?? '').trim();
+      if (rowId === '' || hasControl(rowId)) unreadRows += 1;
+      else seenIds.add(rowId);
       const res = mapMandateRow(row, mCols, options.groups, options.forms);
       if (!res.ok && res.reason === 'unknown-legal-form') {
         const raw = pick(row, mCols);
@@ -948,6 +966,8 @@ export function importMandates(csvText: string, options: ImportOptions = {}): Re
       relations,
       ambiguous: [...ambiguous].sort(),
       legalFormQuestions: questions.list(),
+      seenMandateIds: [...seenIds].sort(),
+      unreadMandateRows: unreadRows,
     }),
   );
 }
@@ -1222,7 +1242,12 @@ export function mapWorkerResponse(
     addresseeId: string | null;
     client: WorkerClient;
   }[] = [];
+  const seenIds = new Set<string>();
+  let unreadRows = 0;
   resp.clients.forEach((c, i) => {
+    const clientNumber = idOf(c?.number);
+    if (clientNumber === null || hasControl(clientNumber)) unreadRows += 1;
+    else seenIds.add(clientNumber);
     const { result, addresseeId, formText } = mapWorkerClient(
       c,
       addressees,
@@ -1642,6 +1667,8 @@ export function mapWorkerResponse(
       relations,
       ambiguous: [...ambiguous].sort(),
       legalFormQuestions: questions.list(),
+      seenMandateIds: [...seenIds].sort(),
+      unreadMandateRows: unreadRows,
     }),
   );
 }

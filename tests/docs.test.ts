@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import {
   COMPANY_FORM_TOKENS,
+  DATEV_MANDATE_FIELDS,
+  GWG_MANDATE_FIELDS,
+  MANDATE_FIELD_OWNER,
   DEFAULT_RISK_GROUPS,
   DISCREPANCY_RECHECK_DAYS,
   DUNNING_STEPS,
@@ -269,6 +272,42 @@ describe('docs/data-model.html against the code', () => {
       'WEITERHIN ein Tab je App',
     ])
       expect(html).toContain(t);
+  });
+  it('documents the merge of an import with the stored stand', () => {
+    for (const f of ['mergeImport', 'applyMerge', 'mandatesFingerprint'])
+      expect(html).toContain(`<td>${f}</td>`);
+    expect(html).toContain(
+      '<td>MANDATE_FIELD_OWNER, DATEV_MANDATE_FIELDS, GWG_MANDATE_FIELDS</td>',
+    );
+    for (const t of [
+      'MergeResult',
+      'MergeChange',
+      'MergeNote',
+      'seenMandateIds',
+      'unreadMandateRows',
+      'vanishedUnknown',
+      'notRead',
+      'unconfirmed',
+      'conflicts',
+      'rechtsform-geaendert',
+      'rechtsform-pflichten',
+      'reaktiviert',
+      'beendet',
+      'import-merge-form',
+      'endedOn-behalten',
+      'ungueltig-nach-abgleich',
+      'überschreibt NIE',
+    ])
+      expect(html).toContain(t);
+    // the field table lists every Mandate field with its owner
+    for (const [field, owner] of Object.entries(MANDATE_FIELD_OWNER)) {
+      expect(html).toContain(field);
+      expect(['key', 'datev', 'gwg']).toContain(owner);
+    }
+    for (const f of DATEV_MANDATE_FIELDS)
+      expect(html).toMatch(new RegExp(`<td>${f}</td><td>Quelle</td>`));
+    for (const f of GWG_MANDATE_FIELDS)
+      expect(html).toMatch(new RegExp(`<td>[^<]*\\b${f}\\b[^<]*</td><td>gwg</td>`));
   });
   it('states the factory defaults with their counts', () => {
     expect(html).toContain(`(${LEGAL_FORMS.length} Rechtsformen)`);

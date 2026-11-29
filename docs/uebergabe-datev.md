@@ -104,7 +104,7 @@ Regeln für den Abruf:
 
 - **Logikschicht** (`src/logic/`, UI-frei, getestet): Zuordnung DATEV-JSON → `Mandate`/Personen (`mapDatev…`),
   Rollen-Zuordnung als Daten (DATEV-Rollenname → gwg-Rolle), Abgleich alter Stand ↔ neuer Abruf (neu, geändert,
-  verschwunden), Fehlerliste. Fehler als Codes, wie im übrigen Modell.
+  verschwunden; gebaut in Runde 21: `src/logic/merge.ts`, Feldzuordnung in `config.ts`, Vorschlag bis zum echten Export), Fehlerliste. Fehler als Codes, wie im übrigen Modell.
 - **Abrufschicht** (`src/io/`): ein kleiner Client für die Worker-Schnittstelle mit Begrenzung auf 4 gleichzeitige
   Anfragen und den Wiederholungen oben; im Test durch das Testdouble ersetzt.
 - **Testdaten:** nur erfundene Personen und Firmen, im Repo erlaubt; echte DATEV-Antworten nie (auch nicht gekürzt).
