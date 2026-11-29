@@ -347,7 +347,8 @@ export const IMPORT_REASON_TEXTS: Readonly<Record<Reason, string>> = {
   'bad-date':
     'Ein Datum ist ungültig (erlaubt: TT.MM.JJJJ oder JJJJ-MM-TT, nur echte Kalendertage).',
   'bad-id': 'Nummer oder Name fehlt oder ist unbrauchbar.',
-  'unknown-legal-form': 'Die Rechtsform ist unbekannt. Sie steht unter „Rechtsformen-Fragen“.',
+  'unknown-legal-form':
+    'Die Rechtsform ist unbekannt. Die Rechtsformen-Verwaltung folgt; bis dahin bleibt die Zeile abgelehnt.',
   'unknown-risk-group': 'Die Risikogruppe ist unbekannt.',
   'bad-risk-reason': 'Die Begründung der Risikogruppe ist ungültig.',
   'bad-status': 'Der Status (aktiv/inaktiv) ist nicht lesbar.',
@@ -384,7 +385,7 @@ export const IMPORT_REASON_TEXTS: Readonly<Record<Reason, string>> = {
 /** Why the merge could not be applied or saved (falls back to `IMPORT_REASON_TEXTS`). */
 export const APPLY_ERROR_TEXTS: Readonly<Partial<Record<Reason, string>>> = {
   'too-large':
-    'Zu groß: Das Protokoll oder die Liste der offenen Fälle wäre voll. Es wurde nichts gespeichert. Ausweg: Protokoll archivieren und den Import in Teilen einspielen.',
+    'Zu groß: Das Protokoll (oder die Liste der offenen Fälle) ist voll. Es wurde nichts gespeichert. Das Archivieren des Protokolls hat noch keinen Bildschirm: Den Import in kleineren Teilen einspielen oder den Betreuer der Anwendung fragen.',
   'duplicate-id':
     'Eine Nummer steht mehrfach vor (im gespeicherten Stand oder im Import). Der Import wird nicht übernommen; die Befunde lassen sich speichern.',
 };
@@ -416,7 +417,17 @@ export const IMPORT_UI = {
   encodingInvalid: (file: string) =>
     `${file}: Die Datei ist kein gültiges UTF-8 und sieht nach Windows-1252 aus. Bitte oben „Windows-1252“ wählen. Es wurde nichts gelesen.`,
   looksUtf8: (file: string) =>
-    `${file}: Die Umlaute sehen kaputt aus (z. B. „Ã¼“). Die Datei ist vermutlich UTF-8: Bitte oben „UTF-8“ wählen.`,
+    `${file}: Die Datei sieht in dieser Kodierung kaputt aus (z. B. Ã¤ statt ä). Bitte die Kodierung ändern (vermutlich „UTF-8“).`,
+  mojibakeBlocked:
+    'Übernehmen ist gesperrt, solange die Kodierung kaputt aussieht. Die Vorschau zeigt nur, was daraus würde.',
+  utf16Invalid: (file: string) =>
+    `${file}: Die Datei beginnt wie UTF-16, ist aber kein gültiges UTF-16 (oder UTF-32). Bitte als CSV in UTF-8 oder Windows-1252 speichern. Es wurde nichts gelesen.`,
+  readAsUtf16: (file: string, order: string) => `${file}: als UTF-16 gelesen (${order}).`,
+  utf16Orders: { 'utf-16le': 'Little Endian', 'utf-16be': 'Big Endian' } as Record<string, string>,
+  encodingNote:
+    'UTF-16 wird nur erkannt, wenn die Datei mit der Kennung (BOM) beginnt; ohne Kennung bitte als UTF-8 oder Windows-1252 speichern.',
+  fileTooLarge: (name: string, limitMb: number) =>
+    `${name}: Die Datei ist zu groß (mehr als ${limitMb} MB). Sie wurde nicht eingelesen.`,
   fileMandates: 'Mandanten-Datei',
   filePersons: 'Personen-Datei',
   readFailed: 'Die Datei lässt sich nicht lesen',

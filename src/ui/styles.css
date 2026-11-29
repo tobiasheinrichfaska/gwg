@@ -452,3 +452,13 @@ fieldset {
   border-left: 8px solid var(--warn-line);
   padding-left: 6px;
 }
+
+/* the always-present live region of the import page: no space of its own while empty */
+.live {
+  margin: 0;
+}
+
+.live:not(:empty) {
+  margin: 8px 0;
+  font-weight: 600;
+}

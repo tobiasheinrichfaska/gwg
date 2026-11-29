@@ -3,6 +3,7 @@
 // from the stored state and arranges the answers for display. No clock (the container's `todayKey` is passed in), no network.
 import {
   IMPORT_SEPARATORS,
+  MAX_IMPORT_BYTES,
   applyMerge,
   detectSeparator,
   effectiveLegalForms,
@@ -35,34 +36,122 @@ import type { CheckedUpdater } from '../state/controller.ts';
 
 export const ENCODINGS = ['utf-8', 'windows-1252'] as const;
 export type Encoding = (typeof ENCODINGS)[number];
+/** What a file was really read as: the chosen encoding, or UTF-16 when the file starts with a UTF-16 byte order mark. */
+export type UsedEncoding = Encoding | 'utf-16le' | 'utf-16be';
 
 export interface Decoded {
   text: string;
+  /** What the bytes were read as (a UTF-16 BOM overrides the choice). */
+  encoding: UsedEncoding;
   /** UTF-8 chosen but the bytes are not valid UTF-8: the file looks like Windows-1252 (the usual DATEV export). */
   invalidUtf8: boolean;
-  /** Windows-1252 chosen but the text holds typical UTF-8 debris ('Ã¼'): the file looks like UTF-8. */
+  /** The file starts with a UTF-16 BOM but is not valid UTF-16 (odd length, lone surrogate, UTF-32 BOM). */
+  invalidUtf16: boolean;
+  /**
+   * The text is mojibake (`looksLikeMojibake`): a UTF-8 file read as Windows-1252 ('Ã¤' for 'ä'). Only Windows-1252 can set it
+   * (a strict UTF-8 reading never produces it). The name stays for the tests of round 25.
+   */
   looksLikeUtf8: boolean;
 }
 
-/** `Ã` or `Â` followed by a Latin-1 symbol: what UTF-8 umlauts look like when read as Windows-1252. */
-const UTF8_DEBRIS = /[ÃÂ][\u0080-¿‘-›€ŒœŠšŸŽžƒˆ˜]/;
+/* Windows-1252 as the browser decodes it (WHATWG table; the five undefined bytes 81 8D 8F 90 9D become U+0081 ...): char -> byte. */
+const BYTE_OF_CHAR: Int16Array = (() => {
+  const t = new Int16Array(65536).fill(-1);
+  const dec = new TextDecoder('windows-1252');
+  for (let b = 0; b < 256; b++) t[dec.decode(Uint8Array.of(b)).charCodeAt(0)] = b;
+  return t;
+})();
+
+const NON_ASCII = /[\u0080-\uffff]/;
+
+/**
+ * Is this text what a UTF-8 file looks like when read as Windows-1252? Pure function over the WHOLE text, no sampling:
+ * the text is mapped back to bytes with the same table the browser decodes with, then
+ * (1) if every character maps back and the bytes are strictly valid UTF-8 with at least one non-ASCII character, the file is
+ *     UTF-8 (a real Windows-1252 file has such byte patterns only by accident, e.g. only 'Ã' + 'Â' next to each other), or
+ * (2) a MIXED file (UTF-8 parts plus single ANSI bytes, so (1) fails) holds a complete UTF-8 sequence that starts with
+ *     'Ã', 'Â' or 'â' (the leads of umlauts, ß, the euro sign, typographic quotes and dashes): 'Ã¤', 'Ã–', 'â€“'.
+ * A lone 'Ã' or 'Ã' + letter is NOT mojibake (a real Windows-1252 file). Limit: a Windows-1252 file in which EVERY non-ASCII
+ * character happens to form valid UTF-8 (e.g. only the pair 'Ü' + '°') reads as mojibake; the user then sees the hint and the
+ * import is blocked, which is the safe side.
+ */
+export function looksLikeMojibake(text: string): boolean {
+  if (!NON_ASCII.test(text)) return false;
+  const n = text.length;
+  const bytes = new Uint8Array(n);
+  let mapped = true;
+  for (let i = 0; i < n; i++) {
+    const c = text.charCodeAt(i);
+    const b = c < 128 ? c : (BYTE_OF_CHAR[c] ?? -1);
+    if (b < 0) {
+      mapped = false;
+      bytes[i] = 0x3f; // not a continuation byte: breaks every sequence
+    } else bytes[i] = b;
+  }
+  if (mapped) {
+    try {
+      const back = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+      if (back !== text && NON_ASCII.test(back)) return true;
+    } catch {
+      /* not UTF-8 as a whole: look for sequences inside a mixed file */
+    }
+  }
+  const cont = (i: number) => i < n && (bytes[i] ?? 0) >= 0x80 && (bytes[i] ?? 0) <= 0xbf;
+  for (let i = 0; i < n; i++) {
+    const b = bytes[i] ?? 0;
+    if ((b === 0xc2 || b === 0xc3) && cont(i + 1)) return true;
+    if (b === 0xe2 && cont(i + 1) && cont(i + 2)) return true;
+  }
+  return false;
+}
 
 /**
  * Bytes to text. UTF-8 is the default and strict: a byte sequence that is not UTF-8 is NOT decoded with replacement
  * characters (`text` is then empty and `invalidUtf8` set), so no damaged name can reach the stored state. A BOM is removed.
- * Windows-1252 decodes every byte; the check for UTF-8 debris is only a hint.
+ * A UTF-16 BOM (FF FE / FE FF) is recognised whatever was chosen and read strictly as UTF-16 (without a BOM UTF-16 stays
+ * unrecognised). Windows-1252 decodes every byte; `looksLikeUtf8` says the text is mojibake (the caller blocks the import).
  */
 export function decodeBytes(bytes: Uint8Array, encoding: Encoding): Decoded {
+  const bad = (over: Partial<Decoded>): Decoded => ({
+    text: '',
+    encoding,
+    invalidUtf8: false,
+    invalidUtf16: false,
+    looksLikeUtf8: false,
+    ...over,
+  });
+  if (
+    bytes.length >= 2 &&
+    ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))
+  ) {
+    const le = bytes[0] === 0xff;
+    const utf32 = le && bytes.length >= 4 && bytes[2] === 0 && bytes[3] === 0;
+    if (utf32) return bad({ invalidUtf16: true });
+    try {
+      const text = new TextDecoder(le ? 'utf-16le' : 'utf-16be', {
+        fatal: true,
+        ignoreBOM: false,
+      }).decode(bytes);
+      return bad({ text, encoding: le ? 'utf-16le' : 'utf-16be' });
+    } catch {
+      return bad({ invalidUtf16: true });
+    }
+  }
   if (encoding === 'utf-8') {
     try {
       const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
-      return { text, invalidUtf8: false, looksLikeUtf8: false };
+      return bad({ text });
     } catch {
-      return { text: '', invalidUtf8: true, looksLikeUtf8: false };
+      return bad({ invalidUtf8: true });
     }
   }
   const text = new TextDecoder('windows-1252').decode(bytes);
-  return { text, invalidUtf8: false, looksLikeUtf8: UTF8_DEBRIS.test(text) };
+  return bad({ text, looksLikeUtf8: looksLikeMojibake(text) });
+}
+
+/** Too big to read at all (checked on `file.size` BEFORE the file is read); null = fine. */
+export function fileSizeProblem(size: number): 'too-large' | null {
+  return size > MAX_IMPORT_BYTES ? 'too-large' : null;
 }
 
 /* ---------------------------------------------------------------- reading the files */
@@ -84,12 +173,24 @@ export interface ImportRun {
   result: ImportResult;
   /** What `detectSeparator` says for the mandates file (null: none or a tie); shown next to the choice. */
   detectedSeparator: Separator | null;
-  /** Warnings that do not stop the import. */
+  /**
+   * 'sieht-nach-utf8-aus' = mojibake (`looksLikeMojibake`): the preview may be shown, but applying is BLOCKED
+   * (`importBlock`), no confirmation lifts it.
+   */
   warnings: { kind: 'sieht-nach-utf8-aus'; file: FileRole }[];
+  /** What each file was read as (a UTF-16 BOM overrides the choice); null = no such file. */
+  readAs: Record<FileRole, UsedEncoding | null>;
 }
 
 export type ImportRunError =
-  { kind: 'kodierung'; file: FileRole } | { kind: 'logik'; reason: Reason };
+  | { kind: 'kodierung'; file: FileRole }
+  | { kind: 'utf16'; file: FileRole }
+  | { kind: 'logik'; reason: Reason };
+
+/** Why the import must not be applied although it was read (null: nothing in the way). Hard: no checkbox lifts it. */
+export function importBlock(run: ImportRun | null | undefined): 'kodierung-kaputt' | null {
+  return run && run.warnings.length > 0 ? 'kodierung-kaputt' : null;
+}
 
 /** Reads the files with the chosen encoding and separator and runs `importMandates` with the state's groups and legal forms. */
 export function runImport(
@@ -97,8 +198,10 @@ export function runImport(
   state: Pick<AppState, 'riskGroups' | 'legalFormBook'>,
 ): { ok: true; value: ImportRun } | { ok: false; error: ImportRunError } {
   const m = decodeBytes(input.mandates, input.encoding);
+  if (m.invalidUtf16) return { ok: false, error: { kind: 'utf16', file: 'mandanten' } };
   if (m.invalidUtf8) return { ok: false, error: { kind: 'kodierung', file: 'mandanten' } };
   const p = input.persons ? decodeBytes(input.persons, input.encoding) : null;
+  if (p?.invalidUtf16) return { ok: false, error: { kind: 'utf16', file: 'personen' } };
   if (p?.invalidUtf8) return { ok: false, error: { kind: 'kodierung', file: 'personen' } };
   const r = importMandates(m.text, {
     separator: input.separator,
@@ -112,7 +215,12 @@ export function runImport(
   if (p?.looksLikeUtf8) warnings.push({ kind: 'sieht-nach-utf8-aus', file: 'personen' });
   return {
     ok: true,
-    value: { result: r.value, detectedSeparator: detectSeparator(m.text), warnings },
+    value: {
+      result: r.value,
+      detectedSeparator: detectSeparator(m.text),
+      warnings,
+      readAs: { mandanten: m.encoding, personen: p?.encoding ?? null },
+    },
   };
 }
 

@@ -10,6 +10,7 @@ import {
   type MergeValue,
 } from '../logic/index.ts';
 import { useApp } from './state/context.ts';
+import { useToday } from './state/useToday.ts';
 import { IMPORT_UI as I, LIST_UI as L, NAV_TEXTS, formatDateDe } from './texts.ts';
 import { fieldValueText } from './viewmodel/importFlow.ts';
 import {
@@ -298,7 +299,7 @@ function logFields(record: unknown, forms: readonly LegalForm[]) {
 export function MandateListPage() {
   const { controller, snapshot } = useApp();
   const state = snapshot.state;
-  const today = controller.todayKey();
+  const today = useToday(controller.todayKey);
   const [query, setQuery] = useState<ListQuery>(DEFAULT_QUERY);
   const [openId, setOpenId] = useState<string | null>(null);
   const rows = useMemo(() => (state ? mandateRows(state, today) : []), [state, today]);

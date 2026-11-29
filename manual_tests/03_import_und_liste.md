@@ -27,7 +27,9 @@ Die Datei aufs Handy übertragen (Cloud-Ordner, Kabel, Mail an sich selbst).
 - Die Dateiauswahl des Handys öffnet sich und die Datei lässt sich wählen; Name und Größe stehen darunter.
 - Bei der ANSI-Datei steht ein roter Kasten: „Die Datei ist kein gültiges UTF-8 und sieht nach Windows-1252 aus.“ Es wird nichts gelesen.
 - Nach dem Umstellen von „Zeichenkodierung“ auf „Windows-1252“ stehen Umlaute richtig (Zahlen: 4 übernommen, 1 abgelehnt; die Rechtsform „Phantasieform“ steht unter „Rechtsformen-Fragen“).
-- Bei der UTF-8-Datei klappt es ohne Umstellen. Stehen dort „Ã¼“ statt „ü“, ist die falsche Kodierung gewählt: ein gelber Hinweis sagt das.
+- Bei der UTF-8-Datei klappt es ohne Umstellen. Stehen dort „Ã¼“ statt „ü“, ist die falsche Kodierung gewählt: ein roter Hinweis sagt „Die Datei sieht in dieser Kodierung kaputt aus“, und „Übernehmen“ bleibt gesperrt (auch mit gesetztem Kästchen). Die Vorschau bleibt sichtbar. Nach dem Umstellen auf „UTF-8“ verschwindet der Hinweis.
+- Eine Datei, die in Excel als „Unicode-Text“ (UTF-16) gespeichert wurde, wird erkannt: „als UTF-16 gelesen“, Umlaute stehen richtig, egal was bei „Zeichenkodierung“ steht. UTF-16 ohne Kennung (BOM) wird NICHT erkannt; darauf weist ein Satz unter der Kodierung hin.
+- Eine Datei über 60 MB wird sofort mit „zu groß“ abgelehnt, ohne eingelesen zu werden. Eine große erlaubte Datei (z. B. 15 MB) zeigt oben unter der Überschrift „Wird gelesen …“, die Seite bleibt bedienbar.
 - Alle Texte sind ohne Zoomen lesbar, nichts ist abgeschnitten, kein seitliches Wischen nötig.
 
 ## MT-07: Abgleich, Vorschau und Übernehmen
@@ -43,6 +45,7 @@ Die Datei aufs Handy übertragen (Cloud-Ordner, Kabel, Mail an sich selbst).
 - „Nur aktive Mandanten“ ist vorgewählt, „ALLE Mandanten“ nicht.
 - Beim ersten Import steht der Hinweis, dass Risikogruppen noch zu setzen sind. Alle Mandate sind „Neu“.
 - Vor dem Ankreuzen ist „Übernehmen“ nicht antippbar. Danach erscheint „Import abgeschlossen“ mit „Gespeichert als Generation …“.
+- Nach „Übernehmen“ liegt der Fokus auf der Überschrift „Import abgeschlossen“ (Tastatur: Tab geht von dort weiter); ein Bildschirmleser (TalkBack, VoiceOver) liest „Import abgeschlossen. Gespeichert als Generation …“ von selbst vor. Der Fokusring der Rad-Navigation selbst fehlt (Paket `rad-navi`, nicht in dieser App behebbar; nur gemeldet).
 - Die Zahlen oben sind immer sichtbar; jede Gruppe lässt sich auf- und zuklappen.
 
 ## MT-08: Liste, Suche, Filter, Einzelheiten (Handy)
@@ -100,3 +103,18 @@ Die Datei aufs Handy übertragen (Cloud-Ordner, Kabel, Mail an sich selbst).
 **Erwartet:**
 
 - Die Liste ruckelt nicht merklich; am Ende steht die letzte Nummer; nach einem Filterwechsel beginnt die Liste wieder oben.
+
+## MT-12: Seite über Mitternacht offen lassen
+
+**Schritte:**
+
+1. Einen beendeten Mandanten importieren, dessen Löschfälligkeit auf morgen fällt (z. B. Mandatsende 31.12. vor 5 Jahren, heute ist der 31.12. des Folgejahres), und die Liste öffnen: „Löschen ab …“.
+2. Die Seite über Mitternacht offen lassen (oder das Gerätedatum vorstellen und in die App zurückwechseln).
+
+**Erwartet:**
+
+- Spätestens eine Minute nach Mitternacht (oder sofort beim Zurückwechseln in den Tab) steht „LÖSCHFÄLLIG seit …“, ohne Neuladen.
+
+## MT-13: Zweiter Tab ohne Web Locks (nur Hinweis, kein Codefehler)
+
+Ein Browser ohne `navigator.locks` (sehr alte Versionen, manche eingebettete Ansichten) kann einen zweiten Tab nicht sperren. Dort gilt: **EIN Tab je App.** Die App zeigt nur einen verwerfbaren Hinweis und blockiert nicht; speichern zwei Tabs gleichzeitig, kann der Stand des einen verloren gehen (in `CLAUDE.md` „Limit without Web Locks“, durch einen Test festgehalten). Nach einem Wechsel des Browsers/der Ansicht prüfen, ob der Hinweis zu fehlenden Web Locks (Text „bitte nur einen Tab öffnen“) erscheint, und dann nur einen Tab benutzen.

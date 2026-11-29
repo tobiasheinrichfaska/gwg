@@ -1,7 +1,8 @@
 // "Mandanten > Import": choose a CSV file, read it, see in plain words what was read, compare it with the stored stand,
 // check the preview, confirm, save. The rules live in src/logic/ and the chain in `viewmodel/importFlow.ts`; this file draws.
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  MAX_IMPORT_BYTES,
   effectiveLegalForms,
   type ImportResult,
   type MergeResult,
@@ -23,6 +24,8 @@ import {
   applyImport,
   changeViews,
   fieldValueText,
+  fileSizeProblem,
+  importBlock,
   mergeCounts,
   previewMerge,
   rejectedPage,
@@ -42,8 +45,23 @@ interface PickedFile {
   bytes: Uint8Array;
 }
 
-async function pick(file: File | undefined): Promise<PickedFile | null> {
-  if (!file) return null;
+/** From this many bytes the parsing waits for one painted frame, so "Wird gelesen …" shows before the heavy work blocks the page. */
+const HEAVY_BYTES = 1_000_000;
+
+/** One painted frame (and a timer as the fallback for a hidden tab, where frames do not come). */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, 250);
+    const done = () => {
+      clearTimeout(t);
+      setTimeout(resolve, 0);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(done);
+    else done();
+  });
+}
+
+async function pick(file: File): Promise<PickedFile> {
   return { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) };
 }
 
@@ -97,6 +115,8 @@ function MoreList<T>({
 function errorText(e: ImportRunError): string {
   if (e.kind === 'kodierung')
     return T.encodingInvalid(e.file === 'mandanten' ? T.fileMandates : T.filePersons);
+  if (e.kind === 'utf16')
+    return T.utf16Invalid(e.file === 'mandanten' ? T.fileMandates : T.filePersons);
   return IMPORT_REASON_TEXTS[e.reason];
 }
 
@@ -132,8 +152,9 @@ function ResultView({ run }: { run: ImportRun }) {
         </p>
       )}
       {run.warnings.map((w) => (
-        <p key={w.file} role="alert" className="box box-warn">
-          {T.looksUtf8(w.file === 'mandanten' ? T.fileMandates : T.filePersons)}
+        <p key={w.file} role="alert" className="box box-error" data-testid="flag-mojibake">
+          <strong>{T.looksUtf8(w.file === 'mandanten' ? T.fileMandates : T.filePersons)}</strong>{' '}
+          {T.mojibakeBlocked}
         </p>
       ))}
       <h3>{T.numbersTitle}</h3>
@@ -441,6 +462,9 @@ interface Done {
 
 function DoneView({ done, onRestart }: { done: Done; onRestart: () => void }) {
   const c = mergeCounts(done.merge);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // the page was replaced: put the focus on the result so keyboard and screen reader users are not left on a vanished button
+  useEffect(() => heading.current?.focus(), []);
   const rows: [string, number][] =
     done.mode === 'befunde'
       ? [
@@ -458,10 +482,9 @@ function DoneView({ done, onRestart }: { done: Done; onRestart: () => void }) {
         ];
   return (
     <section data-testid="import-done" aria-labelledby="done-title">
-      <h2 id="done-title">{done.mode === 'befunde' ? T.doneIssuesTitle : T.doneTitle}</h2>
-      <p role="status" className="box box-info">
-        {T.doneText(done.info.generation)}
-      </p>
+      <h2 id="done-title" ref={heading} tabIndex={-1} data-testid="done-title">
+        {done.mode === 'befunde' ? T.doneIssuesTitle : T.doneTitle}
+      </h2>
       <dl className="facts">
         {rows.map(([k, n]) => (
           <div key={k}>
@@ -493,19 +516,46 @@ export function ImportPage() {
   const [error, setError] = useState<Reason | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [readError, setReadError] = useState(false);
+  const [sizeError, setSizeError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
 
-  const run = useMemo(
-    () =>
-      mandates && state
-        ? runImport(
-            { mandates: mandates.bytes, persons: persons?.bytes ?? null, encoding, separator },
-            state,
-          )
-        : null,
+  const heavy = (mandates?.bytes.length ?? 0) + (persons?.bytes.length ?? 0) > HEAVY_BYTES;
+  const compute = (m: PickedFile, st: NonNullable<typeof state>) =>
+    runImport({ mandates: m.bytes, persons: persons?.bytes ?? null, encoding, separator }, st);
+  // small files: computed while rendering. Big files: after one painted frame (see the effect below).
+  const syncRun = useMemo(
+    () => (!heavy && mandates && state ? compute(mandates, state) : null),
     // the stored state is read when the preview is computed, not here: a save must not re-read the file
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mandates, persons, encoding, separator, state?.riskGroups, state?.legalFormBook],
+    [heavy, mandates, persons, encoding, separator, state?.riskGroups, state?.legalFormBook],
   );
+  const [deferred, setDeferred] = useState<{
+    key: unknown[];
+    run: ReturnType<typeof runImport>;
+  } | null>(null);
+  const deferredKey = [
+    mandates,
+    persons,
+    encoding,
+    separator,
+    state?.riskGroups,
+    state?.legalFormBook,
+  ];
+  useEffect(() => {
+    if (!heavy || !mandates || !state) return;
+    let cancelled = false;
+    void nextFrame().then(() => {
+      if (!cancelled) setDeferred({ key: deferredKey, run: compute(mandates, state) });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heavy, mandates, persons, encoding, separator, state?.riskGroups, state?.legalFormBook]);
+  const deferredFresh =
+    deferred !== null && deferred.key.every((v, i) => Object.is(v, deferredKey[i]));
+  const run = heavy ? (deferredFresh ? deferred.run : null) : syncRun;
+  const parsing = heavy && mandates !== null && !deferredFresh;
   if (!state) return null;
   const forms = effectiveLegalForms(state.legalFormBook);
 
@@ -515,14 +565,32 @@ export function ImportPage() {
     setError(null);
   };
   const choose = (which: 'm' | 'p') => async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const set = which === 'm' ? setMandates : setPersons;
+    setReadError(false);
+    setSizeError(null);
+    if (!file) {
+      set(null);
+      reset();
+      return;
+    }
+    // refused on the size alone, before a single byte is read
+    if (fileSizeProblem(file.size) !== null) {
+      set(null);
+      reset();
+      setSizeError(T.fileTooLarge(file.name, Math.floor(MAX_IMPORT_BYTES / 1_000_000)));
+      return;
+    }
+    setReading(true);
     try {
-      const f = await pick(e.target.files?.[0]);
-      setReadError(false);
-      if (which === 'm') setMandates(f);
-      else setPersons(f);
+      await nextFrame(); // "Wird gelesen …" is painted before the read starts
+      const f = await pick(file);
+      set(f);
       reset();
     } catch {
       setReadError(true);
+    } finally {
+      setReading(false);
     }
   };
   const restart = () => {
@@ -531,8 +599,9 @@ export function ImportPage() {
     setDone(null);
     reset();
   };
+  const blocked = importBlock(run?.ok ? run.value : null) !== null;
   const apply = async (mode: ApplyMode) => {
-    if (!merge) return;
+    if (!merge || blocked) return;
     setApplying(true);
     setError(null);
     const r = await applyImport(controller, merge, mode);
@@ -547,6 +616,14 @@ export function ImportPage() {
   return (
     <article className="page">
       <h1>{T.title}</h1>
+      {/* one live region that is always there: "Wird gelesen …" and the result of the save are read out from here */}
+      <p role="status" aria-live="polite" data-testid="import-live" className="live">
+        {reading || parsing
+          ? T.reading
+          : done
+            ? `${done.mode === 'befunde' ? T.doneIssuesTitle : T.doneTitle}. ${T.doneText(done.info.generation)}`
+            : ''}
+      </p>
       <p>{T.intro}</p>
       <p className="box box-info">{T.noFetch}</p>
 
@@ -585,6 +662,11 @@ export function ImportPage() {
                 {T.readFailed}
               </p>
             )}
+            {sizeError !== null && (
+              <p role="alert" className="box box-error" data-testid="size-error">
+                {sizeError}
+              </p>
+            )}
             <label>
               {T.encodingLabel}
               <select
@@ -602,6 +684,7 @@ export function ImportPage() {
                 ))}
               </select>
             </label>
+            <p className="muted">{T.encodingNote}</p>
             <label>
               {T.separatorLabel}
               <select
@@ -619,6 +702,18 @@ export function ImportPage() {
                 ))}
               </select>
             </label>
+            {ok &&
+              (['mandanten', 'personen'] as const).map((f) => {
+                const enc = ok.readAs[f];
+                return enc === 'utf-16le' || enc === 'utf-16be' ? (
+                  <p key={f} className="muted" data-testid="read-as">
+                    {T.readAsUtf16(
+                      f === 'mandanten' ? T.fileMandates : T.filePersons,
+                      T.utf16Orders[enc] ?? enc,
+                    )}
+                  </p>
+                ) : null;
+              })}
             {ok && (
               <p data-testid="separator-detected" className="muted">
                 {ok.detectedSeparator
@@ -702,6 +797,11 @@ export function ImportPage() {
                 </p>
               )}
               {merge.conflicts.length > 0 && <p role="alert">{T.applyBlockedConflicts}</p>}
+              {blocked && (
+                <p role="alert" className="box box-error" data-testid="apply-blocked">
+                  {T.mojibakeBlocked}
+                </p>
+              )}
               <label className="radio">
                 <input
                   type="checkbox"
@@ -716,7 +816,7 @@ export function ImportPage() {
                   type="button"
                   className="btn btn-primary"
                   data-testid="apply-button"
-                  disabled={!confirmed || applying || merge.conflicts.length > 0}
+                  disabled={!confirmed || applying || blocked || merge.conflicts.length > 0}
                   onClick={() => void apply('uebernehmen')}
                 >
                   {applying ? T.applying : T.applyButton}
@@ -726,7 +826,7 @@ export function ImportPage() {
                     type="button"
                     className="btn"
                     data-testid="issues-button"
-                    disabled={!confirmed || applying}
+                    disabled={!confirmed || applying || blocked}
                     onClick={() => void apply('befunde')}
                   >
                     {T.issuesButton}

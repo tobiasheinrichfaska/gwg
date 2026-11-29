@@ -102,6 +102,13 @@ export const DEFAULT_RISK_GROUPS: readonly RiskGroup[] = [
  * Starting values, not law.
  */
 export const MAX_IMPORT_CHARS = 20_000_000;
+/**
+ * Largest import FILE in bytes, checked before the file is read (UI). A file of more than 3 bytes per allowed character cannot
+ * hold fewer than `MAX_IMPORT_CHARS` characters in ANY supported encoding (UTF-8: at most 3 bytes per UTF-16 unit, 4 bytes
+ * make 2 units; Windows-1252: 1 byte per unit; UTF-16: 2 bytes per unit), so it is `too-large` for certain. Smaller files can
+ * still be too large by characters; `importMandates` decides that.
+ */
+export const MAX_IMPORT_BYTES = MAX_IMPORT_CHARS * 3;
 export const MAX_IMPORT_ROWS = 50_000;
 export const MAX_IMPORT_PERSON_ROWS = 500_000;
 export const MAX_IMPORT_COLUMNS = 100;
