@@ -12,6 +12,7 @@ import {
   resolveRelations,
   serializeDecisions,
   staleDecisions,
+  withdrawDecision,
   type KindRule,
   type PersonIdentity,
   type PersonKey,
@@ -778,4 +779,184 @@ describe('audit round: smaller points', () => {
     expect(res.accepted).toHaveLength(100_000);
     expect(Date.now() - t0).toBeLessThan(6000);
   }, 60_000);
+});
+
+describe('audit round 2: lost decisions, direction, caution stems, record ids, withdrawal', () => {
+  const A = { surname: 'Alpha', firstname: 'Anna', birth: '1970-01-01' };
+  const B = { surname: 'Beta', firstname: 'Bert', birth: '1970-02-02' };
+  const A2 = { ...A, surname: 'Alpha2' };
+  const B2 = { ...B, surname: 'Beta2' };
+  const key = (p: PersonIdentity) => personKeyOf({ ...p, mandateId: '1' });
+  const [kA, kB, kA2, kB2] = [key(A), key(B), key(A2), key(B2)];
+  const nachbarRule: KindRule = {
+    kind: 'nachbar',
+    relevance: 'nicht-relevant',
+    decidedOn: TODAY,
+    confirmed: false,
+  };
+  const relevant = (
+    from: PersonKey,
+    to: PersonKey,
+    kind: string,
+    i: Record<PersonKey, PersonIdentity>,
+  ) =>
+    value(
+      decide({ from, to, kind, role: null }, 'relevant', 'gesellschafter', TODAY, undefined, i),
+    );
+
+  it('both persons renamed at once: a rule on the same text does not hide the relation', () => {
+    const d = relevant(kA, kB, 'Nachbar', { [kA]: A, [kB]: B });
+    const res = resolveRelations(
+      [{ from: kA2, to: kB2, kind: 'Nachbar', role: null }],
+      { [kA2]: A2, [kB2]: B2 },
+      [d],
+      [nachbarRule],
+    );
+    expect(res.ignored).toEqual([]);
+    expect(res.open[0]?.reason).toBe('veraltet');
+    expect(res.stale).toHaveLength(1);
+  });
+  it('text changed AND one person renamed: the shared person keeps it open', () => {
+    const d = relevant(kA, kB, 'Teilhaber', { [kA]: A, [kB]: B });
+    const res = resolveRelations(
+      [{ from: kA2, to: kB, kind: 'Nachbar', role: null }],
+      { [kA2]: A2, [kB]: B },
+      [d],
+      [nachbarRule],
+    );
+    expect(res.ignored).toEqual([]);
+    expect(res.open[0]?.reason).toBe('veraltet');
+  });
+  it('an unrelated relation with another text and persons keeps its rule', () => {
+    const d = relevant(kA, kB, 'Teilhaber', { [kA]: A, [kB]: B });
+    const C = { surname: 'Gamma', firstname: 'Gil', birth: '1980-01-01' };
+    const D = { surname: 'Delta', firstname: 'Dora', birth: '1981-01-01' };
+    const [kC, kD] = [key(C), key(D)];
+    const res = resolveRelations(
+      [{ from: kC, to: kD, kind: 'Nachbar', role: null }],
+      { [kC]: C, [kD]: D },
+      [d],
+      [nachbarRule],
+    );
+    expect(res.ignored).toHaveLength(1);
+  });
+  it('direction change: the decision of A->B is not carried over to B->A, a rule does not hide it', () => {
+    const i = { [kA]: A, [kB]: B };
+    const d = relevant(kA, kB, 'Teilhaber', i);
+    const rule: KindRule = { ...nachbarRule, kind: 'teilhaber', confirmed: true };
+    const rev = resolveRelations(
+      [{ from: kB, to: kA, kind: 'Teilhaber', role: null }],
+      i,
+      [d],
+      [rule],
+    );
+    expect(rev.ignored).toEqual([]);
+    expect(rev.accepted).toEqual([]);
+    expect(rev.open[0]?.reason).toBe('veraltet');
+    // both directions present: the decision counts for its own direction only, the reverse stays open
+    const both = resolveRelations(
+      [
+        { from: kA, to: kB, kind: 'Teilhaber', role: null },
+        { from: kB, to: kA, kind: 'Teilhaber', role: null },
+      ],
+      i,
+      [d],
+      [rule],
+    );
+    expect(both.accepted).toHaveLength(1);
+    expect(both.ignored).toEqual([]);
+    expect(both.open.map((o) => o.reason)).toEqual(['veraltet']);
+  });
+  it('caution stems and abbreviations need the confirmation', () => {
+    for (const t of [
+      'Beneficial Owner',
+      'UBO',
+      'Teilhaber',
+      'Mitunternehmer',
+      'Treugeber',
+      'Stifter',
+      'Begünstigter',
+      'Partner',
+      'Geschäftspartner',
+      'Ansprechpartner',
+      'Gründer',
+      'Aktionär',
+      'Shareholder',
+      'Director',
+      'Owner',
+      'Liquidator',
+      'GF',
+      'Gesch.führer',
+      'Geschäftsf.',
+      'gesetzl. Vertreter',
+      'Vorst.',
+      'Bevollm.',
+      'Gesellsch.',
+    ])
+      expect(isCautionKind(t), t).toBe(true);
+    for (const t of ['Nachbar', 'Bekannter', 'Gfeller', 'Tubo'])
+      expect(isCautionKind(t), t).toBe(false);
+    expect(makeRule('Ansprechpartner', TODAY, undefined, false)).toEqual({
+      ok: false,
+      reason: 'needs-confirmation',
+    });
+  });
+  it('record ids: role rows of one person with the same recordId are not ambiguous', () => {
+    const row = { surname: 'Muster', firstname: 'Max', mandateId: '1' };
+    const same = buildPersonKeys([
+      { ...row, recordId: 'p1' },
+      { ...row, recordId: 'p1' },
+    ]);
+    expect(same.ambiguous.size).toBe(0);
+    expect(same.keys[0]).toBe(same.keys[1]);
+    // without recordId and without a complete birth date every row is its own record: ambiguous
+    expect(buildPersonKeys([row, row]).ambiguous.size).toBe(1);
+    // a complete birth date clears the ambiguity
+    expect(
+      buildPersonKeys([
+        { ...row, birth: '1970-01-01' },
+        { ...row, birth: '1970-01-01' },
+      ]).ambiguous.size,
+    ).toBe(0);
+  });
+  it('withdrawDecision removes an orphaned decision with a log and frees the pair', () => {
+    const i = { [kA]: A, [kB]: B };
+    const orphan = relevant(kA, kB, 'Teilhaber', i);
+    const C = { surname: 'Gamma', firstname: 'Gil', birth: '1980-01-01' };
+    const kC = key(C);
+    const other = relevant(kA, kC, 'Bekannter', { ...i, [kC]: C });
+    const rel3 = { from: kA, to: kB, kind: 'Nachbar', role: null };
+    expect(resolveRelations([rel3], i, [orphan], [nachbarRule]).open[0]?.reason).toBe('veraltet');
+    const w = value(
+      withdrawDecision(
+        [orphan, other],
+        { from: kA, to: kB, kind: ' TEILHABER ' },
+        '2026-12-01',
+        'Relation in DATEV gelöscht',
+      ),
+    );
+    expect(w.decisions).toEqual([other]);
+    expect(w.log).toEqual({
+      decidedOn: '2026-12-01',
+      reason: 'Relation in DATEV gelöscht',
+      removed: orphan,
+    });
+    expect(
+      resolveRelations([rel3], { ...i, [kC]: C }, w.decisions, [nachbarRule]).ignored,
+    ).toHaveLength(1);
+  });
+  it('withdrawDecision refuses unknown target, empty reason, bad date', () => {
+    const d = relevant(kA, kB, 'Teilhaber', { [kA]: A, [kB]: B });
+    const t = { from: kA, to: kB, kind: 'Teilhaber' };
+    expect(withdrawDecision([d], { ...t, kind: 'Nachbar' }, TODAY, 'x')).toEqual({
+      ok: false,
+      reason: 'bad-decision',
+    });
+    expect(withdrawDecision([d], { from: kB, to: kA, kind: 'Teilhaber' }, TODAY, 'x').ok).toBe(
+      false,
+    );
+    expect(withdrawDecision([d], t, TODAY, '  ')).toEqual({ ok: false, reason: 'bad-decision' });
+    expect(withdrawDecision([d], t, '2026-13-01', 'x')).toEqual({ ok: false, reason: 'bad-date' });
+    expect([d]).toHaveLength(1);
+  });
 });

@@ -86,6 +86,11 @@ describe('docs/data-model.html against the code', () => {
       expect(html).toContain(`<td>${name}</td><td>${value}</td>`);
     }
   });
+  it('documents the relation functions and the record id rule', () => {
+    for (const f of ['withdrawDecision', 'decide', 'resolveRelations', 'buildPersonKeys'])
+      expect(html).toContain(`<td>${f}</td>`);
+    expect(html).toContain('recordId je Person (nicht je Rollenzeile)');
+  });
   it('states the factory defaults with their counts', () => {
     expect(html).toContain(`(${LEGAL_FORMS.length} Rechtsformen)`);
     expect(html).toContain(`(${DEFAULT_RISK_GROUPS.length} Startgruppen`);

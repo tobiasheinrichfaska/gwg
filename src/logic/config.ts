@@ -217,8 +217,8 @@ export const WORKER_NATURAL_PERSON_LEGAL_FORM = 'natuerliche-person';
  * explicit confirmation (`confirmed`), because such a person may be a partner, owner, representative or have
  * real influence. Compared after `normalizeName` (NFKC, umlauts, case) as a SUBSTRING of the normalized relation
  * text, also with the spaces removed ('Gesell schafter'). On top of this list `isCautionKind` also checks every
- * alias of the core roles (`PERSON_ROLE_ALIASES`); short aliases (up to 3 letters, 'GV', 'GES', 'BTI') only as a
- * whole word. Texts that map exactly to a core role never get a rule at all.
+ * alias of the core roles (`PERSON_ROLE_ALIASES`); short terms and aliases (up to 3 letters, 'GV', 'GES', 'BTI', 'GF',
+ * 'UBO') only as a whole word. Texts that map exactly to a core role never get a rule at all.
  */
 export const RULE_CAUTION_KINDS: readonly string[] = [
   'Prokurist',
@@ -245,6 +245,30 @@ export const RULE_CAUTION_KINDS: readonly string[] = [
   'Beteilig',
   'Anteil',
   'Bevollmächtig',
+  // stems and abbreviations (audit 2026-11-29); up to 3 letters ('GF', 'UBO') only as a whole word
+  'Beneficial',
+  'UBO',
+  'Teilhaber',
+  'Mitunternehmer',
+  'Treugeber',
+  'Stifter',
+  'Begünstigt',
+  // DECISION: 'Partner' also catches 'Geschäftspartner' / 'Ansprechpartner'; that costs only a confirmation
+  // (never a hidden relation), while a miss on 'Partner' (partnership) would hide a real owner.
+  'Partner',
+  'Gründer',
+  'Aktionär',
+  'Shareholder',
+  'Director',
+  'Owner',
+  'Liquidator',
+  'GF',
+  'Gesch fuehr',
+  'Geschäftsf',
+  'Gesetzl',
+  'Vorst',
+  'Bevollm',
+  'Gesellsch',
 ];
 
 /** Limits of the decision file and of a decision (a file over a limit is refused or its entries rejected, never cut silently). */

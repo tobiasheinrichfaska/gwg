@@ -131,7 +131,10 @@ export function coreRoleOf(kind: string): PersonRole | null {
 }
 
 const compact = (n: string) => n.replace(/ /g, '');
-const cautionTerms = [...new Set(RULE_CAUTION_KINDS.map(normalizeName).filter((t) => t !== ''))];
+const cautionAll = [...new Set(RULE_CAUTION_KINDS.map(normalizeName).filter((t) => t !== ''))];
+// terms up to 3 letters ('gf', 'ubo') only as a whole word, else 'Gfeller' would match
+const cautionShort = new Set(cautionAll.filter((t) => t.length <= 3));
+const cautionTerms = cautionAll.filter((t) => t.length > 3);
 // every core role name and alias; up to 3 letters ('gv', 'ges', 'bti', 'wb') only as a whole word, else as a substring
 const coreTerms = [...coreIndex.keys()].filter((t) => t !== '');
 const coreShort = new Set(coreTerms.filter((t) => t.length <= 3));
@@ -146,7 +149,7 @@ export const isCautionKind = (kind: string): boolean => {
   const c = compact(n);
   if (cautionTerms.some((t) => n.includes(t) || c.includes(compact(t)))) return true;
   if (coreLong.some((t) => n.includes(t) || c.includes(compact(t)))) return true;
-  return n.split(' ').some((w) => coreShort.has(w));
+  return n.split(' ').some((w) => coreShort.has(w) || cautionShort.has(w));
 };
 
 /**
@@ -365,8 +368,10 @@ export function makeRule(
  *    and has a missing person (person renamed, key changed) -> open 'veraltet'; only then a rule (a caution text
  *    only if confirmed); else open 'unbekannte-rolle'.
  * Without a DATEV id a renamed person cannot be matched to the old decision automatically: the old decision shows
- * up in `stale` and the relation is clarified again. If BOTH persons of a pair were renamed at once, no shared
- * person is left to connect them and a rule may apply (known limit).
+ * up in `stale` and the relation is clarified again. A rule is NEVER applied while a stale 'relevant' decision
+ * (whose own relation is gone) carries the same text or shares a person with the relation (also when both persons
+ * were renamed at once); a decision for the same text in the opposite direction (pair is unordered) keeps the
+ * relation open, too. Such an orphaned decision is removed only by `withdrawDecision` (explicit user action).
  * If a decision key appears twice in the input, the last one counts (the file reader refuses duplicates).
  */
 export function resolveRelations(
@@ -392,15 +397,17 @@ export function resolveRelations(
   };
   out.stale = staleDecisions(decisions, identities, memo);
   const byKey = new Map<string, RelevanceDecision>();
+  // pair lookup ignores the direction (unordered pair)
+  const pairKey = (a: string, b: string) => JSON.stringify(a < b ? [a, b] : [b, a]);
   const byPair = new Map<string, RelevanceDecision[]>();
   for (const d of decisions) {
     byKey.set(decisionKey(d.from, d.to, d.kind), d);
-    const pk = JSON.stringify([d.from, d.to]);
+    const pk = pairKey(d.from, d.to);
     const list = byPair.get(pk);
     if (list) list.push(d);
     else byPair.set(pk, [d]);
   }
-  const present = new Set<string>();
+  const present = new Set<string>(); // directional: a decision only counts in its own direction
   for (const r of relations) present.add(decisionKey(r.from, r.to, kindOf(r.kind, memo)));
   const staleByKind = new Map<string, RelevanceDecision[]>();
   for (const s of out.stale)
@@ -409,6 +416,10 @@ export function resolveRelations(
       if (list) list.push(s.decision);
       else staleByKind.set(s.decision.kind, [s.decision]);
     }
+  // stale 'relevant' decisions whose own relation is gone: they must never be bypassed by a rule
+  const lostRelevant = out.stale
+    .map((s) => s.decision)
+    .filter((x) => x.relevance === 'relevant' && !present.has(decisionKey(x.from, x.to, x.kind)));
   const byKind = new Map<string, KindRule>();
   for (const r of rules) byKind.set(r.kind, r);
 
@@ -448,8 +459,19 @@ export function resolveRelations(
       continue;
     }
     // no decision under this text: a decision of the same pair under a text that no relation carries any more
-    const orphan = (byPair.get(JSON.stringify([relation.from, relation.to])) ?? []).some(
+    const orphan = (byPair.get(pairKey(relation.from, relation.to)) ?? []).some(
       (x) => !present.has(decisionKey(x.from, x.to, x.kind)),
+    );
+    // a decision for the same text in the OPPOSITE direction is never carried over, nor bypassed by a rule
+    const opposite = byKey.has(decisionKey(relation.to, relation.from, nk));
+    // a lost 'relevant' decision with the same text or a shared person: clarify again, never hide by rule
+    const lost = lostRelevant.some(
+      (x) =>
+        x.kind === nk ||
+        x.from === relation.from ||
+        x.from === relation.to ||
+        x.to === relation.from ||
+        x.to === relation.to,
     );
     // a decision with the same text that lost a person (rename) and shares a person with this relation
     const renamed = (staleByKind.get(nk) ?? []).some(
@@ -459,7 +481,7 @@ export function resolveRelations(
         x.to === relation.from ||
         x.to === relation.to,
     );
-    if (orphan || renamed) {
+    if (orphan || renamed || opposite || lost) {
       out.open.push({ relation, reason: 'veraltet' });
       continue;
     }
@@ -472,6 +494,47 @@ export function resolveRelations(
     out.open.push({ relation, reason: 'unbekannte-rolle' });
   }
   return out;
+}
+
+export interface WithdrawLog {
+  /** Day of the withdrawal. */
+  decidedOn: DateKey;
+  reason: string;
+  /** The decision that was removed, complete. */
+  removed: RelevanceDecision;
+}
+
+/**
+ * Explicit user action: removes ONE decision (also an orphaned one whose relation vanished in DATEV, which would
+ * otherwise keep every new relation of the pair open). `target` is a decision or {from, to, kind} (raw text is
+ * normalized). Returns the remaining list and a log entry the caller must store; nothing is removed silently.
+ * A reason is mandatory. Unknown target: `bad-decision`.
+ */
+export function withdrawDecision(
+  decisions: readonly RelevanceDecision[],
+  target: { from: PersonKey; to: PersonKey; kind: string },
+  today: DateKey,
+  reason: string,
+): Result<{ decisions: RelevanceDecision[]; log: WithdrawLog }> {
+  if (!isDateKey(today)) return fail('bad-date');
+  if (!isRecord(target) || typeof target.kind !== 'string') return fail('bad-decision');
+  if (typeof reason !== 'string' || reason.trim() === '') return fail('bad-decision');
+  const r = cleanReason(reason);
+  if (!r.ok || r.value === undefined) return fail('bad-decision');
+  const nk = normalizeKind(target.kind);
+  const idx = decisions.findIndex(
+    (d) => d.from === target.from && d.to === target.to && d.kind === nk,
+  );
+  const removed = decisions[idx];
+  if (removed === undefined) return fail('bad-decision');
+  return ok({
+    decisions: decisions.filter((_, i) => i !== idx),
+    log: {
+      decidedOn: today,
+      reason: r.value,
+      removed: { ...removed, dependsOn: [...removed.dependsOn] },
+    },
+  });
 }
 
 /** Decisions whose fingerprint no longer fits (a person changed or is gone), with the reason and the persons concerned. */
