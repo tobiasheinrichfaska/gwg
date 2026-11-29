@@ -47,6 +47,15 @@ describe('similarity', () => {
     expect(nameSimilarity('Dr.', 'Hans')).toBeNaN();
     expect(classifyMatch(nameSimilarity('', ''), '1974-05-12', '1980-01-01')).toBe('gelb');
   });
+  it('is NaN at once for over-long or too many-word names (fail-closed, yellow)', () => {
+    const t0 = Date.now();
+    expect(nameSimilarity('a'.repeat(10_000), 'b'.repeat(10_000))).toBeNaN();
+    expect(nameSimilarity('Hans Müller', 'a\u0301'.repeat(100_000))).toBeNaN();
+    expect(nameSimilarity('x '.repeat(21), 'x')).toBeNaN();
+    expect(nameSimilarity('x '.repeat(20), 'x')).not.toBeNaN();
+    expect(Date.now() - t0).toBeLessThan(100);
+    expect(classifyMatch(nameSimilarity('a'.repeat(10_000), 'Hans'), null, null)).toBe('gelb');
+  });
   it('compares other scripts as written instead of dropping them', () => {
     expect(nameSimilarity('Иванов', 'Иванов')).toBe(1);
     expect(nameSimilarity('Иванов', 'Петров')).toBeLessThan(0.5);

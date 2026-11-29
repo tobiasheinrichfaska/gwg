@@ -4,6 +4,8 @@ import {
   DISCREPANCY_RECHECK_DAYS,
   DUNNING_STEPS,
   LEGAL_FORMS,
+  MAX_NAME_LENGTH,
+  MAX_NAME_TOKENS,
   RETENTION_YEARS,
   REVIEW_INTERVAL_MONTHS,
   SANCTION_THRESHOLDS,
@@ -38,6 +40,8 @@ describe('docs/data-model.html against the code', () => {
       ['DISCREPANCY_RECHECK_DAYS', DISCREPANCY_RECHECK_DAYS],
       ['SANCTION_THRESHOLDS.possible', SANCTION_THRESHOLDS.possible],
       ['SANCTION_THRESHOLDS.strong', SANCTION_THRESHOLDS.strong],
+      ['MAX_NAME_LENGTH', MAX_NAME_LENGTH],
+      ['MAX_NAME_TOKENS', MAX_NAME_TOKENS],
     ];
     for (const [name, value] of rows) {
       expect(html).toContain(`<td>${name}</td><td>${value}</td>`);

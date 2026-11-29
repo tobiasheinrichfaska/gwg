@@ -33,6 +33,10 @@ export const DISCREPANCY_RECHECK_DAYS = 60;
 /** Name similarity thresholds of the sanctions screening (0..1). */
 export const SANCTION_THRESHOLDS = { possible: 0.85, strong: 0.9 } as const;
 
+/** Longest raw name (characters) and most words nameSimilarity compares; beyond that it returns NaN (not comparable, yellow) instead of computing: guards against quadratic run time. */
+export const MAX_NAME_LENGTH = 200;
+export const MAX_NAME_TOKENS = 20;
+
 /** Legal forms and the review type each one gets. A plain GbR is a company (type C: representatives and beneficial owners are identified) but has no register entry, so no register lookup (Tobias 2026-11-23, to be confirmed with the chamber). */
 export const LEGAL_FORMS: readonly LegalForm[] = [
   { key: 'natuerliche-person', label: 'Natürliche Person', checkType: 'A', registerLookup: false },
