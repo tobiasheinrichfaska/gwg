@@ -39,31 +39,32 @@ maths; "today" is always a parameter, errors are codes) and a thin UI `src/ui/`.
 
 ## Project Directory
 
-| File/Folder                                                                      | Purpose                                                                                                               |
-| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `CLAUDE.md`                                                                      | Project documentation and conventions                                                                                 |
-| `README.md`                                                                      | Short description (German), license section                                                                           |
-| `FEATURES_REQUIRED.md`                                                           | Critical user paths the audit validates                                                                               |
-| `docs/data-model.html`                                                           | Self-contained data-model reference (`tests/docs.test.ts` ties codes and numbers to it)                               |
-| `docs/datev-stammdaten.md`                                                       | DATEVconnect master-data fields for the import: what gwg can fetch, what it keeps itself                              |
-| `docs/uebergabe-datev.md`                                                        | Handover: DATEV import via the worker (fields, draft worker interface v1, fetch order, rules)                         |
-| `docs/uebergabe.md`                                                              | Handover for a new chat: state, decisions, open points in order                                                       |
-| `manual_tests/`                                                                  | Human-tester instructions (German)                                                                                    |
-| `src/logic/model.ts`                                                             | Types (`Mandate`, `RiskGroup`, `LegalForm`, status unions), `Reason` codes, `Result`                                  |
-| `src/logic/config.ts`                                                            | All numbers and tables as data: intervals, dunning steps, retention, thresholds, legal forms                          |
-| `src/logic/time.ts`                                                              | Calendar maths without time zone (`addMonths` clamps month ends)                                                      |
-| `src/logic/rules.ts`                                                             | Check type, effective risk class, next review, dunning stage, retention, audit exception lists                        |
-| `src/logic/sanctions.ts`                                                         | Name normalization, similarity, traffic light (`classifyMatch`)                                                       |
-| `SECURITY.md`, `docs/AUFTRAG_2026-11-27.md`, `docs/HINWEIS_2026-11-27_pakete.md` | Security policy; order and note of 2026-11-27                                                                         |
-| `src/logic/import.ts`                                                            | Import logic: strict CSV reader, date parsers, row mapping, `importMandates`, worker v1 types and `mapWorkerResponse` |
-| `src/logic/index.ts`                                                             | Public entry of the logic layer                                                                                       |
-| `src/ui/App.tsx`, `src/main.tsx`                                                 | UI shell (placeholder so far)                                                                                         |
-| `tests/`                                                                         | Vitest: `time`, `rules`, `sanctions`, `import`, `docs`; `helpers.ts`, `fakeWorker.ts` (test double of worker v1)      |
-| `index.html`, `vite.config.ts`                                                   | Single-file build (`vite-plugin-singlefile`), dev port 5178                                                           |
-| `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`          | Toolchain                                                                                                             |
-| `.github/workflows/tests.yml`                                                    | Check "Tests": typecheck, lint, format, tests, build                                                                  |
-| `.gitattributes`, `.gitignore`                                                   | LF line endings; ignore rules                                                                                         |
-| `LICENSE`, `LICENSE_COMMERCIAL.md`, `CONTRIBUTING.md`                            | AGPLv3 + commercial                                                                                                   |
+| File/Folder                                                                      | Purpose                                                                                                                       |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`                                                                      | Project documentation and conventions                                                                                         |
+| `README.md`                                                                      | Short description (German), license section                                                                                   |
+| `FEATURES_REQUIRED.md`                                                           | Critical user paths the audit validates                                                                                       |
+| `docs/data-model.html`                                                           | Self-contained data-model reference (`tests/docs.test.ts` ties codes and numbers to it)                                       |
+| `docs/datev-stammdaten.md`                                                       | DATEVconnect master-data fields for the import: what gwg can fetch, what it keeps itself                                      |
+| `docs/uebergabe-datev.md`                                                        | Handover: DATEV import via the worker (fields, draft worker interface v1, fetch order, rules)                                 |
+| `docs/uebergabe.md`                                                              | Handover for a new chat: state, decisions, open points in order                                                               |
+| `manual_tests/`                                                                  | Human-tester instructions (German)                                                                                            |
+| `src/logic/model.ts`                                                             | Types (`Mandate`, `RiskGroup`, `LegalForm`, status unions), `Reason` codes, `Result`                                          |
+| `src/logic/config.ts`                                                            | All numbers and tables as data: intervals, dunning steps, retention, thresholds, legal forms                                  |
+| `src/logic/time.ts`                                                              | Calendar maths without time zone (`addMonths` clamps month ends)                                                              |
+| `src/logic/rules.ts`                                                             | Check type, effective risk class, next review, dunning stage, retention, audit exception lists                                |
+| `src/logic/sanctions.ts`                                                         | Name normalization, similarity, traffic light (`classifyMatch`)                                                               |
+| `SECURITY.md`, `docs/AUFTRAG_2026-11-27.md`, `docs/HINWEIS_2026-11-27_pakete.md` | Security policy; order and note of 2026-11-27                                                                                 |
+| `src/logic/import.ts`                                                            | Import logic: strict CSV reader, date parsers, row mapping, `importMandates`, worker v1 types and `mapWorkerResponse`         |
+| `src/logic/relations.ts`                                                         | Clarification list for relations (person-centred): keys, fingerprints, decisions, rules, `resolveRelations`, file format      |
+| `src/logic/index.ts`                                                             | Public entry of the logic layer                                                                                               |
+| `src/ui/App.tsx`, `src/main.tsx`                                                 | UI shell (placeholder so far)                                                                                                 |
+| `tests/`                                                                         | Vitest: `time`, `rules`, `sanctions`, `import`, `relations`, `docs`; `helpers.ts`, `fakeWorker.ts` (test double of worker v1) |
+| `index.html`, `vite.config.ts`                                                   | Single-file build (`vite-plugin-singlefile`), dev port 5178                                                                   |
+| `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`          | Toolchain                                                                                                                     |
+| `.github/workflows/tests.yml`                                                    | Check "Tests": typecheck, lint, format, tests, build                                                                          |
+| `.gitattributes`, `.gitignore`                                                   | LF line endings; ignore rules                                                                                                 |
+| `LICENSE`, `LICENSE_COMMERCIAL.md`, `CONTRIBUTING.md`                            | AGPLv3 + commercial                                                                                                           |
 
 ---
 
@@ -150,3 +151,12 @@ session the model changes.
   (d) whether list answers are plain arrays, (e) how a mandate that is a natural person without a legal form is
   classed (assumed `natuerliche-person`, `WORKER_NATURAL_PERSON_LEGAL_FORM`). `WorkerResponse` is gwg's own
   assembly of the fetch calls (with a `failures` list), not a worker field. Check all five against the real worker.
+- **Relations clarification list (`src/logic/relations.ts`), open points:** the logic is built and tested with invented
+  persons only. NOT wired to `importMandates`/`mapWorkerResponse` yet (next round: they still report unknown roles as
+  `bad-role`; the person keys and `Relation` records must be built from the worker data there). Where the decisions
+  and rules are stored (`local-vault`) is open; `serializeDecisions`/`parseDecisions` only define the file. The caution
+  list `RULE_CAUTION_KINDS` is a starting proposal (substring match on the normalized text), not a legal list. A core
+  role (aliases in `PERSON_ROLE_ALIASES`) is always accepted; no decision or rule can ignore it. A person without DATEV
+  id and without birth date is keyed with the mandate number (never merged, but then the same person in two mandates
+  has two keys and needs two decisions). A decision key appearing twice in `resolveRelations` input: the last wins
+  (the file reader rejects duplicates). `ruleCounts` counts relations (duplicates included), not distinct pairs.

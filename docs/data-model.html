@@ -102,6 +102,12 @@
       <tr><td>MAX_IMPORT_PERSON_ROWS</td><td>500000</td><td>meiste Zeilen der Personendatei, Adressaten und Beziehungen der Worker-Antwort; zugleich Grenze für die erzeugten Personen (eine Beziehung zählt je Mandat des Adressaten): darüber wird der Rest nicht gelesen, <code>too-large</code> (Quelle worker), <code>incomplete</code></td></tr>
       <tr><td>MAX_IMPORT_COLUMNS</td><td>100</td><td>meiste Spalten einer CSV-Datei</td></tr>
       <tr><td>MAX_FIELD_LENGTH</td><td>1000</td><td>längstes CSV-Feld (Zeichen); längere Zeilen werden mit <code>too-large</code> abgelehnt</td></tr>
+      <tr><td>MAX_DECISIONS</td><td>100000</td><td>meiste Einzelentscheidungen in der Entscheidungsdatei; mehr = <code>too-large</code></td></tr>
+      <tr><td>MAX_KIND_RULES</td><td>5000</td><td>meiste Regeln je Beziehungstext in der Entscheidungsdatei; mehr = <code>too-large</code></td></tr>
+      <tr><td>MAX_KIND_LENGTH</td><td>200</td><td>längster (normalisierter) Beziehungstext einer Entscheidung oder Regel</td></tr>
+      <tr><td>MAX_DEPENDS_ON</td><td>50</td><td>meiste Personen, von denen eine Entscheidung abhängt (Pfadpersonen einer Kette)</td></tr>
+      <tr><td>MAX_PERSON_KEY_LENGTH</td><td>500</td><td>längster <code>PersonKey</code></td></tr>
+      <tr><td>MAX_FINGERPRINT_LENGTH</td><td>20000</td><td>längster Fingerabdruck einer Entscheidung</td></tr>
     </table>
     <p>
       Weitere Daten-Tabellen des Imports in <code>config.ts</code> (ohne Zahlen): <code>DEFAULT_MANDATE_COLUMNS</code>,
@@ -109,7 +115,8 @@
       Rechtsform, Groß/Klein, Leerzeichen und Punkte egal), <code>PERSON_ROLE_ALIASES</code>,
       <code>IMPORT_BOOLEAN_ALIASES</code>, <code>IMPORT_SEPARATORS</code> (; , Tabulator),
       <code>WORKER_NATURAL_PERSON_TYPES</code> und <code>WORKER_NATURAL_PERSON_LEGAL_FORM</code> (beide Annahme,
-      nicht gemessen).
+      nicht gemessen). Klärungsliste der Beziehungen: <code>RULE_CAUTION_KINDS</code> (Rollentexte, deren Regel
+      „nicht relevant“ nur mit Bestätigung gilt; Startvorschlag, Teiltreffer im normalisierten Text).
     </p>
 
     <h2>4 Methoden (reine Logik, ohne Oberfläche)</h2>
@@ -140,6 +147,14 @@
       <tr><td>mapPersonRow</td><td>(row, columns?) =&gt; Result&lt;Person&gt;</td><td>Zeile → Person; Rolle aus der festen Liste, Geburtsdatum auch teilweise</td></tr>
       <tr><td>importMandates</td><td>(csvText, options?) =&gt; Result&lt;ImportResult&gt;</td><td>Ergebnis <code>{mandates, persons, rejected, duplicates, empty, incomplete}</code>. <code>rejected</code>: Zeile, Code, Quelle (mandates, persons, worker), bei Worker-Abruffehlern <code>ref</code> und HTTP-<code>status</code>, bei <code>bad-quote</code> über mehrere Zeilen <code>swallowedLines</code> (verschluckte Zeilen, Startzeile eingeschlossen). <code>empty</code> = 0 Mandate übernommen (nicht als „alles verschwunden“ lesen, erst prüfen); <code>incomplete</code> = ein Teil der Quelle wurde nicht gelesen (bad-quote, fehlgeschlagene Worker-Aufrufe, nicht geladene Adressaten, Personengrenze erreicht), das Ergebnis ist nicht der ganze Stand. Mandantendatei höchstens MAX_IMPORT_ROWS Zeilen, Personendatei MAX_IMPORT_PERSON_ROWS; die Größenprüfung (MAX_IMPORT_CHARS) kommt vor der Trennzeichenerkennung. Doppelte Mandantennummer: keine der Zeilen wird übernommen, sie steht in <code>duplicates</code> mit allen Zeilen. Personen ohne angenommenes Mandat werden abgelehnt (unknown-mandate, duplicate-id)</td></tr>
       <tr><td>mapWorkerResponse</td><td>(response, groups?) =&gt; Result&lt;ImportResult&gt;</td><td>Antwort der Worker-Schnittstelle v1 (Typen <code>Worker…</code>) → dasselbe Ergebnis. Abruffehler (<code>failures</code>) kommen als fetch-failed mit <code>ref</code> und <code>status</code> in <code>rejected</code>. Eine mehrfach vorkommende Adressaten-ID (<code>addressees</code>) wird gemeldet (duplicate-id), keiner der Einträge wird verwendet. Teilen mehrere Mandanten einen Adressaten, behalten alle angenommenen die Personen. Zwei natürliche Personen in einer Beziehung: Richtung nicht erkennbar, nichts übernommen (ambiguous-relationship). Kein Netzwerk in der Logikschicht</td></tr>
+      <tr><td>personKeyOf</td><td>({datevId?, surname, firstname?, birth?, mandateId?}) =&gt; PersonKey</td><td>Stabiler Personenschlüssel: <code>datev:&lt;id&gt;</code> beim Worker-Adressaten, sonst Name|Vorname|Geburtsdatum (normalisiert); ohne Geburtsdatum zusätzlich die Mandantennummer, damit nie zwei Personen zusammenfallen</td></tr>
+      <tr><td>normalizeKind, coreRoleOf, isCautionKind</td><td>(text) =&gt; …</td><td>Beziehungstext normalisieren; Kernrolle eines Textes (Alias-Tabelle, auch nach Normalisierung) oder null; Text auf der Vorsicht-Liste</td></tr>
+      <tr><td>fingerprintOf</td><td>(kind, dependsOn, identities) =&gt; string | null</td><td>Fingerabdruck <code>v1;Text;Name|Vorname|Geburtsdatum;…</code> aller Pfadpersonen in Reihenfolge; null, wenn eine Person unbekannt ist</td></tr>
+      <tr><td>resolveRelations</td><td>(relations, identities, decisions, rules) =&gt; Resolved</td><td>Sortiert jede Beziehung in genau eine Liste: <code>accepted</code> (Kernrolle immer, <code>by: rolle</code>; oder relevante Entscheidung), <code>ignored</code> (Entscheidung oder Regel; nie bei Kernrolle), <code>open</code> (<code>unbekannte-rolle</code>, <code>veraltet</code> bei nicht passendem Fingerabdruck, <code>unbekannte-person</code>). Reihenfolge: Person bekannt, Einzelentscheidung (nur mit passendem Fingerabdruck), Regel (Vorsicht-Texte nur bestätigt). <code>ruleCounts</code>: Treffer je Regel</td></tr>
+      <tr><td>decide</td><td>(relation, relevance, asRole, today, reason, identities, dependsOn?) =&gt; Result&lt;RelevanceDecision&gt;</td><td>Erzeugt eine geprüfte Entscheidung (relevant nur mit <code>asRole</code>; nicht auf Kernrollen; Personen müssen bekannt sein); Fehler <code>bad-decision</code>, <code>bad-date</code></td></tr>
+      <tr><td>makeRule</td><td>(kind, today, reason, confirmed) =&gt; Result&lt;KindRule&gt;</td><td>Regel „Beziehungstext nicht relevant“; Kernrollen-Text = <code>core-role-rule</code>, Vorsicht-Text ohne Bestätigung = <code>needs-confirmation</code></td></tr>
+      <tr><td>staleDecisions</td><td>(decisions, identities) =&gt; StaleDecision[]</td><td>Entscheidungen, deren Fingerabdruck (alle Pfadpersonen) nicht mehr passt, mit Grund (<code>person-fehlt</code>, <code>geaendert</code>) und den betroffenen Personen</td></tr>
+      <tr><td>serializeDecisions, parseDecisions</td><td>(decisions, rules) =&gt; string; (unknown) =&gt; Result&lt;DecisionFile&gt;</td><td>Versioniertes JSON <code>{version: 1, decisions, rules}</code>. Der Leser ist streng: kaputte Datei = <code>bad-response</code>, Obergrenzen = <code>too-large</code>; einzelne unlesbare oder doppelte Einträge stehen in <code>rejected</code> (Abschnitt, Position, Code), nie still verworfen</td></tr>
       <tr><td>addDays, addMonths, daysBetween, isDateKey</td><td>Kalenderrechnung</td><td>Ohne Zeitzone; „heute“ ist immer ein Parameter</td></tr>
     </table>
 
@@ -165,6 +180,9 @@
       <tr><td>fetch-failed</td><td>Worker: Daten konnten nicht (vollständig) abgerufen werden</td></tr>
       <tr><td>bad-response</td><td>Worker-Antwort nicht in der erwarteten Form</td></tr>
       <tr><td>ambiguous-relationship</td><td>Worker: Beziehung zwischen zwei natürlichen Personen, die Rolle lässt sich keiner Seite zuordnen; wird gemeldet, nicht übernommen</td></tr>
+      <tr><td>bad-decision</td><td>Beziehungsentscheidung oder Regel unlesbar oder unzulässig (relevant ohne Rolle, Kernrolle, unbekannte Person, falsche Pfadpersonen, Text leer oder zu lang, Begründung ungültig)</td></tr>
+      <tr><td>core-role-rule</td><td>Regel auf einen Beziehungstext, der auf eine Kernrolle zeigt: abgelehnt, eine Kernrolle ist nie ignorierbar</td></tr>
+      <tr><td>needs-confirmation</td><td>Regel auf einen Text der Vorsicht-Liste ohne Bestätigung</td></tr>
     </table>
 
     <h2>5 Beziehungen</h2>
@@ -180,6 +198,24 @@
       <tr><td>Mandate</td><td>riskGroupId</td><td>RiskGroup</td><td>n : 0..1</td></tr>
       <tr><td>Mandate</td><td>legalForm</td><td>LegalForm</td><td>n : 1</td></tr>
       <tr><td>Person</td><td>mandateId</td><td>Mandate</td><td>n : 1</td></tr>
+    </table>
+
+    <h3>Klärungsliste der Beziehungen (<code>relations.ts</code>)</h3>
+    <p>
+      Die PERSON ist die Einheit, nicht das Mandat (DATEV ist ehemann-zentriert: die Ehefrau kann nur als
+      Beziehung existieren). Eine Entscheidung gilt für (Person A, Person B, Beziehungstext) ohne Mandat;
+      dieselbe Beziehung in zwei Mandaten ist eine Entscheidung. Noch nicht an den Import angeschlossen,
+      Speicherung im Tresor offen.
+    </p>
+    <table>
+      <tr><th>Typ</th><th>Felder</th></tr>
+      <tr><td>PersonKey</td><td>String: <code>datev:&lt;id&gt;</code> oder <code>name:Name|Vorname|Geburtsdatum[|m:Mandant]</code></td></tr>
+      <tr><td>PersonIdentity</td><td>surname, firstname, birth (PartialDate)</td></tr>
+      <tr><td>Relation</td><td>from, to (PersonKey), kind (DATEV-Text, roh), role (PersonRole | null)</td></tr>
+      <tr><td>RelevanceDecision</td><td>from, to, kind (normalisiert), relevance (relevant | nicht-relevant), asRole (Pflicht bei relevant), decidedOn, reason?, fingerprint, dependsOn (Standard [from, to])</td></tr>
+      <tr><td>KindRule</td><td>kind (normalisiert), relevance (nur nicht-relevant), decidedOn, reason?, confirmed</td></tr>
+      <tr><td>Resolved</td><td>accepted, ignored, open, ruleCounts</td></tr>
+      <tr><td>DecisionFile</td><td>decisions, rules, rejected (section, index, reason)</td></tr>
     </table>
 
     <h2>6 Werkseinstellungen</h2>

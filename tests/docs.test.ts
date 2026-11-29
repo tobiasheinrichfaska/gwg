@@ -4,13 +4,19 @@ import {
   DISCREPANCY_RECHECK_DAYS,
   DUNNING_STEPS,
   LEGAL_FORMS,
+  MAX_DECISIONS,
+  MAX_DEPENDS_ON,
   MAX_FIELD_LENGTH,
+  MAX_FINGERPRINT_LENGTH,
   MAX_IMPORT_CHARS,
   MAX_IMPORT_COLUMNS,
   MAX_IMPORT_PERSON_ROWS,
   MAX_IMPORT_ROWS,
+  MAX_KIND_LENGTH,
+  MAX_KIND_RULES,
   MAX_NAME_LENGTH,
   MAX_NAME_TOKENS,
+  MAX_PERSON_KEY_LENGTH,
   RETENTION_YEARS,
   REVIEW_INTERVAL_MONTHS,
   SANCTION_THRESHOLDS,
@@ -40,6 +46,9 @@ const REASONS: Record<Reason, true> = {
   'fetch-failed': true,
   'bad-response': true,
   'ambiguous-relationship': true,
+  'bad-decision': true,
+  'core-role-rule': true,
+  'needs-confirmation': true,
 };
 
 describe('docs/data-model.html against the code', () => {
@@ -64,6 +73,12 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_IMPORT_PERSON_ROWS', MAX_IMPORT_PERSON_ROWS],
       ['MAX_IMPORT_COLUMNS', MAX_IMPORT_COLUMNS],
       ['MAX_FIELD_LENGTH', MAX_FIELD_LENGTH],
+      ['MAX_DECISIONS', MAX_DECISIONS],
+      ['MAX_KIND_RULES', MAX_KIND_RULES],
+      ['MAX_KIND_LENGTH', MAX_KIND_LENGTH],
+      ['MAX_DEPENDS_ON', MAX_DEPENDS_ON],
+      ['MAX_PERSON_KEY_LENGTH', MAX_PERSON_KEY_LENGTH],
+      ['MAX_FINGERPRINT_LENGTH', MAX_FINGERPRINT_LENGTH],
     ];
     for (const [name, value] of rows) {
       expect(html).toContain(`<td>${name}</td><td>${value}</td>`);

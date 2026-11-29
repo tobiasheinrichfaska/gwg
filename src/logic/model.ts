@@ -86,7 +86,10 @@ export type Reason =
   | 'duplicate-id'
   | 'fetch-failed'
   | 'bad-response'
-  | 'ambiguous-relationship';
+  | 'ambiguous-relationship'
+  | 'bad-decision'
+  | 'core-role-rule'
+  | 'needs-confirmation';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
 

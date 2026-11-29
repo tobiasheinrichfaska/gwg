@@ -210,3 +210,31 @@ export const WORKER_NATURAL_PERSON_TYPES: readonly string[] = ['natural_person']
 
 /** ASSUMPTION: a client that points to a natural person and has no legal form id gets this legal form. */
 export const WORKER_NATURAL_PERSON_LEGAL_FORM = 'natuerliche-person';
+
+/**
+ * Relations clarification list (`relations.ts`). STARTING PROPOSAL, not law: role texts for which a rule
+ * "this kind of relation is not relevant" is only applied after an explicit confirmation (`KindRule.confirmed`),
+ * because such a person may be a representative or have real influence. Compared after `normalizeName`; a
+ * relation text that CONTAINS one of these terms counts (stems allowed). Texts that map to a core role
+ * (`PERSON_ROLE_ALIASES`) never get a rule at all.
+ */
+export const RULE_CAUTION_KINDS: readonly string[] = [
+  'Prokurist',
+  'Prokura',
+  'Handlungsbevollmächtigter',
+  'Bevollmächtigter',
+  'Vorstand',
+  'Geschäftsführ',
+  'Geschäftsleit',
+  'Beirat',
+  'Aufsichtsrat',
+  'Verwaltungsrat',
+];
+
+/** Limits of the decision file and of a decision (a file over a limit is refused or its entries rejected, never cut silently). */
+export const MAX_DECISIONS = 100_000;
+export const MAX_KIND_RULES = 5_000;
+export const MAX_KIND_LENGTH = 200;
+export const MAX_DEPENDS_ON = 50;
+export const MAX_PERSON_KEY_LENGTH = 500;
+export const MAX_FINGERPRINT_LENGTH = 20_000;
