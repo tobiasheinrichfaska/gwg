@@ -354,3 +354,19 @@ export const COMPANY_FORM_TOKENS: readonly string[] = [
   'company',
   'gesellschaft',
 ];
+
+/**
+ * Own legal forms (`legalforms.ts`, Tobias 2026-11-29): limits of the legal-form book. A request over a limit is
+ * refused with a code, a file over a limit is refused or its entries rejected, never cut silently. Starting values, not law.
+ */
+export const MAX_CUSTOM_FORMS = 200;
+/** Most spellings a form carries on top of the built-in table: own aliases plus added spellings (`addAlias`). */
+export const MAX_ALIASES_PER_FORM = 50;
+/** Longest alias and longest label of an own form (characters). */
+export const MAX_ALIAS_LENGTH = 100;
+/** Longest key of an own form (characters; the key syntax is a-z, 0-9 and single hyphens). */
+export const MAX_FORM_KEY_LENGTH = 40;
+/** Longest reason of an own form, a changed form or an added spelling (characters). */
+export const MAX_FORM_REASON_LENGTH = 500;
+/** Longest legal-form file text (characters) `parseLegalFormBook` reads; more = 'too-large'. */
+export const MAX_LEGAL_FORM_FILE_CHARS = 10_000_000;

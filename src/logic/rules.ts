@@ -15,8 +15,10 @@ import {
   type Mandate,
   type Result,
   type RiskClass,
+  type LegalForm,
   type RiskGroup,
 } from './model.ts';
+import { checkTypeOfWith } from './legalforms.ts';
 import { addMonths, daysBetween, isDateKey } from './time.ts';
 
 export const MAX_REASON_LENGTH = 500;
@@ -74,14 +76,16 @@ export function retentionDueFrom(endedOn: DateKey | null): DateKey | null {
   return isDateKey(due) ? due : null;
 }
 
+/** `forms`: legal forms to check against (default `LEGAL_FORMS`; with own forms pass `effectiveLegalForms(book)`). */
 export function checkMandate(
   m: Mandate,
   groups: readonly RiskGroup[] = DEFAULT_RISK_GROUPS,
+  forms: readonly LegalForm[] = LEGAL_FORMS,
 ): Result<Mandate> {
   if (typeof m.id !== 'string' || typeof m.name !== 'string') return fail('bad-id');
   if (m.id.trim() === '' || m.name.trim() === '') return fail('bad-id');
   if (typeof m.riskReason !== 'string') return fail('bad-risk-reason');
-  if (checkTypeOf(m.legalForm) === null) return fail('unknown-legal-form');
+  if (checkTypeOfWith(forms, m.legalForm) === null) return fail('unknown-legal-form');
   if (m.riskGroupId !== null) {
     // Broken group configuration (missing, duplicate id, invalid risk class) fails closed.
     const matches = groups.filter((g) => g.id === m.riskGroupId);
@@ -127,13 +131,14 @@ export function auditExceptions(
   mandates: readonly Mandate[],
   today: DateKey,
   groups: readonly RiskGroup[] = DEFAULT_RISK_GROUPS,
+  forms: readonly LegalForm[] = LEGAL_FORMS,
 ): AuditExceptions {
   // Fail closed: only an explicit `false` is exempt; undefined/null/0/'false' are looked at and land in `invalid`.
   const valid: Mandate[] = [];
   const invalid: Mandate[] = [];
   for (const m of mandates) {
     if (m.active === false) continue;
-    if (!checkMandate(m, groups).ok) {
+    if (!checkMandate(m, groups, forms).ok) {
       invalid.push(m);
       continue;
     }

@@ -6,6 +6,12 @@ import {
   DUNNING_STEPS,
   LEGAL_FORMS,
   MAX_ACKNOWLEDGED,
+  MAX_ALIASES_PER_FORM,
+  MAX_ALIAS_LENGTH,
+  MAX_CUSTOM_FORMS,
+  MAX_FORM_KEY_LENGTH,
+  MAX_FORM_REASON_LENGTH,
+  MAX_LEGAL_FORM_FILE_CHARS,
   MAX_ACKNOWLEDGE_LOGS,
   MAX_DECISION_FILE_CHARS,
   MAX_DECISIONS,
@@ -55,6 +61,12 @@ const REASONS: Record<Reason, true> = {
   'bad-decision': true,
   'core-role-rule': true,
   'needs-confirmation': true,
+  'bad-form': true,
+  'bad-form-reason': true,
+  'duplicate-form': true,
+  'alias-collision': true,
+  'builtin-form': true,
+  'form-in-use': true,
 };
 
 describe('docs/data-model.html against the code', () => {
@@ -78,6 +90,12 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_IMPORT_ROWS', MAX_IMPORT_ROWS],
       ['MAX_IMPORT_PERSON_ROWS', MAX_IMPORT_PERSON_ROWS],
       ['MAX_LEGAL_FORM_QUESTION_EXAMPLES', MAX_LEGAL_FORM_QUESTION_EXAMPLES],
+      ['MAX_CUSTOM_FORMS', MAX_CUSTOM_FORMS],
+      ['MAX_ALIASES_PER_FORM', MAX_ALIASES_PER_FORM],
+      ['MAX_ALIAS_LENGTH', MAX_ALIAS_LENGTH],
+      ['MAX_FORM_KEY_LENGTH', MAX_FORM_KEY_LENGTH],
+      ['MAX_FORM_REASON_LENGTH', MAX_FORM_REASON_LENGTH],
+      ['MAX_LEGAL_FORM_FILE_CHARS', MAX_LEGAL_FORM_FILE_CHARS],
       ['MAX_IMPORT_COLUMNS', MAX_IMPORT_COLUMNS],
       ['MAX_FIELD_LENGTH', MAX_FIELD_LENGTH],
       ['MAX_DECISIONS', MAX_DECISIONS],
@@ -139,6 +157,31 @@ describe('docs/data-model.html against the code', () => {
     // the two codes whose behaviour changed say so
     expect(html).toMatch(/not-natural-person<\/td><td>Seit Runde 16/);
     expect(html).toMatch(/bad-role<\/td><td>Rollen- oder Beziehungstext leer/);
+  });
+  it('documents the own legal forms', () => {
+    for (const f of [
+      'addCustomForm',
+      'addAlias',
+      'changeCustomForm',
+      'removeCustomForm',
+      'effectiveLegalForms',
+      'resolveLegalFormQuestion',
+      'legalFormTexts',
+      'checkTypeOfWith, needsRegisterLookupWith',
+      'legalFormSet, legalFormKeyOfWith',
+      'serializeLegalFormBook, parseLegalFormBook',
+    ])
+      expect(html).toContain(`<td>${f}</td>`);
+    for (const t of [
+      'CustomLegalForm',
+      'AliasAddition',
+      'LegalFormBook',
+      'FormChange',
+      'LegalFormSet',
+      'QuestionLog',
+      'affectedMandates',
+    ])
+      expect(html).toContain(t);
   });
   it('states the factory defaults with their counts', () => {
     expect(html).toContain(`(${LEGAL_FORMS.length} Rechtsformen)`);

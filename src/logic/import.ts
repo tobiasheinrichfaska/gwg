@@ -4,8 +4,6 @@ import {
   DEFAULT_RISK_GROUPS,
   IMPORT_BOOLEAN_ALIASES,
   IMPORT_SEPARATORS,
-  LEGAL_FORMS,
-  LEGAL_FORM_ALIASES,
   MAX_FIELD_LENGTH,
   MAX_IMPORT_CHARS,
   MAX_IMPORT_COLUMNS,
@@ -20,6 +18,7 @@ import {
   WORKER_NATURAL_PERSON_TYPES,
   type Separator,
 } from './config.ts';
+import { BUILTIN_LEGAL_FORM_SET, normalizeFormAlias, type LegalFormSet } from './legalforms.ts';
 import { checkMandate } from './rules.ts';
 import {
   fail,
@@ -279,8 +278,7 @@ export type Row = Readonly<Record<string, string | undefined>>;
 export const normalizeColumn = (s: string): string =>
   s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
-const normalizeAlias = (s: string): string =>
-  s.normalize('NFC').toLowerCase().replace(/[\s.]/g, '');
+const normalizeAlias = normalizeFormAlias;
 
 function aliasIndex<K extends string>(
   table: Readonly<Record<K, readonly string[]>>,
@@ -296,16 +294,11 @@ function aliasIndex<K extends string>(
   return index;
 }
 
-const legalFormIndex = aliasIndex(
-  Object.fromEntries(
-    LEGAL_FORMS.map((f) => [f.key, [f.label, ...(LEGAL_FORM_ALIASES[f.key] ?? [])]]),
-  ) as Record<string, readonly string[]>,
-);
 const roleIndex = aliasIndex(PERSON_ROLE_ALIASES);
 
 /** Legal form key for a spelling, or null (never guessed). */
 export function legalFormKeyOf(text: string): string | null {
-  return legalFormIndex.get(normalizeAlias(String(text))) ?? null;
+  return BUILTIN_LEGAL_FORM_SET.keyOf(text);
 }
 
 /** Person role for a spelling, or null. */
@@ -346,13 +339,14 @@ export function mapMandateRow(
   row: Row,
   columns: MandateColumns = DEFAULT_MANDATE_COLUMNS,
   groups: readonly RiskGroup[] = DEFAULT_RISK_GROUPS,
+  forms: LegalFormSet = BUILTIN_LEGAL_FORM_SET,
 ): Result<Mandate> {
   const raw = pick(row, columns);
   const text = (f: keyof Mandate) => (raw.get(f) ?? '').trim();
   const id = text('id');
   const name = text('name');
   if (id === '' || name === '' || hasControl(id) || hasControl(name)) return fail('bad-id');
-  const legalForm = legalFormKeyOf(text('legalForm'));
+  const legalForm = forms.keyOf(text('legalForm'));
   if (legalForm === null) return fail('unknown-legal-form');
   const active = boolOf(text('active'));
   if (active === null) return fail('bad-status');
@@ -380,7 +374,7 @@ export function mapMandateRow(
     lastCheckOn: last.value,
     endedOn: ended.value,
   };
-  return checkMandate(m, groups);
+  return checkMandate(m, groups, forms.forms);
 }
 
 /**
@@ -644,6 +638,8 @@ export interface ImportOptions {
   /** Second file with the persons of the mandates. */
   personsCsv?: string;
   groups?: readonly RiskGroup[];
+  /** Legal forms and spellings (default: the built-in ones; with own forms pass `legalFormSet(book)`). */
+  forms?: LegalFormSet;
 }
 
 const REQUIRED_MANDATE: readonly (keyof Mandate)[] = ['id', 'name', 'legalForm', 'active'];
@@ -722,7 +718,7 @@ export function importMandates(csvText: string, options: ImportOptions = {}): Re
   const rejected: ImportRejected[] = [];
   const questions = makeQuestions();
   const ms = mapTable(mt.value, 'mandates', rejected, (row) => {
-    const res = mapMandateRow(row, mCols, options.groups);
+    const res = mapMandateRow(row, mCols, options.groups, options.forms);
     if (!res.ok && res.reason === 'unknown-legal-form') {
       const raw = pick(row, mCols);
       const id = (raw.get('id') ?? '').trim();
@@ -889,6 +885,7 @@ function mapWorkerClient(
   legalForms: Map<string, string>,
   dupAddressees: ReadonlySet<string>,
   groups: readonly RiskGroup[],
+  forms: LegalFormSet,
 ): { result: Result<Mandate>; addresseeId: string | null; formText?: string } {
   const natural = idOf(c?.natural_person_id);
   const legal = idOf(c?.legal_person_id);
@@ -905,7 +902,7 @@ function mapWorkerClient(
   let legalForm: string | null;
   if (formId !== null) {
     const label = legalForms.get(formId);
-    legalForm = label === undefined ? null : legalFormKeyOf(label);
+    legalForm = label === undefined ? null : forms.keyOf(label);
   } else legalForm = natural !== null ? WORKER_NATURAL_PERSON_LEGAL_FORM : null;
   const status = c.status === 'active' ? true : c.status === 'inactive' ? false : null;
   if (status === null) return { result: fail('bad-status'), addresseeId };
@@ -937,7 +934,7 @@ function mapWorkerClient(
     lastCheckOn: null,
     endedOn,
   };
-  return { result: checkMandate(m, groups), addresseeId };
+  return { result: checkMandate(m, groups, forms.forms), addresseeId };
 }
 
 type PartyKind = 'person' | 'gesellschaft';
@@ -991,6 +988,7 @@ function makeUnionFind() {
 export function mapWorkerResponse(
   resp: WorkerResponse,
   groups: readonly RiskGroup[] = DEFAULT_RISK_GROUPS,
+  forms: LegalFormSet = BUILTIN_LEGAL_FORM_SET,
 ): Result<ImportResult> {
   if (
     !Array.isArray(resp?.clients) ||
@@ -1051,6 +1049,7 @@ export function mapWorkerResponse(
       legalForms,
       dupAddressees,
       groups,
+      forms,
     );
     if (result.ok) mandateCands.push({ line: i + 1, value: result.value });
     else {
@@ -1184,7 +1183,7 @@ export function mapWorkerResponse(
     else {
       const formId = idOf(a.current_legal_form_id);
       const label = formId === null ? undefined : legalForms.get(formId);
-      legalForm = label === undefined ? null : legalFormKeyOf(label);
+      legalForm = label === undefined ? null : forms.keyOf(label);
       if (formId !== null && legalForm === null) partyForms.set(id, label ?? `kennung:${formId}`);
     }
     const identity: PartyIdentity = { kind: 'gesellschaft', name, legalForm, registerNumber };

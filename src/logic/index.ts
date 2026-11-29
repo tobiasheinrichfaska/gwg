@@ -6,3 +6,4 @@ export * from './sanctions.ts';
 export * from './import.ts';
 export * from './relations.ts';
 export * from './clarification.ts';
+export * from './legalforms.ts';

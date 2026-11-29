@@ -89,7 +89,13 @@ export type Reason =
   | 'ambiguous-relationship'
   | 'bad-decision'
   | 'core-role-rule'
-  | 'needs-confirmation';
+  | 'needs-confirmation'
+  | 'bad-form'
+  | 'bad-form-reason'
+  | 'duplicate-form'
+  | 'alias-collision'
+  | 'builtin-form'
+  | 'form-in-use';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
 

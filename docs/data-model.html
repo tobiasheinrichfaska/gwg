@@ -101,6 +101,12 @@
       <tr><td>MAX_IMPORT_ROWS</td><td>50000</td><td>meiste Mandantenzeilen (und Mandanten der Worker-Antwort) je Import</td></tr>
       <tr><td>MAX_IMPORT_PERSON_ROWS</td><td>500000</td><td>meiste Zeilen der Personendatei, Adressaten und Beziehungen der Worker-Antwort; zugleich Grenze für die erzeugten Personen (eine Beziehung zählt je Mandat des Adressaten): darüber wird der Rest nicht gelesen, <code>too-large</code> (Quelle worker), <code>incomplete</code></td></tr>
       <tr><td>MAX_LEGAL_FORM_QUESTION_EXAMPLES</td><td>20</td><td>meiste Beispiel-Mandantennummern je Rechtsform-Frage (<code>legalFormQuestions</code>); <code>count</code> bleibt exakt</td></tr>
+      <tr><td>MAX_CUSTOM_FORMS</td><td>200</td><td>meiste eigene Rechtsformen (<code>legalforms.ts</code>); mehr = <code>too-large</code>; Startwert</td></tr>
+      <tr><td>MAX_ALIASES_PER_FORM</td><td>50</td><td>meiste eigene und ergänzte Schreibweisen je Rechtsform (eingebaut oder eigen); Startwert</td></tr>
+      <tr><td>MAX_ALIAS_LENGTH</td><td>100</td><td>längste Schreibweise und längste Bezeichnung einer eigenen Rechtsform (Zeichen)</td></tr>
+      <tr><td>MAX_FORM_KEY_LENGTH</td><td>40</td><td>längster Schlüssel einer eigenen Rechtsform (a-z, 0-9, einzelne Bindestriche)</td></tr>
+      <tr><td>MAX_FORM_REASON_LENGTH</td><td>500</td><td>längste Begründung einer eigenen Rechtsform, Änderung oder ergänzten Schreibweise</td></tr>
+      <tr><td>MAX_LEGAL_FORM_FILE_CHARS</td><td>10000000</td><td>längster Dateitext, den <code>parseLegalFormBook</code> liest; mehr = <code>too-large</code></td></tr>
       <tr><td>MAX_IMPORT_COLUMNS</td><td>100</td><td>meiste Spalten einer CSV-Datei</td></tr>
       <tr><td>MAX_FIELD_LENGTH</td><td>1000</td><td>längstes CSV-Feld (Zeichen); längere Zeilen werden mit <code>too-large</code> abgelehnt</td></tr>
       <tr><td>MAX_DECISIONS</td><td>100000</td><td>meiste Einzelentscheidungen in der Entscheidungsdatei; mehr = <code>too-large</code></td></tr>
@@ -132,6 +138,7 @@
       <tr><th>Funktion</th><th>Signatur</th><th>Zweck</th></tr>
       <tr><td>checkTypeOf</td><td>(legalForm: string) =&gt; CheckType | null</td><td>Prüftyp einer Rechtsform</td></tr>
       <tr><td>needsRegisterLookup</td><td>(legalForm: string) =&gt; boolean</td><td>Gehört ein Registerabruf zur Prüfung dieser Rechtsform</td></tr>
+      <tr><td>checkMandate, auditExceptions</td><td>(…, groups?, forms?) =&gt; …</td><td>Optionaler Parameter <code>forms</code> (<code>LegalForm[]</code>, Standard <code>LEGAL_FORMS</code>); mit eigenen Rechtsformen <code>effectiveLegalForms(book)</code> übergeben. Ohne den Parameter unverändertes Verhalten</td></tr>
       <tr><td>effectiveRiskClass</td><td>(m, groups?) =&gt; RiskClass | null</td><td>Klasse der Gruppe; PEP immer hoch</td></tr>
       <tr><td>nextReviewDate</td><td>(m, groups?) =&gt; DateKey | null</td><td>Letzte Prüfung plus Intervall der Klasse (Monatsende wird begrenzt)</td></tr>
       <tr><td>dunningStage</td><td>(firstRequestOn, today) =&gt; DunningStage</td><td>Stufe der Mahnleiter: keine, erinnerung, androhung, eskalation</td></tr>
@@ -210,6 +217,12 @@
       <tr><td>bad-decision</td><td>Beziehungsentscheidung oder Regel unlesbar oder unzulässig (relevant ohne Rolle, Kernrolle, unbekannte Person, falsche Pfadpersonen, Text leer oder zu lang, Begründung ungültig)</td></tr>
       <tr><td>core-role-rule</td><td>Regel auf einen Beziehungstext, der auf eine Kernrolle zeigt: abgelehnt, eine Kernrolle ist nie ignorierbar</td></tr>
       <tr><td>needs-confirmation</td><td>Regel oder „nicht relevant“-Entscheidung auf einen Text der Vorsicht-Liste ohne Bestätigung</td></tr>
+      <tr><td>bad-form</td><td>Eigene Rechtsform: Schlüssel (Syntax, Länge), Bezeichnung, Prüftyp, Registerabruf-Kennzeichen, Schreibweise, Änderung (leer, unbekanntes Feld, nichts geändert) oder Dateieintrag unlesbar; Frage ohne brauchbaren Text (leer oder <code>kennung:…</code>)</td></tr>
+      <tr><td>bad-form-reason</td><td>Begründung einer eigenen Rechtsform, Änderung oder Schreibweise fehlt (mindestens 3 Buchstaben oder Ziffern), ist zu lang oder hat Steuerzeichen</td></tr>
+      <tr><td>duplicate-form</td><td>Schlüssel einer eigenen Rechtsform gibt es schon (auch doppelter Eintrag in der Datei)</td></tr>
+      <tr><td>alias-collision</td><td>Schlüssel, Bezeichnung oder Schreibweise gehört schon zu einer anderen (oder derselben) Rechtsform, eingebaut oder eigen; nie still aufgelöst</td></tr>
+      <tr><td>builtin-form</td><td>Schlüssel einer eingebauten Rechtsform: nicht überschreibbar, nicht änderbar, nicht entfernbar</td></tr>
+      <tr><td>form-in-use</td><td>Eigene Rechtsform wird von Mandaten (oder Beteiligten) benutzt und kann nicht entfernt werden</td></tr>
     </table>
 
     <h2>5 Beziehungen</h2>
@@ -242,13 +255,50 @@
       <tr><td>CompanyIdentity</td><td>kind 'gesellschaft', name, legalForm (Schlüssel einer Rechtsform | null), registerNumber (string | null)</td></tr>
       <tr><td>PartyIdentity</td><td>PersonIdentity | CompanyIdentity; Fingerabdruck einer Gesellschaft: Name, Rechtsform, Registernummer (normalisiert)</td></tr>
       <tr><td>ImportResult</td><td>mandates, persons (veraltend, redundant zu relations: Kernrollen direkt am Mandat), rejected, duplicates, empty, incomplete, <strong>parties</strong> (Record Beteiligten-Schlüssel → PartyIdentity, Personen UND Gesellschaften UND die Mandate selbst, Objekt ohne Prototyp), <strong>mandateParties</strong> (Mandantennummer → Schlüssel des Mandats als Beteiligter), <strong>relations</strong> (Relation[], je (from, to, Text) einmal), <strong>ambiguous</strong> (Schlüssel für mehrere Quelldatensätze, sortiert), <strong>legalFormQuestions</strong></td></tr>
-      <tr><td>LegalFormQuestion</td><td>text (normalisiert; leer = keine Rechtsform angegeben; <code>kennung:&lt;id&gt;</code> = Kennung fehlt im Katalog), count (exakt: Mandatszeilen und Beteiligte), mandateIds (höchstens MAX_LEGAL_FORM_QUESTION_EXAMPLES Beispiele). Die Mandatszeile bleibt abgelehnt; die Verwaltung eigener Rechtsformen folgt in Runde 17</td></tr>
+      <tr><td>LegalFormQuestion</td><td>text (normalisiert; leer = keine Rechtsform angegeben; <code>kennung:&lt;id&gt;</code> = Kennung fehlt im Katalog), count (exakt: Mandatszeilen und Beteiligte), mandateIds (höchstens MAX_LEGAL_FORM_QUESTION_EXAMPLES Beispiele). Die Mandatszeile bleibt abgelehnt; beantwortet wird die Frage mit <code>resolveLegalFormQuestion</code> (Abschnitt „Eigene Rechtsformen“), danach neu einlesen</td></tr>
       <tr><td>Relation</td><td>from, to (PersonKey), kind (DATEV-Text, roh), role (PersonRole | null)</td></tr>
       <tr><td>RelevanceDecision</td><td>from, to (verschieden), kind (normalisiert), relevance (relevant | nicht-relevant), asRole (Pflicht bei relevant), decidedOn, reason?, fingerprint, context? (nur nicht-relevant: Umfeld-Signatur je abhängiger Person, <code>PartyKey</code> → <code>c1:…</code>), confirmed? (Bestätigung einer „nicht relevant“-Entscheidung auf Vorsicht-Text; <code>decide</code> ohne sie: <code>needs-confirmation</code>), dependsOn (Standard [from, to])</td></tr>
       <tr><td>Acknowledgement</td><td>from, to, kind (normalisiert), context (Signatur von from und to, ohne die Beziehung selbst), decidedOn, reason (Pflicht): Quittung eines Regeltreffers für genau dieses Umfeld</td></tr>
       <tr><td>KindRule</td><td>kind (normalisiert), relevance (nur nicht-relevant), decidedOn, reason?, confirmed</td></tr>
       <tr><td>Resolved</td><td>accepted, ignored, open (Gründe auch <code>umfeld-geaendert</code>, <code>umfeld-unbekannt</code>), ruleCounts, stale (StaleDecision.why: person-fehlt, geaendert, umfeld-geaendert, umfeld-unbekannt)</td></tr>
       <tr><td>DecisionFile</td><td>decisions, rules, acknowledged und acknowledgeLogs (leer bei alter Datei), rejected (section: decisions | rules | acknowledged | acknowledgeLogs, index, reason)</td></tr>
+    </table>
+
+    <h3>Eigene Rechtsformen (<code>legalforms.ts</code>)</h3>
+    <p>
+      Zwei Schichten (Tobias, 2026-11-29): die EINGEBAUTEN Formen (<code>LEGAL_FORMS</code>, unveränderlich; der Nutzer
+      ergänzt nur Schreibweisen) und EIGENE Formen, die der Nutzer ohne Programmänderung anlegt. Die rechtliche
+      Einordnung (Prüftyp, Registerabruf) einer eigenen Form liegt beim Nutzer; gwg hält sie nur widerspruchsfrei und
+      protokolliert jede Änderung. Das Buch ist unveränderlich (jede Funktion liefert ein neues Buch). Speicher und
+      Oberfläche fehlen noch; <code>serializeLegalFormBook</code> / <code>parseLegalFormBook</code> legen nur die Datei fest.
+      Schreibweisen werden wie beim Import verglichen (Groß/Klein, Leerzeichen, Punkte egal); mit einem Buch gilt zusätzlich
+      ein zweiter, lockererer Vergleich (<code>normalizeName</code> ohne Leerzeichen: Bindestriche, Umlaute), damit der
+      Text einer <code>LegalFormQuestion</code> die Schreibweise findet, mit der sie beantwortet wurde. Kollisionen werden
+      mit BEIDEN Vergleichen gegen alle eingebauten und eigenen Schlüssel, Bezeichnungen und Schreibweisen geprüft; eine
+      mehrdeutige Schreibweise wird nie aufgelöst.
+    </p>
+    <table>
+      <tr><th>Typ</th><th>Felder</th></tr>
+      <tr><td>CustomLegalForm</td><td>key (a-z, 0-9, einzelne Bindestriche, höchstens MAX_FORM_KEY_LENGTH), label, checkType (A | B | C), registerLookup, aliases (eigene Schreibweisen bei Anlage), createdOn, reason (Pflicht)</td></tr>
+      <tr><td>AliasAddition</td><td>formKey (eingebaute oder eigene Form), alias, addedOn, reason (Pflicht)</td></tr>
+      <tr><td>LegalFormBook</td><td>version 1, forms (nach Schlüssel sortiert), aliasAdditions (nach Form und Schreibweise sortiert)</td></tr>
+      <tr><td>FormChange</td><td>formKey, changedOn, reason, before und after (label, checkType, registerLookup): Protokolleintrag, den der AUFRUFER speichern muss</td></tr>
+      <tr><td>LegalFormSet</td><td>forms (<code>LegalForm[]</code>), keyOf(text); <code>BUILTIN_LEGAL_FORM_SET</code> = unverändertes eingebautes Verhalten (Standard der Importfunktionen)</td></tr>
+      <tr><td>QuestionLog</td><td>action (zugeordnet | angelegt), text, formKey, decidedOn, reason: vom Aufrufer zu speichern</td></tr>
+      <tr><td>LegalFormBookFile</td><td>book, rejected (section: forms | aliasAdditions, index, reason)</td></tr>
+    </table>
+    <table>
+      <tr><th>Funktion</th><th>Signatur</th><th>Zweck</th></tr>
+      <tr><td>addCustomForm</td><td>(book, input, today) =&gt; Result&lt;LegalFormBook&gt;</td><td>Legt eine eigene Form an; Codes bad-date, bad-form, builtin-form, duplicate-form, bad-form-reason, alias-collision, too-large (MAX_CUSTOM_FORMS, MAX_ALIASES_PER_FORM)</td></tr>
+      <tr><td>addAlias</td><td>(book, formKey, alias, today, reason) =&gt; Result&lt;LegalFormBook&gt;</td><td>Ergänzt eine Schreibweise bei einer eingebauten oder eigenen Form (die Form selbst bleibt unverändert)</td></tr>
+      <tr><td>changeCustomForm</td><td>(book, key, patch, today, reason, mandates?) =&gt; Result&lt;{book, change, affectedMandates}&gt;</td><td>Ändert label, checkType, registerLookup einer EIGENEN Form (eingebaut: <code>builtin-form</code>). <code>change</code> enthält alte und neue Werte. <code>affectedMandates</code>: Nummern der übergebenen Mandate, die die Form benutzen, wenn sich Prüftyp oder Registerabruf ändern (ihre Prüfpflichten ändern sich, der Nutzer muss sie nachprüfen)</td></tr>
+      <tr><td>removeCustomForm</td><td>(book, key, usedKeys) =&gt; Result&lt;{book, removed, removedAliases}&gt;</td><td>Entfernt eine eigene Form samt ergänzten Schreibweisen NUR, wenn <code>usedKeys</code> sie nicht enthält (sonst <code>form-in-use</code>); <code>usedLegalFormKeys(mandates, parties?)</code> liefert die benutzten Schlüssel</td></tr>
+      <tr><td>effectiveLegalForms</td><td>(book) =&gt; LegalForm[]</td><td>Eingebaute (unverändert, zuerst) und eigene Formen</td></tr>
+      <tr><td>legalFormSet, legalFormKeyOfWith</td><td>(book) =&gt; LegalFormSet; (book, text) =&gt; Schlüssel | null</td><td>Auflösung mit ergänzten Schreibweisen; <code>legalFormSet</code> einmal je Import bilden (zwischengespeichert je Buch) und als <code>ImportOptions.forms</code> bzw. dritten Parameter von <code>mapWorkerResponse</code> übergeben</td></tr>
+      <tr><td>checkTypeOfWith, needsRegisterLookupWith</td><td>(forms, key)</td><td>Wie <code>checkTypeOf</code> / <code>needsRegisterLookup</code> über eine übergebene Formenliste</td></tr>
+      <tr><td>legalFormTexts</td><td>(book) =&gt; Map&lt;Schlüssel, Texte&gt;</td><td>Alle Schreibweisen je Form (Schlüssel, Bezeichnung, Aliase, Ergänzungen)</td></tr>
+      <tr><td>resolveLegalFormQuestion</td><td>(book, question, decision, today, reason) =&gt; Result&lt;{book, log}&gt;</td><td>Beantwortet eine <code>legalFormQuestions</code>-Frage: <code>zuordnen</code> (Text als Schreibweise einer vorhandenen Form) oder <code>neu-anlegen</code> (eigene Form mit dem Text als Alias); danach neu einlesen. Fragen mit leerem Text oder <code>kennung:…</code> sind nicht beantwortbar (<code>bad-form</code>)</td></tr>
+      <tr><td>serializeLegalFormBook, parseLegalFormBook</td><td>(book) =&gt; Text; (unknown | string) =&gt; Result&lt;LegalFormBookFile&gt;</td><td>Streng wie die Entscheidungsdatei: genau die Felder version 1, forms, aliasAdditions (sonst <code>bad-response</code>, über MAX_LEGAL_FORM_FILE_CHARS oder zu viele Einträge <code>too-large</code>); ein unlesbarer, doppelter, kollidierender oder eine eingebaute Form überschreibender Eintrag steht in <code>rejected</code>, die anderen bleiben (Dateireihenfolge: Formen vor Schreibweisen; ein abgelehnter Eintrag lässt Mandate dieser Form als <code>unknown-legal-form</code> durchfallen)</td></tr>
     </table>
 
     <h2>6 Werkseinstellungen</h2>
