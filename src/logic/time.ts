@@ -16,7 +16,7 @@ export function isDateKey(s: unknown): s is DateKey {
 
 function parts(key: DateKey): [number, number, number] {
   const m = DATE_RE.exec(key);
-  if (!m) throw new Error(`bad date key: ${key}`);
+  if (!m || !isDateKey(key)) throw new Error(`bad date key: ${key}`);
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
@@ -39,6 +39,7 @@ export function addDays(key: DateKey, days: number): DateKey {
 
 /** Adds calendar months; a day that does not exist in the target month becomes its last day. */
 export function addMonths(key: DateKey, months: number): DateKey {
+  if (!Number.isInteger(months)) throw new Error(`months must be a whole number: ${months}`);
   const [y, m, d] = parts(key);
   const total = y * 12 + (m - 1) + months;
   const ny = Math.floor(total / 12);

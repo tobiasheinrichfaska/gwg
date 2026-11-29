@@ -96,6 +96,10 @@ describe('retention', () => {
   it('is unknown without an end date', () => {
     expect(retentionDueFrom(null)).toBeNull();
   });
+  it('is unknown (never NaN) for an invalid date', () => {
+    expect(retentionDueFrom('gestern')).toBeNull();
+    expect(retentionDueFrom('2026-02-30')).toBeNull();
+  });
 });
 
 describe('checkMandate', () => {
@@ -117,6 +121,10 @@ describe('checkMandate', () => {
     expect(reason({ riskReason: 'x'.repeat(501) })).toBe('bad-risk-reason');
     expect(reason({ idStatus: 'vollstaendig', lastCheckOn: null })).toBe('bad-status');
     expect(reason({ active: true, endedOn: '2026-05-01' })).toBe('bad-end');
+    expect(reason({ idStatus: 'gekuendigt', active: true })).toBe('bad-status');
+    expect(reason({ idStatus: 'foo' as never })).toBe('bad-status');
+    expect(reason({ name: null as never })).toBe('bad-id');
+    expect(reason({ riskReason: undefined as never })).toBe('bad-risk-reason');
   });
   it('accepts an inactive mandate with an end date', () => {
     expect(reason({ active: false, endedOn: '2026-05-01' })).toBe('ok');
@@ -140,6 +148,16 @@ describe('yearly audit exceptions', () => {
     expect(e.unidentified.map((m) => m.id)).toEqual(['2']);
     expect(e.stalled.map((m) => m.id)).toEqual(['3', '4']);
     expect(e.overdue.map((m) => m.id)).toEqual(['5']);
+    expect(auditIsClean(e)).toBe(false);
+  });
+  it('never reports a broken active record as clean', () => {
+    const broken = [
+      mandate({ id: 'a', riskGroupId: 'Z-99' }),
+      mandate({ id: 'b', idStatus: 'vollstaendig', lastCheckOn: null }),
+      mandate({ id: 'c', idStatus: 'gekuendigt' }),
+    ];
+    const e = auditExceptions(broken, today);
+    expect(e.invalid.map((m) => m.id)).toEqual(['a', 'b', 'c']);
     expect(auditIsClean(e)).toBe(false);
   });
   it('is clean when nothing is overdue — on the due day itself still in time', () => {

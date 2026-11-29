@@ -14,8 +14,7 @@ deadlines. One offline HTML file (React/Vite singlefile), data only on the devic
 
 **Scope decision (Tobias, 2026-11-23):** purely local. **No `device-sync`.** Storage is `local-vault`
 (encrypted) with export/import of a backup file; navigation is `rad-navi`. Stage 1: lists and deadlines
-only (no letters/PDF). Data comes in as CSV exports (mandates + persons; columns to be fixed with the real
-export header). The tool decides nothing legally: it tracks, reminds and
+only (no letters/PDF). Data comes in via the DATEV worker (see `docs/uebergabe-datev.md`); CSV export (mandates + persons) is the fallback. The tool decides nothing legally: it tracks, reminds and
 documents; a human signs off.
 
 **Platform:** web (single HTML file) · **Language:** TypeScript + React 19
@@ -37,29 +36,30 @@ maths; "today" is always a parameter, errors are codes) and a thin UI `src/ui/`.
 
 ## Project Directory
 
-| File/Folder                                                             | Purpose                                                                                        |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `CLAUDE.md`                                                             | Project documentation and conventions                                                          |
-| `README.md`                                                             | Short description (German), license section                                                    |
-| `FEATURES_REQUIRED.md`                                                  | Critical user paths the audit validates                                                        |
-| `docs/data-model.html`                                                  | Self-contained data-model reference (`tests/docs.test.ts` ties codes and numbers to it)        |
-| `docs/datev-stammdaten.md`                                              | DATEVconnect master-data fields for the import: what gwg can fetch, what it keeps itself       |
-| `docs/uebergabe-datev.md`                                               | Handover: DATEV import via the worker (fields, draft worker interface v1, fetch order, rules)  |
-| `docs/uebergabe.md`                                                     | Handover for a new chat: state, decisions, open points in order                                |
-| `manual_tests/`                                                         | Human-tester instructions (German)                                                             |
-| `src/logic/model.ts`                                                    | Types (`Mandate`, `RiskGroup`, `LegalForm`, status unions), `Reason` codes, `Result`           |
-| `src/logic/config.ts`                                                   | All numbers and tables as data: intervals, dunning steps, retention, thresholds, legal forms   |
-| `src/logic/time.ts`                                                     | Calendar maths without time zone (`addMonths` clamps month ends)                               |
-| `src/logic/rules.ts`                                                    | Check type, effective risk class, next review, dunning stage, retention, audit exception lists |
-| `src/logic/sanctions.ts`                                                | Name normalization, similarity, traffic light (`classifyMatch`)                                |
-| `src/logic/index.ts`                                                    | Public entry of the logic layer                                                                |
-| `src/ui/App.tsx`, `src/main.tsx`                                        | UI shell (placeholder so far)                                                                  |
-| `tests/`                                                                | Vitest: `time`, `rules`, `sanctions`, `docs`; `helpers.ts`                                     |
-| `index.html`, `vite.config.ts`                                          | Single-file build (`vite-plugin-singlefile`), dev port 5178                                    |
-| `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json` | Toolchain                                                                                      |
-| `.github/workflows/tests.yml`                                           | Check "Tests": typecheck, lint, format, tests, build                                           |
-| `.gitattributes`, `.gitignore`                                          | LF line endings; ignore rules                                                                  |
-| `LICENSE`, `LICENSE_COMMERCIAL.md`, `CONTRIBUTING.md`                   | AGPLv3 + commercial                                                                            |
+| File/Folder                                                                      | Purpose                                                                                        |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`                                                                      | Project documentation and conventions                                                          |
+| `README.md`                                                                      | Short description (German), license section                                                    |
+| `FEATURES_REQUIRED.md`                                                           | Critical user paths the audit validates                                                        |
+| `docs/data-model.html`                                                           | Self-contained data-model reference (`tests/docs.test.ts` ties codes and numbers to it)        |
+| `docs/datev-stammdaten.md`                                                       | DATEVconnect master-data fields for the import: what gwg can fetch, what it keeps itself       |
+| `docs/uebergabe-datev.md`                                                        | Handover: DATEV import via the worker (fields, draft worker interface v1, fetch order, rules)  |
+| `docs/uebergabe.md`                                                              | Handover for a new chat: state, decisions, open points in order                                |
+| `manual_tests/`                                                                  | Human-tester instructions (German)                                                             |
+| `src/logic/model.ts`                                                             | Types (`Mandate`, `RiskGroup`, `LegalForm`, status unions), `Reason` codes, `Result`           |
+| `src/logic/config.ts`                                                            | All numbers and tables as data: intervals, dunning steps, retention, thresholds, legal forms   |
+| `src/logic/time.ts`                                                              | Calendar maths without time zone (`addMonths` clamps month ends)                               |
+| `src/logic/rules.ts`                                                             | Check type, effective risk class, next review, dunning stage, retention, audit exception lists |
+| `src/logic/sanctions.ts`                                                         | Name normalization, similarity, traffic light (`classifyMatch`)                                |
+| `SECURITY.md`, `docs/AUFTRAG_2026-11-27.md`, `docs/HINWEIS_2026-11-27_pakete.md` | Security policy; order and note of 2026-11-27                                                  |
+| `src/logic/index.ts`                                                             | Public entry of the logic layer                                                                |
+| `src/ui/App.tsx`, `src/main.tsx`                                                 | UI shell (placeholder so far)                                                                  |
+| `tests/`                                                                         | Vitest: `time`, `rules`, `sanctions`, `docs`; `helpers.ts`                                     |
+| `index.html`, `vite.config.ts`                                                   | Single-file build (`vite-plugin-singlefile`), dev port 5178                                    |
+| `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`          | Toolchain                                                                                      |
+| `.github/workflows/tests.yml`                                                    | Check "Tests": typecheck, lint, format, tests, build                                           |
+| `.gitattributes`, `.gitignore`                                                   | LF line endings; ignore rules                                                                  |
+| `LICENSE`, `LICENSE_COMMERCIAL.md`, `CONTRIBUTING.md`                            | AGPLv3 + commercial                                                                            |
 
 ---
 
@@ -86,6 +86,15 @@ session the model changes.
 - **Sanctions list:** matching rules are conservative (only a clearly different birth _year_ clears a name
   match). The download of the EU list needs a network call, which conflicts with "no network"; open
   (manual file import is the likely answer). Thresholds 0.85/0.9 are untested guesses against real lists.
+- **Name matching is a starting heuristic, not proven.** Titles are ignored, contained partial names and a
+  small variant table (Mohamed/Muhammad, Alexander/Aleksandr, Gaddafi/Qadhafi) are caught; transliteration
+  between scripts is **not** done (Cyrillic/Arabic names compare only as written), the letter and variant
+  tables are incomplete, and a name below 0.85 is green whatever the birth date. Full matching over the
+  26 MB list is untuned (minutes in the UI thread, needs an index and a worker). A list entry with several
+  birth dates must go through `classifyMatchAny`.
+- **Open rule:** the mandatory reason when a risk group deviates from the suggestion (`riskReason`) is not
+  enforced: the data has no "suggestion" yet. An inactive mandate without end date has no retention date and
+  is not flagged.
 - **Legal claims in the requirements are unverified** (identification-expiry handling, § 23a reporting
   cases, retention start, goAML dates, AMLR transition 2027, treatment of a plain GbR). Check against the
   BStBK interpretation notes before each rule goes live.

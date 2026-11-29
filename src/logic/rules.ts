@@ -11,6 +11,7 @@ import {
   ok,
   type CheckType,
   type DateKey,
+  type IdStatus,
   type Mandate,
   type Result,
   type RiskClass,
@@ -19,6 +20,14 @@ import {
 import { addMonths, daysBetween, isDateKey } from './time.ts';
 
 export const MAX_REASON_LENGTH = 500;
+
+const ID_STATUSES: readonly IdStatus[] = [
+  'leer',
+  'unvollstaendig',
+  'vollstaendig',
+  'eskalation',
+  'gekuendigt',
+];
 
 export function checkTypeOf(legalForm: string): CheckType | null {
   return LEGAL_FORMS.find((f) => f.key === legalForm)?.checkType ?? null;
@@ -58,7 +67,7 @@ export function dunningStage(firstRequestOn: DateKey | null, today: DateKey): Du
 
 /** First day the records may (must) be deleted: 5 years after the END OF THE CALENDAR YEAR of the end. */
 export function retentionDueFrom(endedOn: DateKey | null): DateKey | null {
-  if (!endedOn) return null;
+  if (!endedOn || !isDateKey(endedOn)) return null;
   return `${Number(endedOn.slice(0, 4)) + RETENTION_YEARS + 1}-01-01`;
 }
 
@@ -66,7 +75,9 @@ export function checkMandate(
   m: Mandate,
   groups: readonly RiskGroup[] = DEFAULT_RISK_GROUPS,
 ): Result<Mandate> {
+  if (typeof m.id !== 'string' || typeof m.name !== 'string') return fail('bad-id');
   if (m.id.trim() === '' || m.name.trim() === '') return fail('bad-id');
+  if (typeof m.riskReason !== 'string') return fail('bad-risk-reason');
   if (checkTypeOf(m.legalForm) === null) return fail('unknown-legal-form');
   if (m.riskGroupId !== null && !groups.some((g) => g.id === m.riskGroupId)) {
     return fail('unknown-risk-group');
@@ -78,7 +89,9 @@ export function checkMandate(
   if (m.riskReason.length > MAX_REASON_LENGTH || /[\u0000-\u001f]/.test(m.riskReason)) {
     return fail('bad-risk-reason');
   }
+  if (!ID_STATUSES.includes(m.idStatus)) return fail('bad-status');
   if (m.idStatus === 'vollstaendig' && m.lastCheckOn === null) return fail('bad-status');
+  if (m.idStatus === 'gekuendigt' && m.active) return fail('bad-status');
   if (m.endedOn !== null && m.active) return fail('bad-end');
   return ok(m);
 }
@@ -92,6 +105,8 @@ export interface AuditExceptions {
   stalled: Mandate[];
   /** Active, identified, periodic review overdue `today`. */
   overdue: Mandate[];
+  /** Active, but the record itself fails `checkMandate` (unknown group, bad status, …): never silently clean. */
+  invalid: Mandate[];
 }
 
 /** The four exception lists of the yearly audit; all must be empty before it can be closed. */
@@ -101,11 +116,14 @@ export function auditExceptions(
   groups: readonly RiskGroup[] = DEFAULT_RISK_GROUPS,
 ): AuditExceptions {
   const active = mandates.filter((m) => m.active);
+  const invalid = active.filter((m) => !checkMandate(m, groups).ok);
+  const valid = active.filter((m) => checkMandate(m, groups).ok);
   return {
-    unclassified: active.filter((m) => m.riskGroupId === null),
-    unidentified: active.filter((m) => m.idStatus === 'leer'),
-    stalled: active.filter((m) => m.idStatus === 'unvollstaendig' || m.idStatus === 'eskalation'),
-    overdue: active.filter((m) => {
+    invalid,
+    unclassified: valid.filter((m) => m.riskGroupId === null),
+    unidentified: valid.filter((m) => m.idStatus === 'leer'),
+    stalled: valid.filter((m) => m.idStatus === 'unvollstaendig' || m.idStatus === 'eskalation'),
+    overdue: valid.filter((m) => {
       if (m.idStatus !== 'vollstaendig') return false;
       const due = nextReviewDate(m, groups);
       return due !== null && daysBetween(due, today) > 0;

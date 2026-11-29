@@ -25,4 +25,11 @@ describe('time', () => {
     expect(addMonths('2026-11-23', 36)).toBe('2029-11-23');
     expect(addMonths('2026-02-28', -3)).toBe('2025-11-28');
   });
+  it('handles leap days and refuses impossible input', () => {
+    expect(addMonths('2028-02-29', 12)).toBe('2029-02-28');
+    expect(addMonths('2028-02-29', 48)).toBe('2032-02-29');
+    expect(() => addMonths('2026-01-31', 1.5)).toThrow();
+    expect(() => addMonths('2026-02-30', 1)).toThrow();
+    expect(() => daysBetween('2026-02-30', '2026-03-14')).toThrow();
+  });
 });
