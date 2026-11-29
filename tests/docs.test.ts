@@ -4,6 +4,11 @@ import {
   DISCREPANCY_RECHECK_DAYS,
   DUNNING_STEPS,
   LEGAL_FORMS,
+  MAX_FIELD_LENGTH,
+  MAX_IMPORT_CHARS,
+  MAX_IMPORT_COLUMNS,
+  MAX_IMPORT_PERSON_ROWS,
+  MAX_IMPORT_ROWS,
   MAX_NAME_LENGTH,
   MAX_NAME_TOKENS,
   RETENTION_YEARS,
@@ -23,6 +28,17 @@ const REASONS: Record<Reason, true> = {
   'bad-risk-reason': true,
   'bad-status': true,
   'bad-end': true,
+  'bad-quote': true,
+  'bad-row-width': true,
+  'bad-separator': true,
+  'bad-header': true,
+  'too-large': true,
+  'bad-role': true,
+  'not-natural-person': true,
+  'unknown-mandate': true,
+  'duplicate-id': true,
+  'fetch-failed': true,
+  'bad-response': true,
 };
 
 describe('docs/data-model.html against the code', () => {
@@ -42,6 +58,11 @@ describe('docs/data-model.html against the code', () => {
       ['SANCTION_THRESHOLDS.strong', SANCTION_THRESHOLDS.strong],
       ['MAX_NAME_LENGTH', MAX_NAME_LENGTH],
       ['MAX_NAME_TOKENS', MAX_NAME_TOKENS],
+      ['MAX_IMPORT_CHARS', MAX_IMPORT_CHARS],
+      ['MAX_IMPORT_ROWS', MAX_IMPORT_ROWS],
+      ['MAX_IMPORT_PERSON_ROWS', MAX_IMPORT_PERSON_ROWS],
+      ['MAX_IMPORT_COLUMNS', MAX_IMPORT_COLUMNS],
+      ['MAX_FIELD_LENGTH', MAX_FIELD_LENGTH],
     ];
     for (const [name, value] of rows) {
       expect(html).toContain(`<td>${name}</td><td>${value}</td>`);

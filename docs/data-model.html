@@ -51,6 +51,16 @@
       <tr><td>lastCheckOn</td><td>Datum oder null</td><td>ja</td><td>Letzte abgeschlossene Prüfung; Grundlage des nächsten Termins</td></tr>
       <tr><td>endedOn</td><td>Datum oder null</td><td>ja</td><td>Ende des Mandats; nur bei inaktiven Mandaten; startet die Aufbewahrungsfrist</td></tr>
     </table>
+    <h3>Person (Person bei einem Mandat)</h3>
+    <p class="note">Nur natürliche Personen; nur, was die Aufzeichnungspflicht verlangt (keine Steuer-ID, keine Ausweisdaten). Kommt aus dem Import (CSV oder Worker).</p>
+    <table>
+      <tr><th>Feld</th><th>Typ</th><th>Pflicht</th><th>Bedeutung</th></tr>
+      <tr><td>mandateId</td><td>Text</td><td>ja</td><td>Mandantennummer des Mandats; das Mandat muss im selben Import angenommen sein</td></tr>
+      <tr><td>role</td><td>PersonRole</td><td>ja</td><td>Feste Liste: betriebsinhaber, gesellschafter, gesetzlicher-vertreter, wirtschaftlich-berechtigter (Schreibweisen als Daten in <code>PERSON_ROLE_ALIASES</code>)</td></tr>
+      <tr><td>surname</td><td>Text</td><td>ja</td><td>Name; nicht leer, keine Steuerzeichen</td></tr>
+      <tr><td>firstname</td><td>Text</td><td>ja (leer erlaubt)</td><td>Vorname</td></tr>
+      <tr><td>birth</td><td>PartialDate oder null</td><td>ja</td><td>Geburtsdatum <code>JJJJ</code>, <code>JJJJ-MM</code> oder <code>JJJJ-MM-TT</code> (echte Kalenderwerte); null = unbekannt</td></tr>
+    </table>
     <h3>RiskGroup (Risikogruppe)</h3>
     <table>
       <tr><th>Feld</th><th>Typ</th><th>Pflicht</th><th>Bedeutung</th></tr>
@@ -87,7 +97,20 @@
       <tr><td>SANCTION_THRESHOLDS.strong</td><td>0.9</td><td>Namensähnlichkeit für „rot“ bei genau gleichem Geburtsdatum</td></tr>
       <tr><td>MAX_NAME_LENGTH</td><td>200</td><td>längster roher Name (Zeichen) für den Namensvergleich; länger = nicht vergleichbar (gelb)</td></tr>
       <tr><td>MAX_NAME_TOKENS</td><td>20</td><td>meiste Namensteile für den Namensvergleich; mehr = nicht vergleichbar (gelb)</td></tr>
+      <tr><td>MAX_IMPORT_CHARS</td><td>20000000</td><td>größter Import-Text (Zeichen); mehr = Fehler <code>too-large</code>, nichts wird gelesen</td></tr>
+      <tr><td>MAX_IMPORT_ROWS</td><td>50000</td><td>meiste Mandantenzeilen (und Mandanten der Worker-Antwort) je Import</td></tr>
+      <tr><td>MAX_IMPORT_PERSON_ROWS</td><td>500000</td><td>meiste Zeilen der Personendatei, Adressaten und Beziehungen der Worker-Antwort</td></tr>
+      <tr><td>MAX_IMPORT_COLUMNS</td><td>100</td><td>meiste Spalten einer CSV-Datei</td></tr>
+      <tr><td>MAX_FIELD_LENGTH</td><td>1000</td><td>längstes CSV-Feld (Zeichen); längere Zeilen werden mit <code>too-large</code> abgelehnt</td></tr>
     </table>
+    <p>
+      Weitere Daten-Tabellen des Imports in <code>config.ts</code> (ohne Zahlen): <code>DEFAULT_MANDATE_COLUMNS</code>,
+      <code>DEFAULT_PERSON_COLUMNS</code> (Spaltenname → Feld), <code>LEGAL_FORM_ALIASES</code> (Schreibweisen der
+      Rechtsform, Groß/Klein, Leerzeichen und Punkte egal), <code>PERSON_ROLE_ALIASES</code>,
+      <code>IMPORT_BOOLEAN_ALIASES</code>, <code>IMPORT_SEPARATORS</code> (; , Tabulator),
+      <code>WORKER_NATURAL_PERSON_TYPES</code> und <code>WORKER_NATURAL_PERSON_LEGAL_FORM</code> (beide Annahme,
+      nicht gemessen).
+    </p>
 
     <h2>4 Methoden (reine Logik, ohne Oberfläche)</h2>
     <table>
@@ -108,6 +131,15 @@
       <tr><td>classifyMatch</td><td>(similarity, clientBirth, listBirth) =&gt; SanctionClass</td><td>Ampel gruen, gelb, rot; nur ein eindeutig anderes Geburtsjahr entlastet automatisch</td></tr>
       <tr><td>daysInMonth</td><td>(year, month) =&gt; number</td><td>Anzahl der Tage eines Monats (Schaltjahr beachtet)</td></tr>
       <tr><td>MAX_REASON_LENGTH</td><td>500 (Konstante)</td><td>Höchstlänge der Begründung <code>riskReason</code>; länger ergibt <code>bad-risk-reason</code></td></tr>
+      <tr><td>detectSeparator</td><td>(text) =&gt; Separator | null</td><td>Trennzeichen (; , Tabulator) aus der Kopfzeile; null bei keinem oder Gleichstand</td></tr>
+      <tr><td>parseCsv</td><td>(text, {separator}) =&gt; Result&lt;CsvTable&gt;</td><td>Strenger CSV-Leser (Anführungszeichen, doppelte Anführungszeichen, Zeilenumbruch im Feld, CRLF/LF, BOM). Unlesbare Zeilen stehen in <code>rejected</code> mit Zeile und Code (bad-quote, bad-row-width, too-large); Kopfzeile oder Grenzen als Fehler</td></tr>
+      <tr><td>parseDateLoose</td><td>(text) =&gt; Result&lt;DateKey&gt;</td><td>TT.MM.JJJJ, T.M.JJJJ, JJJJ-MM-TT; nur echte Kalendertage, zweistellige Jahre abgewiesen</td></tr>
+      <tr><td>parseBirthLoose</td><td>(text) =&gt; Result&lt;PartialDate&gt;</td><td>wie parseDateLoose, dazu MM.JJJJ, JJJJ-MM und JJJJ (Geburtsdatum einer Person)</td></tr>
+      <tr><td>legalFormKeyOf, personRoleOf</td><td>(text) =&gt; Schlüssel | null</td><td>Schreibweise → Rechtsform bzw. Rolle über die Alias-Tabellen; nie geraten</td></tr>
+      <tr><td>mapMandateRow</td><td>(row, columns?, groups?) =&gt; Result&lt;Mandate&gt;</td><td>Zeile → Mandat mit Spaltentabelle, danach <code>checkMandate</code>; nicht abgebildete Felder erhalten die Startwerte (idStatus leer, keine Gruppe, kein PEP, keine Daten)</td></tr>
+      <tr><td>mapPersonRow</td><td>(row, columns?) =&gt; Result&lt;Person&gt;</td><td>Zeile → Person; Rolle aus der festen Liste, Geburtsdatum auch teilweise</td></tr>
+      <tr><td>importMandates</td><td>(csvText, options?) =&gt; Result&lt;ImportResult&gt;</td><td>Ergebnis <code>{mandates, persons, rejected, duplicates}</code>. <code>rejected</code>: Zeile, Code, Quelle (mandates, persons, worker). Doppelte Mandantennummer: keine der Zeilen wird übernommen, sie steht in <code>duplicates</code> mit allen Zeilen. Personen ohne angenommenes Mandat werden abgelehnt (unknown-mandate, duplicate-id)</td></tr>
+      <tr><td>mapWorkerResponse</td><td>(response, groups?) =&gt; Result&lt;ImportResult&gt;</td><td>Antwort der Worker-Schnittstelle v1 (Typen <code>Worker…</code>) → dasselbe Ergebnis. Abruffehler (<code>failures</code>) kommen als fetch-failed in <code>rejected</code>. Kein Netzwerk in der Logikschicht</td></tr>
       <tr><td>addDays, addMonths, daysBetween, isDateKey</td><td>Kalenderrechnung</td><td>Ohne Zeitzone; „heute“ ist immer ein Parameter</td></tr>
     </table>
 
@@ -121,6 +153,17 @@
       <tr><td>bad-risk-reason</td><td>Begründung kein Text, zu lang oder mit Steuerzeichen</td></tr>
       <tr><td>bad-status</td><td><code>active</code> oder <code>isPep</code> nicht boolesch, unbekannter <code>idStatus</code>, „vollstaendig“ ohne Datum der letzten Prüfung, „gekuendigt“ bei <code>active=true</code></td></tr>
       <tr><td>bad-end</td><td>Ende eingetragen, aber Mandat noch aktiv</td></tr>
+      <tr><td>bad-quote</td><td>CSV: offenes oder falsch gesetztes Anführungszeichen; bei offenem Anführungszeichen ist der Rest der Datei Teil dieser Zeile</td></tr>
+      <tr><td>bad-row-width</td><td>CSV: Zeile hat nicht so viele Felder wie die Kopfzeile</td></tr>
+      <tr><td>bad-separator</td><td>Trennzeichen nicht erlaubt oder nicht eindeutig erkennbar</td></tr>
+      <tr><td>bad-header</td><td>Kopfzeile fehlt, leere oder doppelte Spaltennamen, oder eine Pflichtspalte fehlt</td></tr>
+      <tr><td>too-large</td><td>Größen- oder Zeilengrenze überschritten (Abschnitt 3); Feld zu lang</td></tr>
+      <tr><td>bad-role</td><td>Rolle nicht in der festen Liste der Rollen</td></tr>
+      <tr><td>not-natural-person</td><td>Worker: die Gegenseite der Beziehung ist keine natürliche Person (z. B. Gesellschafter ist eine GmbH); wird gemeldet, nicht übernommen</td></tr>
+      <tr><td>unknown-mandate</td><td>Person oder Beziehung gehört zu keinem angenommenen Mandat</td></tr>
+      <tr><td>duplicate-id</td><td>Person gehört zu einer doppelt vorkommenden Mandantennummer</td></tr>
+      <tr><td>fetch-failed</td><td>Worker: Daten konnten nicht (vollständig) abgerufen werden</td></tr>
+      <tr><td>bad-response</td><td>Worker-Antwort nicht in der erwarteten Form</td></tr>
     </table>
 
     <h2>5 Beziehungen</h2>
@@ -135,6 +178,7 @@
       <tr><th>Von</th><th>Feld</th><th>Nach</th><th>Kardinalität</th></tr>
       <tr><td>Mandate</td><td>riskGroupId</td><td>RiskGroup</td><td>n : 0..1</td></tr>
       <tr><td>Mandate</td><td>legalForm</td><td>LegalForm</td><td>n : 1</td></tr>
+      <tr><td>Person</td><td>mandateId</td><td>Mandate</td><td>n : 1</td></tr>
     </table>
 
     <h2>6 Werkseinstellungen</h2>

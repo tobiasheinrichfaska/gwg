@@ -1,3 +1,5 @@
+import type { PartialDate } from './sanctions.ts';
+
 /** Dates are calendar days as 'YYYY-MM-DD' (no time zone); "today" is always a parameter. */
 export type DateKey = string;
 
@@ -46,6 +48,22 @@ export interface Mandate {
   endedOn: DateKey | null;
 }
 
+/** Roles of a person at a mandate that the identification covers (fixed list; aliases live in config). */
+export type PersonRole =
+  'betriebsinhaber' | 'gesellschafter' | 'gesetzlicher-vertreter' | 'wirtschaftlich-berechtigter';
+
+/** A natural person at a mandate (representative, shareholder, beneficial owner, owner). Only what the recording duty needs. */
+export interface Person {
+  /** `Mandate.id` this person belongs to. */
+  mandateId: string;
+  role: PersonRole;
+  surname: string;
+  /** May be empty. */
+  firstname: string;
+  /** 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD' (real calendar values); null = not known. */
+  birth: PartialDate | null;
+}
+
 export type SanctionClass = 'gruen' | 'gelb' | 'rot';
 
 /** Error codes; the data-model page lists every one (checked by a test). */
@@ -56,7 +74,18 @@ export type Reason =
   | 'unknown-risk-group'
   | 'bad-risk-reason'
   | 'bad-status'
-  | 'bad-end';
+  | 'bad-end'
+  | 'bad-quote'
+  | 'bad-row-width'
+  | 'bad-separator'
+  | 'bad-header'
+  | 'too-large'
+  | 'bad-role'
+  | 'not-natural-person'
+  | 'unknown-mandate'
+  | 'duplicate-id'
+  | 'fetch-failed'
+  | 'bad-response';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
 

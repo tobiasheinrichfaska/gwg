@@ -14,7 +14,7 @@
 
 ## Bedienung (noch nicht gebaut)
 
-- [ ] **Mandantenliste einlesen** (Export der Kanzleisoftware) und prüfen
+- [ ] **Mandantenliste einlesen** (Export der Kanzleisoftware) und prüfen — Logik fertig und getestet (`tests/import.test.ts`: CSV, Daten, Zuordnung, Worker-Testdouble), Bildschirm offen
 - [ ] **Aufgabenliste:** wer ist fällig, wer mahnt, wer eskaliert
 - [ ] **Navigation** mit `rad-navi`
 - [ ] **Jahresaudit-Assistent** 1.–30. November mit Stichtags-Export

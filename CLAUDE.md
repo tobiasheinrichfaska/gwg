@@ -39,30 +39,31 @@ maths; "today" is always a parameter, errors are codes) and a thin UI `src/ui/`.
 
 ## Project Directory
 
-| File/Folder                                                                      | Purpose                                                                                        |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `CLAUDE.md`                                                                      | Project documentation and conventions                                                          |
-| `README.md`                                                                      | Short description (German), license section                                                    |
-| `FEATURES_REQUIRED.md`                                                           | Critical user paths the audit validates                                                        |
-| `docs/data-model.html`                                                           | Self-contained data-model reference (`tests/docs.test.ts` ties codes and numbers to it)        |
-| `docs/datev-stammdaten.md`                                                       | DATEVconnect master-data fields for the import: what gwg can fetch, what it keeps itself       |
-| `docs/uebergabe-datev.md`                                                        | Handover: DATEV import via the worker (fields, draft worker interface v1, fetch order, rules)  |
-| `docs/uebergabe.md`                                                              | Handover for a new chat: state, decisions, open points in order                                |
-| `manual_tests/`                                                                  | Human-tester instructions (German)                                                             |
-| `src/logic/model.ts`                                                             | Types (`Mandate`, `RiskGroup`, `LegalForm`, status unions), `Reason` codes, `Result`           |
-| `src/logic/config.ts`                                                            | All numbers and tables as data: intervals, dunning steps, retention, thresholds, legal forms   |
-| `src/logic/time.ts`                                                              | Calendar maths without time zone (`addMonths` clamps month ends)                               |
-| `src/logic/rules.ts`                                                             | Check type, effective risk class, next review, dunning stage, retention, audit exception lists |
-| `src/logic/sanctions.ts`                                                         | Name normalization, similarity, traffic light (`classifyMatch`)                                |
-| `SECURITY.md`, `docs/AUFTRAG_2026-11-27.md`, `docs/HINWEIS_2026-11-27_pakete.md` | Security policy; order and note of 2026-11-27                                                  |
-| `src/logic/index.ts`                                                             | Public entry of the logic layer                                                                |
-| `src/ui/App.tsx`, `src/main.tsx`                                                 | UI shell (placeholder so far)                                                                  |
-| `tests/`                                                                         | Vitest: `time`, `rules`, `sanctions`, `docs`; `helpers.ts`                                     |
-| `index.html`, `vite.config.ts`                                                   | Single-file build (`vite-plugin-singlefile`), dev port 5178                                    |
-| `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`          | Toolchain                                                                                      |
-| `.github/workflows/tests.yml`                                                    | Check "Tests": typecheck, lint, format, tests, build                                           |
-| `.gitattributes`, `.gitignore`                                                   | LF line endings; ignore rules                                                                  |
-| `LICENSE`, `LICENSE_COMMERCIAL.md`, `CONTRIBUTING.md`                            | AGPLv3 + commercial                                                                            |
+| File/Folder                                                                      | Purpose                                                                                                               |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `CLAUDE.md`                                                                      | Project documentation and conventions                                                                                 |
+| `README.md`                                                                      | Short description (German), license section                                                                           |
+| `FEATURES_REQUIRED.md`                                                           | Critical user paths the audit validates                                                                               |
+| `docs/data-model.html`                                                           | Self-contained data-model reference (`tests/docs.test.ts` ties codes and numbers to it)                               |
+| `docs/datev-stammdaten.md`                                                       | DATEVconnect master-data fields for the import: what gwg can fetch, what it keeps itself                              |
+| `docs/uebergabe-datev.md`                                                        | Handover: DATEV import via the worker (fields, draft worker interface v1, fetch order, rules)                         |
+| `docs/uebergabe.md`                                                              | Handover for a new chat: state, decisions, open points in order                                                       |
+| `manual_tests/`                                                                  | Human-tester instructions (German)                                                                                    |
+| `src/logic/model.ts`                                                             | Types (`Mandate`, `RiskGroup`, `LegalForm`, status unions), `Reason` codes, `Result`                                  |
+| `src/logic/config.ts`                                                            | All numbers and tables as data: intervals, dunning steps, retention, thresholds, legal forms                          |
+| `src/logic/time.ts`                                                              | Calendar maths without time zone (`addMonths` clamps month ends)                                                      |
+| `src/logic/rules.ts`                                                             | Check type, effective risk class, next review, dunning stage, retention, audit exception lists                        |
+| `src/logic/sanctions.ts`                                                         | Name normalization, similarity, traffic light (`classifyMatch`)                                                       |
+| `SECURITY.md`, `docs/AUFTRAG_2026-11-27.md`, `docs/HINWEIS_2026-11-27_pakete.md` | Security policy; order and note of 2026-11-27                                                                         |
+| `src/logic/import.ts`                                                            | Import logic: strict CSV reader, date parsers, row mapping, `importMandates`, worker v1 types and `mapWorkerResponse` |
+| `src/logic/index.ts`                                                             | Public entry of the logic layer                                                                                       |
+| `src/ui/App.tsx`, `src/main.tsx`                                                 | UI shell (placeholder so far)                                                                                         |
+| `tests/`                                                                         | Vitest: `time`, `rules`, `sanctions`, `import`, `docs`; `helpers.ts`, `fakeWorker.ts` (test double of worker v1)      |
+| `index.html`, `vite.config.ts`                                                   | Single-file build (`vite-plugin-singlefile`), dev port 5178                                                           |
+| `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`          | Toolchain                                                                                                             |
+| `.github/workflows/tests.yml`                                                    | Check "Tests": typecheck, lint, format, tests, build                                                                  |
+| `.gitattributes`, `.gitignore`                                                   | LF line endings; ignore rules                                                                                         |
+| `LICENSE`, `LICENSE_COMMERCIAL.md`, `CONTRIBUTING.md`                            | AGPLv3 + commercial                                                                                                   |
 
 ---
 
@@ -79,7 +80,7 @@ session the model changes.
 
 ## Known Limitations
 
-- Only the logic foundation exists: no screens, no storage, no import of the DATEV master data, no PDF
+- Only the logic exists: no screens, no storage, no fetch layer (`src/io`) for the DATEV worker, no PDF
   letters, no `local-vault` or `rad-navi` wiring yet. Dunning, audit, retention and sanctions are rules, not workflows.
 - Storage uses `local-vault` (encrypted, not wired yet). Active backups/exports are not encrypted by the tool;
   protecting them is the job of the downstream process (storage/backup).
@@ -124,3 +125,19 @@ session the model changes.
   ohne berechenbaren Prüftermin in `invalid`. `DISCREPANCY_RECHECK_DAYS` hat noch keine Regel. `LEGAL_FORMS` kennt nur 13 Formen (eG, SE,
   GmbH & Co. KG fehlen: rechtliche Einordnung offen, Entscheidung Tobias). PEP/H-04-Redundanz ungeprüft; nicht
   eingetragener Verein ungeklärt.
+- **Import (`src/logic/import.ts`), open points:** the logic is built and tested with invented data only; no screen
+  and no `src/io` client yet. The CSV column names (`DEFAULT_MANDATE_COLUMNS`, `DEFAULT_PERSON_COLUMNS`) and the
+  spelling tables (`LEGAL_FORM_ALIASES`, `PERSON_ROLE_ALIASES`) are a starting proposal until the real export
+  header is known. An open quote swallows the rest of the file (reported once at its start line). A duplicate
+  mandate number takes over NONE of its rows (reported in `duplicates`); the comparison with an earlier stand
+  (new, changed, vanished) and the rule "a new fetch never overwrites what gwg keeps itself" are not built:
+  `importMandates` and `mapWorkerResponse` return fresh mandates with the gwg defaults (idStatus 'leer', no group,
+  no PEP). Roles outside the fixed list (spouse, child, lawyer, ...) are reported as `bad-role`, which is noisy on
+  real worker data; an ignore list is a decision still open.
+- **Worker v1, gaps against `docs/uebergabe-datev.md`:** the draft does not say (a) the fields of the `legal-forms`
+  catalog (assumed `id`, `name`), (b) the value of `has_addressee_type`/`is_addressee_type` for a natural person
+  (assumed `natural_person`, table `WORKER_NATURAL_PERSON_TYPES`; others are reported as `not-natural-person`),
+  (c) the date format of `client_to` and `date_of_birth` (assumed `YYYY-MM-DD`; a datetime is rejected as `bad-date`),
+  (d) whether list answers are plain arrays, (e) how a mandate that is a natural person without a legal form is
+  classed (assumed `natuerliche-person`, `WORKER_NATURAL_PERSON_LEGAL_FORM`). `WorkerResponse` is gwg's own
+  assembly of the fetch calls (with a `failures` list), not a worker field. Check all five against the real worker.

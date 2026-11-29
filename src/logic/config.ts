@@ -1,4 +1,4 @@
-import type { LegalForm, RiskClass, RiskGroup } from './model.ts';
+import type { LegalForm, Mandate, Person, PersonRole, RiskClass, RiskGroup } from './model.ts';
 
 /**
  * Every number and table the rules read. Adding a case = adding data here.
@@ -80,3 +80,99 @@ export const DEFAULT_RISK_GROUPS: readonly RiskGroup[] = [
   { id: 'H-04', name: 'Politisch exponierte Person (PEP)', riskClass: 'hoch' },
   { id: 'H-05', name: 'Bau- und Immobilienbranche', riskClass: 'hoch' },
 ];
+
+/**
+ * Import limits. An import over a limit is refused with the code `too-large` (never cut off silently, never a crash).
+ * Starting values, not law.
+ */
+export const MAX_IMPORT_CHARS = 20_000_000;
+export const MAX_IMPORT_ROWS = 50_000;
+export const MAX_IMPORT_PERSON_ROWS = 500_000;
+export const MAX_IMPORT_COLUMNS = 100;
+export const MAX_FIELD_LENGTH = 1000;
+
+/** Column separators the CSV reader knows (semicolon is the German Excel default). */
+export const IMPORT_SEPARATORS = [';', ',', '\t'] as const;
+export type Separator = (typeof IMPORT_SEPARATORS)[number];
+
+/**
+ * Column name (case and surrounding blanks do not matter) -> field. Starting proposal until the real export
+ * header is fixed; a firm passes its own table. Fields not mapped get the defaults of a fresh import
+ * (idStatus 'leer', no risk group, no PEP, no dates): gwg keeps those itself.
+ */
+export const DEFAULT_MANDATE_COLUMNS: Readonly<Record<string, keyof Mandate>> = {
+  Mandantennummer: 'id',
+  Name: 'name',
+  Rechtsform: 'legalForm',
+  Status: 'active',
+  Mandatsende: 'endedOn',
+};
+
+export const DEFAULT_PERSON_COLUMNS: Readonly<Record<string, keyof Person>> = {
+  Mandantennummer: 'mandateId',
+  Rolle: 'role',
+  Name: 'surname',
+  Vorname: 'firstname',
+  Geburtsdatum: 'birth',
+};
+
+/**
+ * Spellings of a legal form -> `LEGAL_FORMS` key (case, blanks and dots are ignored when comparing). The key
+ * and the label of every legal form count as spellings too. A text not found here is NOT guessed: the row is
+ * rejected as 'unknown-legal-form'. Starting proposal; the legal classification stays with the firm.
+ */
+export const LEGAL_FORM_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  'natuerliche-person': ['Natürliche Person', 'Natuerliche Person'],
+  einzelunternehmen: ['Einzelunternehmen', 'Einzelunternehmer', 'Einzelfirma'],
+  ek: ['e.K.', 'eK', 'e. Kfm.', 'Eingetragener Kaufmann', 'Eingetragene Kauffrau'],
+  gmbh: ['GmbH', 'Gesellschaft mit beschränkter Haftung'],
+  ug: [
+    'UG',
+    'UG (haftungsbeschränkt)',
+    'Unternehmergesellschaft',
+    'Unternehmergesellschaft (haftungsbeschränkt)',
+  ],
+  ag: ['AG', 'Aktiengesellschaft'],
+  kg: ['KG', 'Kommanditgesellschaft'],
+  ohg: ['OHG', 'Offene Handelsgesellschaft'],
+  partg: ['PartG', 'Partnerschaftsgesellschaft'],
+  egbr: ['eGbR', 'Eingetragene GbR'],
+  gbr: ['GbR', 'GbR (nicht eingetragen)', 'Gesellschaft bürgerlichen Rechts', 'BGB-Gesellschaft'],
+  verein: ['Verein', 'e.V.', 'eV', 'Eingetragener Verein'],
+  stiftung: ['Stiftung'],
+};
+
+/** The fixed role list and the spellings (DATEV names and abbreviations included) that map to each role. */
+export const PERSON_ROLE_ALIASES: Readonly<Record<PersonRole, readonly string[]>> = {
+  betriebsinhaber: ['Betriebsinhaber', 'BTI', 'Inhaber'],
+  gesellschafter: ['Gesellschafter', 'GES'],
+  'gesetzlicher-vertreter': [
+    'Gesetzlicher Vertreter',
+    'GV',
+    'Geschäftsführer',
+    'Gesetzlicher Vertreter des Unternehmens',
+    'Gesetzlicher Vertreter der Person',
+    'Gesetzlicher Vertreter des Unternehmens / der Person',
+  ],
+  'wirtschaftlich-berechtigter': [
+    'Wirtschaftlich Berechtigter',
+    'Wirtschaftlich Berechtigte',
+    'WB',
+  ],
+};
+
+/** Yes/no spellings for the status and PEP columns (compared in lower case). Anything else is rejected. */
+export const IMPORT_BOOLEAN_ALIASES = {
+  true: ['aktiv', 'active', 'ja', 'true', '1'],
+  false: ['inaktiv', 'inactive', 'nein', 'false', '0'],
+} as const;
+
+/**
+ * Worker interface v1 (docs/uebergabe-datev.md): ASSUMPTION, not measured. The value of
+ * `has_addressee_type` / `is_addressee_type` that marks a natural person is not documented; any other value
+ * is reported as 'not-natural-person' instead of being taken over.
+ */
+export const WORKER_NATURAL_PERSON_TYPES: readonly string[] = ['natural_person'];
+
+/** ASSUMPTION: a client that points to a natural person and has no legal form id gets this legal form. */
+export const WORKER_NATURAL_PERSON_LEGAL_FORM = 'natuerliche-person';
