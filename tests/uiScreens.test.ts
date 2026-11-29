@@ -17,6 +17,7 @@ import { ControllerContext } from '../src/ui/state/context.ts';
 import { AppController, type Snapshot } from '../src/ui/state/controller.ts';
 import { NAV_TREE, PAGES } from '../src/ui/navTree.ts';
 import {
+  BUILT_PAGES,
   NAV_TEXTS,
   PLACEHOLDER_TEXTS,
   REASON_ACTIONS,
@@ -108,7 +109,7 @@ describe('navigation tree', () => {
     expect(names(2)).toEqual(['Aufgaben', 'Jahresaudit']);
     expect(names(3)).toEqual(['Sicherung', 'Protokoll', 'Einstellungen / Info']);
     for (const page of pagesIn(NAV_TREE)) {
-      expect(page === 'info' || page in PLACEHOLDER_TEXTS, page).toBe(true);
+      expect(BUILT_PAGES.includes(page as never) || page in PLACEHOLDER_TEXTS, page).toBe(true);
       expect(PAGES[page]?.name).toBeTruthy();
     }
   });

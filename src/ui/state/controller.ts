@@ -49,6 +49,9 @@ export interface StoreOpening {
 
 export type Updater = AppState | ((current: AppState) => AppState);
 
+/** A change that can refuse: it sees the CURRENT state when its turn in the queue comes (round 25, used by the import). */
+export type CheckedUpdater = (current: AppState) => Result<AppState>;
+
 const INITIAL: Snapshot = {
   phase: 'loading',
   state: null,
@@ -146,9 +149,22 @@ export class AppController {
    * the container's state as it was and shows `saveError`.
    */
   commit(next: Updater): Promise<Result<SaveInfo>> {
+    return this.enqueue(next);
+  }
+
+  /**
+   * Like `commit`, but the change can refuse: `next(current)` runs when its turn comes, on the then current state. A refusal is
+   * returned as it is (nothing is saved, the phase and `saveError` stay as they were: it is not a storage failure, so a merge
+   * computed from an older state answers 'stale-state' here without switching the whole tab to the stale screen).
+   */
+  commitChecked(next: CheckedUpdater): Promise<Result<SaveInfo>> {
+    return this.enqueue(next, true);
+  }
+
+  private enqueue(next: Updater | CheckedUpdater, checked = false): Promise<Result<SaveInfo>> {
     this.pending++;
     this.set({ saving: true });
-    const job = this.tail.then(() => this.runCommit(next));
+    const job = this.tail.then(() => this.runCommit(next, checked));
     this.tail = job.then(
       () => undefined,
       () => undefined,
@@ -159,12 +175,21 @@ export class AppController {
     });
   }
 
-  private async runCommit(next: Updater): Promise<Result<SaveInfo>> {
+  private async runCommit(
+    next: Updater | CheckedUpdater,
+    checked: boolean,
+  ): Promise<Result<SaveInfo>> {
     const { phase, state } = this.snap;
     if (phase === 'stale') return { ok: false, reason: 'stale-state' };
     if ((phase !== 'ready' && phase !== 'empty') || state === null || this.store === null)
       return { ok: false, reason: 'storage-failed' };
-    const candidate = typeof next === 'function' ? next(state) : next;
+    let candidate: AppState;
+    if (checked) {
+      const c = (next as CheckedUpdater)(state);
+      if (!c.ok) return c;
+      candidate = c.value;
+    } else
+      candidate = typeof next === 'function' ? (next as (c: AppState) => AppState)(state) : next;
     const toSave: AppState = { ...candidate, savedOn: this.today() };
     const r = await saveState(this.store, toSave, {
       expectedGeneration: phase === 'empty' ? 'none' : state.generation,

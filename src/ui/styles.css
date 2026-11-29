@@ -281,3 +281,174 @@ h2 {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ---- forms, import and list (round 25) */
+.page label {
+  display: block;
+  margin: 10px 0 2px;
+  font-weight: 600;
+}
+
+.page input[type='search'],
+.page select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+
+.page input[type='file'] {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  font: inherit;
+}
+
+.page label.radio {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-height: 44px;
+  font-weight: 400;
+}
+
+.page label.radio input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  margin: 8px 0 0;
+}
+
+fieldset {
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  margin: 12px 0;
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.group {
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  margin: 10px 0;
+  padding: 4px 12px;
+  background: var(--surface);
+}
+
+.group summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.group ul {
+  padding-left: 18px;
+}
+
+.page h3 {
+  font-size: 1rem;
+  margin: 1em 0 0.3em;
+}
+
+.mlist {
+  height: 60vh;
+  min-height: 260px;
+  overflow-y: auto;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.mlist-inner {
+  list-style: none;
+  margin: 0;
+  box-sizing: border-box;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.mlist-inner > li {
+  overflow: hidden;
+}
+
+.mrow {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 6px 12px;
+  text-align: left;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.mrow > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mrow-title {
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.mrow-strong {
+  font-weight: 700;
+}
+
+.mrow-flag {
+  border-left: 8px solid var(--warn-line);
+  padding-left: 6px;
+}
+
+/* the floating wheel of rad-navi sits bottom right: leave room under the last line of every page */
+.page {
+  padding-bottom: 120px;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+}
+
+.controls > label:nth-child(1),
+.controls > label:nth-child(2) {
+  grid-column: 1 / -1;
+}
+
+.controls > label:nth-child(4) {
+  align-self: end;
+}
+
+/* the list rows are buttons inside .gwg-gate: beat that rule's margin, padding, border and radius */
+.gwg-gate button.mrow:not(.btn) {
+  min-height: 0;
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.gwg-gate button.mrow.mrow-flag:not(.btn) {
+  border-left: 8px solid var(--warn-line);
+  padding-left: 6px;
+}
