@@ -1,9 +1,21 @@
 // Screens that replace the app when it must not work: loading, load error, stale state, external change, second tab.
 import { useState, type ReactNode } from 'react';
-import type { Reason } from '../logic/index.ts';
+import {
+  MAX_BACKUP_BYTES,
+  isRestorableLoadError,
+  readBackupFile,
+  type BackupRead,
+  type Reason,
+} from '../logic/index.ts';
+import { readFileText } from './viewmodel/backupFlow.ts';
 import {
   APP_TITLE,
+  FILE_PROBLEM_TEXTS,
+  FILE_UI,
   REASON_ACTIONS,
+  RESTORE_SCREEN_UI as R,
+  formatDateDe,
+  formatMegabytes,
   REASON_TEXTS,
   REPLACEABLE_REASONS,
   SCREEN_TEXTS as S,
@@ -37,6 +49,113 @@ export interface LoadErrorScreenProps {
   readonly onReplace: () => void;
   /** Tests: start in the second stage. */
   readonly initialStage?: 'ask' | 'confirm';
+  /**
+   * Round 33: restore from a backup file that was read strictly. Called only after the file was accepted and the user confirmed
+   * "alte Daten sind dann weg". Without it no restore is offered.
+   */
+  readonly onRestore?: (read: BackupRead) => void;
+  /** Tests: show the restore panel open. */
+  readonly initialRestoreOpen?: boolean;
+}
+
+/** The restore panel of the load error screen: choose a file, read it strictly, then the warning and the confirmation. */
+function RestorePanel({
+  replacing,
+  onRestore,
+  onCancel,
+}: {
+  replacing: boolean;
+  onRestore: (read: BackupRead) => void;
+  onCancel: () => void;
+}) {
+  const [reading, setReading] = useState(false);
+  const [read, setRead] = useState<BackupRead | null>(null);
+  const [refusal, setRefusal] = useState<{ problem: string; text: string } | null>(null);
+  const onFile = async (file: File | undefined) => {
+    setRead(null);
+    setRefusal(null);
+    if (!file) return;
+    setReading(true);
+    const t = await readFileText(file, 'backup');
+    if (!t.ok) {
+      setReading(false);
+      setRefusal({
+        problem: t.problem,
+        text:
+          t.problem === 'too-large'
+            ? FILE_UI.tooLargeFile(formatMegabytes(t.size), formatMegabytes(MAX_BACKUP_BYTES))
+            : FILE_UI.readFailed,
+      });
+      return;
+    }
+    const r = await readBackupFile(t.text);
+    setReading(false);
+    if (r.ok) setRead(r.value);
+    else setRefusal({ problem: r.problem, text: FILE_PROBLEM_TEXTS.backup[r.problem] });
+  };
+  return (
+    <section aria-labelledby="restore-title" className="box" data-testid="screen-restore">
+      <h2 id="restore-title">{R.title}</h2>
+      <p>{R.intro}</p>
+      <label>
+        {R.fileLabel}
+        <input
+          type="file"
+          accept=".json,application/json"
+          disabled={replacing}
+          onChange={(e) => {
+            void onFile(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+          data-testid="screen-restore-file"
+        />
+      </label>
+      <p role="status" aria-live="polite" className="live">
+        {reading ? FILE_UI.reading : ''}
+      </p>
+      {refusal !== null && (
+        <section
+          role="alert"
+          className="box box-error"
+          data-testid="screen-restore-refusal"
+          data-problem={refusal.problem}
+        >
+          <p>
+            <strong>{FILE_UI.refused}.</strong> {refusal.text}
+          </p>
+          <p className="muted">
+            {FILE_UI.unchanged} ({FILE_UI.codeLabel}: <code>{refusal.problem}</code>)
+          </p>
+        </section>
+      )}
+      {read !== null && (
+        <section
+          role="alertdialog"
+          aria-labelledby="restore-warn"
+          className="box box-warn"
+          data-testid="screen-restore-confirm"
+        >
+          <p data-testid="screen-restore-summary">
+            {R.summary(formatDateDe(read.createdOn), read.counts.mandates)}
+          </p>
+          <h3 id="restore-warn">{R.warnTitle}</h3>
+          <p>{R.warn}</p>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={replacing}
+            onClick={() => onRestore(read)}
+            data-testid="screen-restore-apply"
+          >
+            {replacing ? R.restoring : R.confirm}
+          </button>
+        </section>
+      )}
+      <button type="button" className="btn" onClick={onCancel} disabled={replacing}>
+        {R.cancel}
+      </button>
+    </section>
+  );
 }
 
 /**
@@ -46,6 +165,8 @@ export interface LoadErrorScreenProps {
 export function LoadErrorScreen(p: LoadErrorScreenProps) {
   const [stage, setStage] = useState<'ask' | 'confirm'>(p.initialStage ?? 'ask');
   const replaceable = p.canReplace && REPLACEABLE_REASONS.includes(p.reason);
+  const restorable = p.canReplace && p.onRestore !== undefined && isRestorableLoadError(p.reason);
+  const [restoreOpen, setRestoreOpen] = useState(p.initialRestoreOpen ?? false);
   return (
     <ScreenFrame title={S.loadErrorTitle}>
       <section role="alert" className="box box-error">
@@ -64,6 +185,25 @@ export function LoadErrorScreen(p: LoadErrorScreenProps) {
           {S.retry}
         </button>
       </section>
+      {restorable && !restoreOpen && (
+        <section>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => setRestoreOpen(true)}
+            data-testid="screen-restore-start"
+          >
+            {R.start}
+          </button>
+        </section>
+      )}
+      {restorable && restoreOpen && p.onRestore && (
+        <RestorePanel
+          replacing={p.replacing}
+          onRestore={p.onRestore}
+          onCancel={() => setRestoreOpen(false)}
+        />
+      )}
       {replaceable && stage === 'ask' && (
         <section>
           <button type="button" className="btn" onClick={() => setStage('confirm')}>

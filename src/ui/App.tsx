@@ -38,6 +38,7 @@ function Shell({ tabLock, onLock }: { tabLock: TabLockResult; onLock: () => void
         replaceError={snapshot.replaceError}
         onReload={reloadPage}
         onReplace={() => void controller.replaceBroken(true)}
+        onRestore={(read) => void controller.restoreFromBackup(read, true)}
       />
     );
   }

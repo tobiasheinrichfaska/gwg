@@ -638,3 +638,12 @@ fieldset {
   padding-left: 20px;
   overflow-wrap: anywhere;
 }
+
+/* ---- backup and log pages (round 33) */
+.controls.stack > * {
+  grid-column: 1 / -1;
+}
+
+.page .rcard .btn[aria-expanded] {
+  margin-top: 4px;
+}

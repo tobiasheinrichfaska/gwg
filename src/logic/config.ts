@@ -464,6 +464,22 @@ export const MAX_STATE_PART_CHARS = 100_000_000;
 export const MAX_BACKUP_CHARS = 250_000_000;
 /** Longest audit archive text (`exportAuditArchive`/`importAuditArchive`, characters): a full log (`MAX_AUDIT_LOG_CHARS`) plus the frame. */
 export const MAX_AUDIT_ARCHIVE_CHARS = 21_000_000;
+/**
+ * Largest FILE (bytes) the backup page reads before it reads anything: UTF-8 takes at most 3 bytes per UTF-16 unit, so a backup with
+ * at most `MAX_BACKUP_CHARS` characters is never larger. Above it the file is refused without reading (round 33).
+ */
+export const MAX_BACKUP_BYTES = MAX_BACKUP_CHARS * 3;
+/** Same for an audit archive file. */
+export const MAX_AUDIT_ARCHIVE_BYTES = MAX_AUDIT_ARCHIVE_CHARS * 3;
+/**
+ * Days after which the last backup counts as old and the backup page and the info page say so (round 33). A STARTING PROPOSAL of
+ * the tool, not law: the firm fixes its backup rhythm itself.
+ */
+export const BACKUP_WARN_DAYS = 30;
+/** From this share of the entries or characters of the audit log on, the log page warns that it is filling up (round 33, starting proposal). */
+export const LOG_WARN_FRACTION = 0.8;
+/** Entry kinds of round 33: a backup written, a backup restored, the log shortened after an archive file was made. */
+export const BACKUP_ENTRY_KINDS = ['backup-exported', 'backup-restored', 'audit-archived'] as const;
 
 /**
  * Who owns which field of a `Mandate` when a new import is merged with the stored stand (`mergeImport`, `merge.ts`).

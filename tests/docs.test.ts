@@ -46,6 +46,11 @@ import {
   MAX_AUDIT_LOG_JSON,
   MAX_AUDIT_LOG_TEXT,
   MAX_BACKUP_CHARS,
+  MAX_BACKUP_BYTES,
+  MAX_AUDIT_ARCHIVE_BYTES,
+  BACKUP_WARN_DAYS,
+  LOG_WARN_FRACTION,
+  BACKUP_ENTRY_KINDS,
   MAX_RISK_GROUPS,
   MAX_STATE_MANDATES,
   MAX_STATE_PART_CHARS,
@@ -180,6 +185,10 @@ describe('docs/data-model.html against the code', () => {
       ['MAX_AUDIT_LOG_CHARS', MAX_AUDIT_LOG_CHARS],
       ['MAX_STATE_PART_CHARS', MAX_STATE_PART_CHARS],
       ['MAX_BACKUP_CHARS', MAX_BACKUP_CHARS],
+      ['MAX_BACKUP_BYTES', MAX_BACKUP_BYTES],
+      ['MAX_AUDIT_ARCHIVE_BYTES', MAX_AUDIT_ARCHIVE_BYTES],
+      ['BACKUP_WARN_DAYS', BACKUP_WARN_DAYS],
+      ['LOG_WARN_FRACTION', LOG_WARN_FRACTION],
     ];
     for (const [name, value] of rows) {
       expect(html).toContain(`<td>${name}</td><td>${value}</td>`);
@@ -590,5 +599,34 @@ describe('docs/data-model.html against the code', () => {
       'newlyStale',
     ])
       expect(html).toContain(t);
+  });
+});
+
+describe('docs/data-model.html: backup, restore and log archive (round 33)', () => {
+  it('documents the functions, the entry kinds and replaceDamaged', () => {
+    for (const f of [
+      'readPointerGeneration',
+      'stateCounts',
+      'isRestorableLoadError',
+      'archivePlan',
+    ])
+      expect(html).toContain(`<td>${f}</td>`);
+    for (const t of [
+      'makeBackup, withBackupEntry',
+      'lastBackup, backupWarning',
+      'readBackupFile, readArchiveFile',
+      'planRestore, restoredState',
+      'makeArchive, applyArchive',
+    ])
+      expect(html).toContain(`<td>${t}</td>`);
+    for (const k of BACKUP_ENTRY_KINDS) expect(html).toContain(`<td>${k}</td>`);
+    for (const t of [
+      'replaceDamaged',
+      'ERSETZT den gesamten Stand',
+      'UNVERSCHLÜSSELT',
+      'audit-exceptions',
+    ])
+      expect(html).toContain(t);
+    expect(html).toContain('replaceBroken?, replaceDamaged?}');
   });
 });

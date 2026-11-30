@@ -875,6 +875,19 @@ export async function loadState(store: DocumentStore): Promise<Result<LoadedStat
   return cur;
 }
 
+/**
+ * The generation of a READABLE pointer, `null` when there is no pointer or it cannot be parsed. The restore on the load error
+ * screen needs it: `replaceDamaged` takes it as `expectedGeneration`, `null` means `replaceBroken` with 'none'. A failing read is
+ * the error. It judges nothing about the parts.
+ */
+export async function readPointerGeneration(store: DocumentStore): Promise<Result<number | null>> {
+  const p = await safeGet(store, POINTER_KEY);
+  if (!p.ok) return p;
+  if (p.value === null) return ok(null);
+  const pointer = parsePointer(p.value);
+  return ok(pointer.ok ? pointer.value.current.generation : null);
+}
+
 /* ---------------------------------------------------------------- save */
 
 export interface SaveOptions {
@@ -892,6 +905,15 @@ export interface SaveOptions {
   recovered?: boolean;
   /** Replace a pointer that cannot be read (the old data is then gone for good). Never set by default. */
   replaceBroken?: boolean;
+  /**
+   * Round 33: replace a READABLE pointer whose current generation has a CONTENT error (damaged or missing part, bad checksum, part
+   * that does not parse) by a new generation with a higher number. Only together with `expectedGeneration` = the generation that
+   * was read. A current generation that loads fine is refused ('stale-state': nothing is damaged, use the normal save); a failing
+   * READ is the error, never a replacement. A good previous generation is kept as the fallback; a damaged one is deleted after the
+   * new pointer is written, never before (a failure at any write leaves the old, damaged state in place). Never automatic: the UI
+   * offers it only on the load error screen, after a double confirmation, together with a backup that was read strictly.
+   */
+  replaceDamaged?: boolean;
 }
 
 export interface SaveInfo {
@@ -992,7 +1014,17 @@ async function saveLocked(
 
   // which stored generation becomes the fallback: decided by reading, not by what the caller says
   let previous: Manifest | null = null;
-  if (pointer) {
+  if (pointer && options.replaceDamaged === true) {
+    const cur = await loadGeneration(store, pointer.current);
+    if (cur.ok) return fail('stale-state'); // nothing is damaged: this is not what the caller read
+    if (isStorageReason(cur.reason)) return cur;
+    if (pointer.previous) {
+      const prev = await loadGeneration(store, pointer.previous);
+      if (prev.ok) previous = pointer.previous;
+      else if (isStorageReason(prev.reason)) return prev;
+    }
+    // no good fallback: the damaged generations stay until the new pointer is written, then they are deleted
+  } else if (pointer) {
     const cur = await loadGeneration(store, pointer.current);
     if (cur.ok) previous = pointer.current;
     else if (isStorageReason(cur.reason)) return cur;

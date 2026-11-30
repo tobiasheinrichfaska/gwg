@@ -140,6 +140,8 @@ export const BUILT_PAGES = [
   'rechtsformen',
   'offene',
   'pruefziele',
+  'sicherung',
+  'protokoll',
 ] as const;
 
 export type PlaceholderPageId = Exclude<keyof typeof NAV_TEXTS.pages, (typeof BUILT_PAGES)[number]>;
@@ -152,18 +154,8 @@ export interface PlaceholderText {
 }
 
 /** The honest text of a page that does not exist yet: what it will be and what is already there behind it. */
-export const PLACEHOLDER_TEXTS: Readonly<Record<PlaceholderPageId, PlaceholderText>> = {
-  sicherung: {
-    what: 'Hier entstehen Sicherungsdatei schreiben, Sicherungsdatei lesen, Unterschiede zeigen und übernehmen.',
-    leadsTo:
-      'Dahinter liegen Export, strenger Import und Vergleich als getestete Logik. Die Sicherungsdatei ist unverschlüsselt (Entscheidung); der Bildschirm fehlt.',
-  },
-  protokoll: {
-    what: 'Hier entsteht die Ansicht des Prüfprotokolls samt Archivierung alter Einträge.',
-    leadsTo:
-      'Dahinter liegen Protokoll, Rotation und Archivdatei als getestete Logik. Der Bildschirm fehlt.',
-  },
-};
+/** Empty since round 33: every page is built. The mechanism stays (a new planned page adds its text here). */
+export const PLACEHOLDER_TEXTS: Readonly<Record<string, PlaceholderText>> = {};
 
 export const PLACEHOLDER_UI = {
   status: 'Noch nicht gebaut',
@@ -182,6 +174,10 @@ export const INFO_UI = {
   savedOnNever: 'noch nie',
   mandates: 'Anzahl Mandate',
   swept: 'Beim Start aufgeräumte Blöcke',
+  lastBackup: 'Letzte Sicherung',
+  lastBackupNever: 'noch nie',
+  lastBackupOn: (date: string, days: number) =>
+    days <= 0 ? `${date} (heute)` : `${date} (vor ${days} ${days === 1 ? 'Tag' : 'Tagen'})`,
   tabLock: 'Ein-Tab-Schutz',
   tabLockHeld: 'aktiv',
   tabLockUnavailable: 'nicht verfügbar (Browser ohne Web Locks): bitte nur einen Tab öffnen',
@@ -216,7 +212,7 @@ export const SCREEN_TEXTS = {
   replacing: 'Wird ersetzt …',
   replaceFailed: 'Das Ersetzen war nicht möglich',
   replaceFailedHint:
-    'Der Verweis auf den Stand ist vermutlich lesbar und nur ein Teil der Daten fehlt oder ist beschädigt. Dafür gibt es in dieser Version keinen Weg zum Ersetzen. Es wurde nichts verändert.',
+    'Der Verweis auf den Stand ist vermutlich lesbar und nur ein Teil der Daten fehlt oder ist beschädigt. Ein leerer Stand ersetzt das nicht; mit einer Sicherungsdatei geht es über „Aus Sicherung wiederherstellen“. Es wurde nichts verändert.',
   staleTitle: 'Ein anderer Tab hat gespeichert',
   staleText:
     'Der gespeicherte Stand hat sich geändert, seit dieser Tab ihn geladen hat. Damit nichts überschrieben wird, speichert dieser Tab nicht mehr. Bitte neu laden.',
@@ -303,9 +299,9 @@ export const REASON_TEXTS: Readonly<Record<Reason, string>> = {
 const STORAGE_ACTION =
   'Seite neu laden. Hilft das nicht: Browser neu starten, freien Speicherplatz prüfen und nicht in einem privaten Fenster arbeiten.';
 const DAMAGED_ACTION =
-  'Nicht weiterarbeiten und nichts überschreiben. Zuerst eine Sicherungsdatei suchen, falls es eine gibt (das Einspielen ist noch nicht gebaut). Nach dem Neuladen noch einmal versuchen.';
+  'Nicht weiterarbeiten und nichts überschreiben. Zuerst eine Sicherungsdatei suchen, falls es eine gibt; unten lässt sie sich einspielen („Aus Sicherung wiederherstellen“). Nach dem Neuladen noch einmal versuchen.';
 const LOST_POINTER_ACTION =
-  'Nicht weiterarbeiten und nichts überschreiben. Zuerst eine Sicherungsdatei suchen, falls es eine gibt. Nach dem Neuladen noch einmal versuchen. Nur wenn die Daten aufgegeben werden sollen, lässt sich der Speicher unten ersetzen.';
+  'Nicht weiterarbeiten und nichts überschreiben. Zuerst eine Sicherungsdatei suchen, falls es eine gibt; unten lässt sie sich einspielen („Aus Sicherung wiederherstellen“). Nach dem Neuladen noch einmal versuchen. Nur wenn die Daten aufgegeben werden sollen, lässt sich der Speicher unten durch einen leeren Stand ersetzen.';
 
 /** What to do, per error code. */
 export const REASON_ACTIONS: Readonly<Record<Reason, string>> = Object.fromEntries(
@@ -1713,4 +1709,320 @@ export const TARGETS_UI = {
   exportFailed: 'Die Datei konnte nicht geschrieben werden',
   standLine: (date: string, source: string) =>
     `Stand der Beziehungen: Import vom ${date} (${source}).`,
+} as const;
+
+/* ---------------------------------------------------------------- round 33: backup, restore, audit log */
+
+/** The words each refused backup or archive file is explained with (one text per `FileProblem`). */
+export const FILE_PROBLEM_TEXTS = {
+  backup: {
+    'not-json': 'Die Datei ist keine gwg-Datei: Sie lässt sich nicht als JSON lesen.',
+    'not-object': 'Die Datei hat nicht den Aufbau einer gwg-Sicherung (kein JSON-Objekt).',
+    'wrong-format': 'Das ist keine gwg-Sicherung: Das Format in der Datei ist ein anderes.',
+    'is-other-file':
+      'Das ist die Archivdatei eines Protokolls, keine Sicherung. Archivdateien lassen sich unter System › Protokoll ansehen.',
+    'wrong-version':
+      'Die Datei hat eine andere Version des Formats, als diese gwg-Fassung kennt. Sie wurde nicht gelesen.',
+    'unknown-keys':
+      'Die Datei enthält Felder, die gwg nicht kennt, oder es fehlen Felder. Eine solche Datei wird nicht gelesen.',
+    'bad-checksum':
+      'Die Prüfsumme stimmt nicht: Die Datei ist beschädigt oder wurde verändert. Bitte eine andere Sicherung nehmen.',
+    'too-large': 'Die Datei ist größer als erlaubt. Sie wurde nicht gelesen.',
+    'bad-date': 'Das Datum in der Datei ist ungültig.',
+    'bad-content':
+      'Der Rahmen der Datei stimmt, aber ein Teil ihres Inhalts ist nicht lesbar (beschädigt oder aus einer anderen Fassung von gwg).',
+    'storage-failed':
+      'Die Prüfsumme konnte in diesem Browser nicht berechnet werden. Die Datei wurde nicht gelesen.',
+  },
+  archive: {
+    'not-json': 'Die Datei ist keine gwg-Datei: Sie lässt sich nicht als JSON lesen.',
+    'not-object': 'Die Datei hat nicht den Aufbau einer Archivdatei (kein JSON-Objekt).',
+    'wrong-format':
+      'Das ist keine Archivdatei des Protokolls: Das Format in der Datei ist ein anderes.',
+    'is-other-file':
+      'Das ist eine Sicherung, keine Archivdatei des Protokolls. Sicherungen lassen sich unter System › Sicherung einspielen.',
+    'wrong-version':
+      'Die Datei hat eine andere Version des Formats, als diese gwg-Fassung kennt. Sie wurde nicht gelesen.',
+    'unknown-keys':
+      'Die Datei enthält Felder, die gwg nicht kennt, oder es fehlen Felder. Eine solche Datei wird nicht gelesen.',
+    'bad-checksum': 'Die Prüfsumme stimmt nicht: Die Datei ist beschädigt oder wurde verändert.',
+    'too-large': 'Die Datei ist größer als erlaubt. Sie wurde nicht gelesen.',
+    'bad-date': 'Das Datum in der Datei ist ungültig.',
+    'bad-content':
+      'Der Rahmen der Datei stimmt, aber ein Eintrag ist nicht lesbar (beschädigt oder aus einer anderen Fassung von gwg).',
+    'storage-failed':
+      'Die Prüfsumme konnte in diesem Browser nicht berechnet werden. Die Datei wurde nicht gelesen.',
+  },
+} as const;
+
+export const FILE_UI = {
+  refused: 'Die Datei wurde abgelehnt',
+  unchanged: 'Es wurde nichts geändert und nichts gespeichert.',
+  codeLabel: 'Grund',
+  readFailed: 'Die Datei konnte nicht gelesen werden.',
+  tooLargeFile: (size: string, limit: string) =>
+    `Die Datei ist ${size} groß; erlaubt sind höchstens ${limit}. Sie wurde nicht gelesen.`,
+  reading: 'Die Datei wird gelesen und geprüft …',
+} as const;
+
+/** Sizes in MB for the file messages, German decimal comma. */
+export function formatMegabytes(bytesOrChars: number): string {
+  const mb = bytesOrChars / 1_000_000;
+  const shown =
+    mb >= 10 ? Math.round(mb) : Math.max(bytesOrChars > 0 ? 0.1 : 0, Math.round(mb * 10) / 10);
+  return `${shown.toLocaleString('de-DE')} MB`;
+}
+
+/** A whole number with the German thousands separator. */
+export const formatCount = (n: number): string => n.toLocaleString('de-DE');
+
+export const BACKUP_UI = {
+  title: 'Sicherung',
+  intro:
+    'Hier schreiben Sie eine Sicherungsdatei des gesamten gespeicherten Standes und spielen eine Sicherung wieder ein.',
+  unencryptedTitle: 'Sicherungsdateien sind nicht verschlüsselt',
+  unencrypted:
+    'Die Datei ist UNVERSCHLÜSSELT und enthält Mandantennummern, Namen und alle Entscheidungen im Klartext. gwg schützt sie nicht; Ablage, Zugriff und Löschung sind Aufgabe des nachgelagerten Prozesses (Speicherort, Zugriffsrechte, Datensicherung der Kanzlei).',
+  lastTitle: 'Letzte Sicherung',
+  lastLine: (date: string, days: number) =>
+    days <= 0
+      ? `Letzte Sicherung: ${date} (heute)`
+      : `Letzte Sicherung: ${date} (vor ${days} ${days === 1 ? 'Tag' : 'Tagen'})`,
+  lastNever: 'Letzte Sicherung: noch nie',
+  lastSource: {
+    exported: 'Die Sicherungsdatei wurde an diesem Tag geschrieben.',
+    restored: 'An diesem Tag wurde die Sicherung eingespielt, die dieser Stand jetzt wiedergibt.',
+    archived: 'Der Tag steht in einem Vermerk zu archivierten Protokolleinträgen.',
+  } as Record<string, string>,
+  warnNever:
+    'Es ist keine Sicherung bekannt. Bitte jetzt eine Sicherungsdatei schreiben und an einem geschützten Ort ablegen.',
+  warnOld: (days: number, limit: number) =>
+    `Die letzte Sicherung ist ${days} Tage alt (Hinweis ab ${limit} Tagen; der Wert ist ein Startvorschlag des Tools, kein Gesetz). Bitte eine neue Sicherungsdatei schreiben.`,
+  exportTitle: 'Sicherungsdatei schreiben',
+  exportText:
+    'Schreibt den gesamten Stand in eine Datei, die Sie auf dem Gerät speichern. Jede Sicherung wird im Protokoll vermerkt (Datum, Prüfsumme, Zahlen).',
+  exportButton: 'Sicherung herunterladen',
+  exporting: 'Wird geschrieben …',
+  exported: (name: string, checksum: string) =>
+    `Die Datei „${name}“ wurde zum Speichern angeboten und im Protokoll vermerkt (Prüfsumme ${checksum} …). Die Datei ist unverschlüsselt.`,
+  exportedNotLogged: (name: string, reason: string) =>
+    `Die Datei „${name}“ wurde zum Speichern angeboten, konnte aber NICHT im Protokoll vermerkt werden (${reason}). Die letzte Sicherung bleibt deshalb unverändert.`,
+  exportFailed: 'Die Sicherung konnte nicht geschrieben werden',
+  restoreTitle: 'Sicherung einspielen',
+  restoreText:
+    'Wählen Sie eine Sicherungsdatei. Sie wird streng geprüft. Danach sehen Sie, was sich ändern würde, bevor irgendetwas ersetzt wird.',
+  fileLabel: 'Sicherungsdatei (.gwg.json)',
+  previewTitle: 'Vorschau: Was das Einspielen ändert',
+  previewFile: (date: string, checksum: string) =>
+    `Sicherung vom ${date}, Prüfsumme ${checksum} … (in Ordnung)`,
+  previewCurrent: (generation: number, savedOn: string) =>
+    `Aktueller Stand: Generation ${generation}, gespeichert am ${savedOn}.`,
+  previewNumbers: (before: number, after: number) =>
+    `Mandate: ${before} im aktuellen Stand, ${after} in der Sicherung.`,
+  diffLists: {
+    mandates: 'Mandate',
+    decisions: 'Entscheidungen',
+    rules: 'Regeln',
+    acknowledged: 'Bestätigungen',
+    acknowledgeLogs: 'Sammelprotokolle',
+    forms: 'Eigene Rechtsformen',
+    aliasAdditions: 'Hinzugefügte Schreibweisen',
+    riskGroups: 'Risikogruppen',
+    logs: 'Protokolleinträge',
+    issues: 'Offene Fälle',
+    clarification: 'Gespeicherte Beziehungen (Snapshot)',
+  } as Record<string, string>,
+  diffLine: (added: number, removed: number, changed: number, same: number) =>
+    `${added} neu in der Sicherung, ${removed} nur im aktuellen Stand (gehen verloren), ${changed} geändert, ${same} gleich`,
+  identical:
+    'Die Sicherung enthält denselben Stand wie der aktuelle. Ersetzen würde nichts ändern; es ist nicht nötig.',
+  replaceWarnTitle: 'Achtung: Das Einspielen ERSETZT den gesamten Stand',
+  replaceWarn:
+    'Der aktuelle Stand wird durch den Inhalt der Datei ersetzt. Was nur im aktuellen Stand steht, geht verloren. Es wird nichts zusammengeführt. Das Einspielen wird im Protokoll vermerkt, die bisherigen Zahlen bleiben im Eintrag sichtbar.',
+  safetyTitle: 'Zuerst den aktuellen Stand sichern',
+  safetyText:
+    'Pflichtschritt vor dem Ersetzen (nicht erzwungen, aber dringend empfohlen): Laden Sie zuerst eine Sicherung des aktuellen Standes, damit er sich zurückholen lässt.',
+  safetyButton: 'Zuerst aktuellen Stand sichern',
+  safetyDone: (name: string) => `Der aktuelle Stand wurde gesichert („${name}“).`,
+  safetyNotDone: 'Der aktuelle Stand ist in dieser Sitzung noch nicht gesichert worden.',
+  confirmTick:
+    'Ich habe verstanden: Der aktuelle Stand wird ersetzt und was nur dort steht, geht verloren.',
+  confirmWordLabel: 'Zur Bestätigung das Wort ERSETZEN eingeben',
+  confirmWord: 'ERSETZEN',
+  replaceButton: 'Stand jetzt durch die Sicherung ersetzen',
+  replacing: 'Wird ersetzt …',
+  cancel: 'Vorschau verwerfen',
+  doneTitle: 'Sicherung eingespielt',
+  done: (date: string, generation: number) =>
+    `Die Sicherung vom ${date} ist eingespielt (neue Generation ${generation}). Der Stand wurde ersetzt und im Protokoll vermerkt.`,
+  failed: 'Das Einspielen ist fehlgeschlagen',
+  failedKept: 'Der gespeicherte Stand ist unverändert.',
+  staleText:
+    'Der gespeicherte Stand hat sich seit der Vorschau geändert. Bitte die Datei noch einmal wählen und die neue Vorschau prüfen.',
+  tooLargeLog:
+    'Das Protokoll in der Sicherung ist voll; es ist kein Platz für den Vermerk über das Einspielen.',
+} as const;
+
+/** The load error screen: restore from a backup. */
+export const RESTORE_SCREEN_UI = {
+  start: 'Aus Sicherung wiederherstellen …',
+  title: 'Aus einer Sicherungsdatei wiederherstellen',
+  intro:
+    'Wählen Sie eine Sicherungsdatei. Sie wird streng geprüft; erst danach folgt die Bestätigung. Die gespeicherten Daten, die sich nicht laden lassen, werden dabei ersetzt.',
+  fileLabel: 'Sicherungsdatei (.gwg.json)',
+  summary: (date: string, mandates: number) =>
+    `Sicherung vom ${date} mit ${mandates} Mandaten (Prüfsumme in Ordnung).`,
+  warnTitle: 'Achtung: Alte Daten sind dann weg',
+  warn: 'Alte Daten sind dann weg. Die beschädigten gespeicherten Daten werden durch den Inhalt der Sicherung ersetzt und lassen sich danach nicht mehr lesen. Wenn etwas schiefgeht, bleibt der alte (beschädigte) Zustand liegen.',
+  confirm: 'Ja, alte Daten sind dann weg: Sicherung einspielen',
+  cancel: 'Abbrechen',
+  restoring: 'Wird eingespielt …',
+  failed: 'Das Einspielen war nicht möglich',
+  failedHint: 'Der gespeicherte Zustand wurde nicht verändert.',
+} as const;
+
+export const LOG_UI = {
+  title: 'Protokoll',
+  intro:
+    'Das Prüfprotokoll hält fest, was in gwg geändert wurde: wer was wann und mit welcher Begründung. Einträge werden nie still gelöscht; ältere lassen sich in eine Archivdatei auslagern.',
+  fillTitle: 'Füllstand',
+  fill: (count: number, maxCount: number, mb: string, maxMb: string) =>
+    `Protokoll ${formatCount(count)} von ${formatCount(maxCount)} Einträgen, ${mb} von ${maxMb}`,
+  fillWarn: (percent: number) =>
+    `Das Protokoll ist zu ${percent} % gefüllt. Ist es voll, lehnt gwg neue Einträge ab und damit auch Änderungen, die einen Eintrag brauchen. Bitte ältere Einträge archivieren (unten).`,
+  fillWarnLimit: (percent: number) => `Hinweis ab ${percent} % (Startvorschlag des Tools).`,
+  listTitle: 'Einträge (neueste zuerst)',
+  searchLabel: 'Suche im Text und in den Einzelheiten',
+  kindLabel: 'Art des Eintrags',
+  kindAll: 'Alle Arten',
+  partyLabel: 'Mandantennummer oder Beteiligter',
+  partyHint:
+    'Eine Nummer wird als ganze Zahl gesucht (200 findet nicht 2001); Namen als Teil des Namens.',
+  count: (shown: number, total: number) =>
+    shown === total
+      ? `${formatCount(total)} Einträge`
+      : `${formatCount(shown)} von ${formatCount(total)} Einträgen`,
+  empty: 'Das Protokoll ist leer.',
+  emptyFiltered: 'Kein Eintrag passt zu Suche und Filtern.',
+  page: (p: number, n: number) => `Seite ${p} von ${n}`,
+  prev: 'Neuere',
+  next: 'Ältere',
+  showDetails: 'Einzelheiten',
+  hideDetails: 'Einzelheiten ausblenden',
+  detailsNone: 'Dieser Eintrag hat keine weiteren Einzelheiten.',
+  detailsUnreadable: 'Die Einzelheiten dieses Eintrags lassen sich nicht lesen.',
+  reasonLabel: 'Begründung',
+  more: (n: number) => `… und ${n} weitere`,
+  entryLabel: (at: string, kind: string) => `${at}, ${kind}`,
+  kinds: {
+    'import-merge': 'Import abgeglichen',
+    'import-merge-form': 'Rechtsform beim Import',
+    'import-merge-change': 'Mandat durch Import geändert',
+    'import-merge-issues': 'Befunde gespeichert',
+    'mandate-edit': 'Mandat bearbeitet',
+    'risk-groups-edit': 'Risikogruppen bearbeitet',
+    'audit-closed': 'Jahresaudit abgeschlossen',
+    'audit-exceptions': 'Jahresaudit (Fortsetzung)',
+    'retention-handled': 'Löschvermerk',
+    'decision-made': 'Entscheidung zu einer Beziehung',
+    'decision-withdrawn': 'Entscheidung zurückgenommen',
+    'rule-made': 'Regel angelegt',
+    'rule-removed': 'Regel entfernt',
+    acknowledged: 'Umfeld bestätigt',
+    'relations-replaced': 'Beziehungen ersetzt',
+    'relations-updated': 'Beziehungen aktualisiert',
+    'form-question': 'Rechtsform-Frage beantwortet',
+    'form-created': 'Rechtsform angelegt',
+    'form-alias': 'Schreibweise hinzugefügt',
+    'form-change': 'Rechtsform geändert',
+    'form-removed': 'Rechtsform entfernt',
+    'issue-dismissed': 'Offener Fall erledigt',
+    'party-dropped-dismissed': 'Ausgeschiedener Beteiligter bestätigt',
+    'backup-exported': 'Sicherung geschrieben',
+    'backup-restored': 'Sicherung eingespielt',
+    'audit-archived': 'Protokoll archiviert',
+  } as Record<string, string>,
+  fieldLabels: {
+    reason: 'Begründung',
+    before: 'Vorher',
+    after: 'Nachher',
+    old: 'Alt',
+    new: 'Neu',
+    changes: 'Änderungen',
+    effects: 'Folgen',
+    changed: 'Geändert',
+    fields: 'Felder',
+    field: 'Feld',
+    mandateId: 'Mandantennummer',
+    id: 'Nummer',
+    name: 'Name',
+    checksum: 'Prüfsumme',
+    fileName: 'Dateiname',
+    createdOn: 'Datei vom',
+    exportedOn: 'Geschrieben am',
+    restoredOn: 'Eingespielt am',
+    backupCreatedOn: 'Sicherung vom',
+    counts: 'Zahlen',
+    mandates: 'Mandate',
+    decisions: 'Entscheidungen',
+    rules: 'Regeln',
+    forms: 'Rechtsformen',
+    riskGroups: 'Risikogruppen',
+    logs: 'Protokolleinträge',
+    issues: 'Offene Fälle',
+    relations: 'Beziehungen',
+    replacedGeneration: 'Ersetzte Generation',
+    generation: 'Generation',
+    archivedCount: 'Archivierte Einträge',
+    keptCount: 'Verbliebene Einträge',
+    from: 'Von',
+    to: 'Bis',
+    lastBackupOn: 'Letzte Sicherung darin',
+    kinds: 'Arten',
+    stichtag: 'Stichtag',
+    closedOn: 'Abgeschlossen am',
+    handledOn: 'Vermerkt am',
+    endedOn: 'Mandatsende',
+    retentionDue: 'Löschtermin',
+  } as Record<string, string>,
+  archiveTitle: 'Protokoll archivieren',
+  archiveIntro:
+    'Lagert die ältesten Einträge in eine Archivdatei aus und kürzt das Protokoll. Das geht in zwei Schritten: erst die Datei erzeugen und speichern, dann (nur nach Ihrer Bestätigung) das Protokoll kürzen. Nach dem Kürzen gibt es die ausgelagerten Einträge nur noch in der Datei.',
+  archiveWarn:
+    'Die Archivdatei ist UNVERSCHLÜSSELT und kann Mandantennummern und Namen enthalten. gwg schützt sie nicht; Ablage, Zugriff und Löschung sind Aufgabe des nachgelagerten Prozesses.',
+  keepLabel: 'Wie viele der neuesten Einträge sollen im Protokoll bleiben?',
+  keepInvalid: 'Bitte eine ganze Zahl ab 0 eingeben.',
+  planNothing: 'Bei dieser Zahl gibt es nichts zu archivieren.',
+  plan: (archive: number, keep: number, from: string, to: string) =>
+    `${formatCount(archive)} Einträge kommen ins Archiv (Zeitraum ${from} bis ${to}); ${formatCount(keep)} bleiben im Protokoll.`,
+  planMoved: (n: number) =>
+    `Davon ${n} zusätzlich, damit ein Jahresaudit und seine Fortsetzungseinträge zusammenbleiben (kein Audit-Eintrag wird ohne seine Fortsetzung archiviert).`,
+  planBackup: (date: string) =>
+    `Die Archivierung merkt sich als letzte Sicherung den ${date}; die Anzeige „Letzte Sicherung“ bleibt richtig.`,
+  step1Title: 'Schritt 1: Archivdatei erzeugen und speichern',
+  step1Button: 'Archivdatei erzeugen und herunterladen',
+  step1Done: (name: string, count: number, checksum: string) =>
+    `Die Archivdatei „${name}“ mit ${formatCount(count)} Einträgen (Prüfsumme ${checksum} …) wurde zum Speichern angeboten. Das Protokoll ist noch unverändert.`,
+  step1Failed: 'Die Archivdatei konnte nicht erzeugt werden',
+  step2Title: 'Schritt 2: Protokoll kürzen',
+  step2Text:
+    'Erst wenn die Archivdatei sicher gespeichert ist. Danach stehen die ausgelagerten Einträge nur noch in der Datei.',
+  step2Tick: 'Die Archivdatei ist gespeichert.',
+  step2Button: 'Protokoll jetzt kürzen',
+  step2Working: 'Wird gekürzt …',
+  step2Needs:
+    'Zuerst Schritt 1 ausführen; die Zahl der bleibenden Einträge darf sich danach nicht mehr ändern.',
+  archived: (count: number, generation: number) =>
+    `Das Protokoll wurde um ${formatCount(count)} Einträge gekürzt (neue Generation ${generation}); ein Eintrag „Protokoll archiviert“ hält das fest.`,
+  archivedTitle: 'Protokoll gekürzt',
+  archiveFailed: 'Das Protokoll konnte nicht gekürzt werden',
+  archiveStale:
+    'Das Protokoll hat sich seit Schritt 1 geändert (die ausgelagerten Einträge stimmen nicht mehr mit der Datei überein). Es wurde nichts gekürzt. Bitte Schritt 1 wiederholen.',
+  viewTitle: 'Archivdatei ansehen',
+  viewText:
+    'Liest eine Archivdatei streng und zeigt ihre Einträge. Es wird nichts gespeichert und nichts zurück ins Protokoll geschrieben.',
+  viewFileLabel: 'Archivdatei (.gwg.json)',
+  viewHeading: (date: string, count: number) =>
+    `Archivdatei vom ${date}: ${formatCount(count)} Einträge (Prüfsumme in Ordnung, schreibgeschützt)`,
+  viewClose: 'Archivansicht schließen',
 } as const;

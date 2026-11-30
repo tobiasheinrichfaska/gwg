@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { BACKUP_WARN_DAYS, backupWarning, daysBetween, lastBackup } from '../logic/index.ts';
 import { LockSettings } from 'local-vault';
 import { version } from '../../package.json';
 import { RiskGroupsPage } from './GroupsPage.tsx';
@@ -7,12 +8,16 @@ import { ClarifyPage } from './ClarifyPage.tsx';
 import { FormsPage } from './FormsPage.tsx';
 import { IssuesPage } from './IssuesPage.tsx';
 import { TargetsPage } from './TargetsPage.tsx';
+import { BackupPage } from './BackupPage.tsx';
+import { LogPage } from './LogPage.tsx';
 import { ImportPage } from './ImportPage.tsx';
 import { MandateListPage } from './ListPage.tsx';
 import { TasksPage } from './TasksPage.tsx';
 import { useApp } from './state/context.ts';
 import { useSession } from './session.ts';
+import { useToday } from './state/useToday.ts';
 import {
+  BACKUP_UI as B,
   INFO_UI as I,
   NAV_TEXTS,
   PLACEHOLDER_TEXTS,
@@ -24,6 +29,7 @@ import {
 
 function PlaceholderPage({ id }: { id: PlaceholderPageId }) {
   const text = PLACEHOLDER_TEXTS[id];
+  if (text === undefined) return null;
   return (
     <article className="page">
       <h1>{NAV_TEXTS.pages[id]}</h1>
@@ -45,6 +51,9 @@ function InfoPage() {
   const session = useSession();
   const state = s.state;
   const [needsLock, setNeedsLock] = useState(false);
+  const today = useToday(controller.todayKey);
+  const last = useMemo(() => (state ? lastBackup(state) : null), [state]);
+  const warning = backupWarning(last, today);
   return (
     <article className="page">
       <h1>{I.title}</h1>
@@ -77,6 +86,14 @@ function InfoPage() {
           </dd>
         </div>
         <div>
+          <dt>{I.lastBackup}</dt>
+          <dd data-testid="info-last-backup">
+            {last === null
+              ? I.lastBackupNever
+              : I.lastBackupOn(formatDateDe(last.on), Math.max(0, daysBetween(last.on, today)))}
+          </dd>
+        </div>
+        <div>
           <dt>{I.swept}</dt>
           <dd>{String(s.swept)}</dd>
         </div>
@@ -85,6 +102,17 @@ function InfoPage() {
           <dd>{session.tabLock === 'held' ? I.tabLockHeld : I.tabLockUnavailable}</dd>
         </div>
       </dl>
+
+      {warning !== null && (
+        <p
+          role="status"
+          className="box box-warn"
+          data-testid="info-backup-warning"
+          data-kind={warning.kind}
+        >
+          {warning.kind === 'never' ? B.warnNever : B.warnOld(warning.days, BACKUP_WARN_DAYS)}
+        </p>
+      )}
 
       <section className="box box-info" aria-labelledby="backup-notice">
         <h2 id="backup-notice">{I.backupNotice}</h2>
@@ -139,6 +167,8 @@ export function PageView({ page }: { page: string }) {
   if (page === 'rechtsformen') return <FormsPage />;
   if (page === 'offene') return <IssuesPage />;
   if (page === 'pruefziele') return <TargetsPage />;
+  if (page === 'sicherung') return <BackupPage />;
+  if (page === 'protokoll') return <LogPage />;
   if (page === 'risikogruppen') return <RiskGroupsPage />;
   if (page in PLACEHOLDER_TEXTS) return <PlaceholderPage id={page as PlaceholderPageId} />;
   return null;

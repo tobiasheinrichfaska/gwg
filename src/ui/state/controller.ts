@@ -2,8 +2,12 @@
 // No domain logic here: loading, saving, the generation check and every error code come from `src/logic/store.ts`.
 import {
   emptyAppState,
+  isRestorableLoadError,
   loadState,
+  readPointerGeneration,
+  restoredState,
   saveState,
+  type BackupRead,
   type AppState,
   type DateKey,
   type DocumentStore,
@@ -252,6 +256,53 @@ export class AppController {
     } else {
       this.set({ replacing: false, replaceError: r.reason });
     }
+    return r;
+  }
+
+  /**
+   * Restore from the load error screen (round 33): puts the stand of a backup file that was read strictly in place of a stored stand
+   * that cannot be loaded. The old data is gone afterwards. Never automatic: it needs `confirmed === true` (the UI asks twice), the
+   * phase 'error' with a known store and a content error (`isRestorableLoadError`). A readable pointer is replaced through
+   * `replaceDamaged` (with the generation that was read), a lost or unreadable one through `replaceBroken`. The restored stand
+   * carries the entry 'backup-restored' (the numbers before are unknown: the stand did not load). Any failure leaves the stored
+   * data as it was (a failing write leaves the damaged state in place).
+   */
+  async restoreFromBackup(read: BackupRead, confirmed: boolean): Promise<Result<SaveInfo>> {
+    const { loadError } = this.snap;
+    if (
+      confirmed !== true ||
+      this.snap.phase !== 'error' ||
+      this.store === null ||
+      this.snap.replacing ||
+      loadError === null ||
+      !isRestorableLoadError(loadError)
+    )
+      return { ok: false, reason: 'storage-failed' };
+    this.set({ replacing: true, replaceError: null });
+    const fail = (reason: Reason): Result<SaveInfo> => {
+      this.set({ replacing: false, replaceError: reason });
+      return { ok: false, reason };
+    };
+    const restored = restoredState(null, read, this.today(), loadError);
+    if (!restored.ok) return fail(restored.reason);
+    const g = await readPointerGeneration(this.store);
+    if (!g.ok) return fail(g.reason);
+    const r = await saveState(
+      this.store,
+      restored.value,
+      g.value === null
+        ? { expectedGeneration: 'none', replaceBroken: true }
+        : { expectedGeneration: g.value, replaceDamaged: true },
+    );
+    if (!r.ok) return fail(r.reason);
+    this.set({
+      phase: 'ready',
+      state: { ...restored.value, generation: r.value.generation },
+      loadError: null,
+      recoveredFrom: null,
+      leftovers: r.value.leftovers,
+      replacing: false,
+    });
     return r;
   }
 }

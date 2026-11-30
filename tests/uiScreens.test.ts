@@ -258,12 +258,12 @@ describe('notices', () => {
 
 describe('pages', () => {
   it('every placeholder page says honestly that it is not built and where it leads', () => {
-    for (const id of Object.keys(PLACEHOLDER_TEXTS) as (keyof typeof PLACEHOLDER_TEXTS)[]) {
+    for (const id of Object.keys(PLACEHOLDER_TEXTS) as (keyof typeof NAV_TEXTS.pages)[]) {
       const out = decode(html(createElement(PageView, { page: id })));
       expect(out).toContain(NAV_TEXTS.pages[id]);
       expect(out).toContain('Noch nicht gebaut');
-      expect(out).toContain(PLACEHOLDER_TEXTS[id].what);
-      expect(out).toContain(PLACEHOLDER_TEXTS[id].leadsTo);
+      expect(out).toContain(PLACEHOLDER_TEXTS[id]!.what);
+      expect(out).toContain(PLACEHOLDER_TEXTS[id]!.leadsTo);
     }
   });
 
