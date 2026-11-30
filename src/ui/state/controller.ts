@@ -96,6 +96,9 @@ export class AppController {
     };
   };
 
+  /** The open store (null while loading): the sanctions list lives under its own keys next to the state (round 34). */
+  readonly documentStore = (): DocumentStore | null => this.store;
+
   /** The day the UI uses for every call into the logic. */
   readonly todayKey = (): DateKey => this.today();
 

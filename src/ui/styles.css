@@ -647,3 +647,54 @@ fieldset {
 .page .rcard .btn[aria-expanded] {
   margin-top: 4px;
 }
+
+/* ---------------------------------------------------------------- sanctions comparison (round 34) */
+.hit .sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+}
+.hit .side {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-left: 3px solid currentColor;
+  padding-left: 8px;
+}
+.hit .side h4 {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+@media (max-width: 480px) {
+  .hit .sides {
+    grid-template-columns: 1fr;
+  }
+}
+.hit .actions .btn {
+  min-height: 44px;
+}
+.badge.cls-rot {
+  background: #b3261e;
+  color: #fff;
+}
+.badge.cls-gelb {
+  background: #ffd84d;
+  color: #1c1b1f;
+}
+.hit[data-cls='rot'] {
+  border-left: 6px solid #b3261e;
+}
+.hit[data-cls='gelb'] {
+  border-left: 6px solid #c79a00;
+}
+label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+}
+label.check input {
+  width: 24px;
+  height: 24px;
+}

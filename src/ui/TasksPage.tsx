@@ -45,6 +45,7 @@ const PROPOSAL = T.proposal(
 
 function statusLine(state: AppState, t: Task): string {
   const m = t.index === null ? null : state.mandates[t.index];
+  if (t.kind === 'sanctions') return T.sanctionHint;
   if (!m) return T.noMandateForIssue;
   return T.statusLine(
     L.idStatus[m.idStatus] ?? m.idStatus,
@@ -81,11 +82,11 @@ function TaskCard({
         data-id={t.id}
         data-kind={t.kind}
         data-urgency={t.urgency}
-        aria-label={T.openRow(kind, t.id, t.name)}
+        aria-label={t.kind === 'sanctions' ? kind : T.openRow(kind, t.id, t.name)}
         onClick={onOpen}
       >
         <span className="mrow-title">
-          {kind} · {t.id} · {t.name}
+          {t.kind === 'sanctions' ? kind : `${kind} · ${t.id} · ${t.name}`}
         </span>
         <span className={t.urgency === 'ueberfaellig' ? 'mrow-strong' : undefined}>
           {taskMainLine(t)}
@@ -198,9 +199,11 @@ function TaskPanel({
         {T.back}
       </button>
       <h2 id="task-title" ref={heading} tabIndex={-1} data-testid="task-title">
-        {T.taskTitle(T.kinds[task.kind] ?? task.kind, task.id)}
+        {task.kind === 'sanctions'
+          ? (T.kinds.sanctions ?? '')
+          : T.taskTitle(T.kinds[task.kind] ?? task.kind, task.id)}
       </h2>
-      <p>{task.name}</p>
+      {task.kind !== 'sanctions' && <p>{task.name}</p>}
       <p data-testid="task-main">{taskMainLine(task)}</p>
       {dunning && <p>{dunning}</p>}
       <p className="muted">{statusLine(state, task)}</p>
@@ -231,6 +234,7 @@ function TaskPanel({
       )}
       {m && task.kind === 'retention' && <RetentionAction task={task} onSaved={onHandled} />}
       {m && quick.length === 0 && task.kind !== 'retention' && <p className="muted">{T.noQuick}</p>}
+      {task.kind === 'sanctions' && <p className="muted">{T.sanctionHint}</p>}
     </section>
   );
 }

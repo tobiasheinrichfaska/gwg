@@ -61,8 +61,9 @@ const loaded = async (store: MemoryStore) => {
 
 describe('part "clarification" (round 30)', () => {
   it('is the seventh part, null for a new state', () => {
-    expect(PART_NAMES.at(-1)).toBe('clarification');
-    expect(PART_NAMES).toHaveLength(7);
+    expect(PART_NAMES.at(-2)).toBe('clarification');
+    expect(PART_NAMES.at(-1)).toBe('sanctions');
+    expect(PART_NAMES).toHaveLength(8);
     expect(emptyAppState(TODAY).clarification).toBeNull();
     expect(value(serializeParts(emptyAppState(TODAY))).clarification).toBe(
       JSON.stringify({ version: 1, snapshot: null }),
@@ -83,7 +84,7 @@ describe('part "clarification" (round 30)', () => {
     const state = stateWith(rich());
     const store = new MemoryStore();
     value(await saveNow(store, state));
-    expect([...store.data.keys()].filter((k) => k.startsWith('state/g1/'))).toHaveLength(7);
+    expect([...store.data.keys()].filter((k) => k.startsWith('state/g1/'))).toHaveLength(8);
     const l = await loaded(store);
     expect(l.state.clarification).toEqual(state.clarification);
     const back = value(await importBackup(value(await exportBackup(state))));

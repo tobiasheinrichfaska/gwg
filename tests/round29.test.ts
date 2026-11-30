@@ -38,7 +38,8 @@ const stateOf = (mandates: Mandate[], extra: Partial<AppState> = {}): AppState =
   mandates,
   ...extra,
 });
-const tasksOf = (s: AppState, today = TODAY): Task[] => value(taskList(s, today)).tasks;
+const tasksOf = (s: AppState, today = TODAY): Task[] =>
+  value(taskList(s, today)).tasks.filter((t) => t.kind !== 'sanctions');
 const reasonsFor = (e: AuditExceptions, text = 'Bewusst offen gelassen') => {
   const r: Record<string, string> = {};
   for (const l of AUDIT_LISTS) for (const m of e[l]) r[`${l}|${m.id}`] = text;

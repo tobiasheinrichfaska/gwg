@@ -55,6 +55,12 @@ import {
   serializeClarification,
   type ClarificationSnapshot,
 } from './snapshot.ts';
+import {
+  emptySanctions,
+  parseSanctions,
+  serializeSanctions,
+  type SanctionsState,
+} from './sanctionState.ts';
 import { isDateKey } from './time.ts';
 
 /*
@@ -203,6 +209,8 @@ export interface AppState {
   issues: MergeIssue[];
   /** The stored relations of the last import with persons data (part 'clarification', round 30); null = none yet (also every older stored state). */
   clarification: ClarificationSnapshot | null;
+  /** Round 34: the loaded sanctions list (meta only), the decisions on hits and the last run (part 'sanctions'; an older stored state loads with an empty one). */
+  sanctions: SanctionsState;
   /** Day of the last save (the caller says; "today" is always a parameter). */
   savedOn: DateKey;
   /** The generation this state was loaded from (0 = never saved). `saveState` writes the next one. */
@@ -217,6 +225,7 @@ export const emptyAppState = (savedOn: DateKey): AppState => ({
   logs: [],
   issues: [],
   clarification: null,
+  sanctions: emptySanctions(),
   savedOn,
   generation: 0,
 });
@@ -229,6 +238,7 @@ export const PART_NAMES = [
   'logs',
   'issues',
   'clarification',
+  'sanctions',
 ] as const;
 export type PartName = (typeof PART_NAMES)[number];
 export type StateParts = Record<PartName, string>;
@@ -237,11 +247,14 @@ export type StateParts = Record<PartName, string>;
  * loads, with `issues` = [] and `clarification` = null; with six (before 'clarification', round 30) it loads with `clarification` = null.
  * Everything written now has all of `PART_NAMES`; an older reader cannot read it.
  */
-export const LEGACY_PART_NAMES = PART_NAMES.filter((n) => n !== 'issues' && n !== 'clarification');
+export const LEGACY_PART_NAMES = PART_NAMES.filter(
+  (n) => n !== 'issues' && n !== 'clarification' && n !== 'sanctions',
+);
 /** Part counts a stored generation may have (the layouts above are prefixes of `PART_NAMES`). */
 const LAYOUT_SIZES: readonly number[] = [
   LEGACY_PART_NAMES.length,
   LEGACY_PART_NAMES.length + 1,
+  LEGACY_PART_NAMES.length + 2,
   PART_NAMES.length,
 ];
 
@@ -600,6 +613,8 @@ export function parseParts(parts: Readonly<Record<string, unknown>>): Result<Par
     return fail('bad-response');
   if (Object.hasOwn(parts, 'clarification') && !Object.hasOwn(parts, 'issues'))
     return fail('bad-response');
+  if (Object.hasOwn(parts, 'sanctions') && !Object.hasOwn(parts, 'clarification'))
+    return fail('bad-response');
   for (const n of PART_NAMES) {
     if (!Object.hasOwn(parts, n)) continue; // only 'issues' / 'clarification' of an older layout
     const t = parts[n];
@@ -631,6 +646,12 @@ export function parseParts(parts: Readonly<Record<string, unknown>>): Result<Par
     if (!r.ok) return r;
     clarification = r.value;
   }
+  let sanctions: SanctionsState = emptySanctions();
+  if (Object.hasOwn(parts, 'sanctions')) {
+    const r = parseSanctions(parts.sanctions);
+    if (!r.ok) return r;
+    sanctions = r.value;
+  }
   const { decisions, rules, acknowledged, acknowledgeLogs } = dec.value;
   return ok({
     mandates: mandates.value,
@@ -640,6 +661,7 @@ export function parseParts(parts: Readonly<Record<string, unknown>>): Result<Par
     logs: logs.value,
     issues,
     clarification,
+    sanctions,
   });
 }
 
@@ -698,6 +720,7 @@ export function serializeParts(state: AppState): Result<StateParts> {
         })),
       }),
       clarification: serializeClarification(state.clarification),
+      sanctions: serializeSanctions(state.sanctions ?? emptySanctions()),
     };
   } catch {
     // a null entry or a missing list: the caller handed over something that is not a state
@@ -1297,6 +1320,8 @@ export interface StateDiff {
   issues: ListDiff;
   /** Stored relations (round 30): relations, parties and the snapshot's own day and source. */
   clarification: ListDiff;
+  /** Round 34: the list record, the decisions on hits and the last run. */
+  sanctions: ListDiff;
   /** Nothing differs in any list (`savedOn` and `generation` do not count). */
   identical: boolean;
 }
@@ -1345,6 +1370,15 @@ const clarificationItems = (s: AppState): { key: string; value: unknown }[] => {
   ];
 };
 
+const sanctionItems = (s: AppState): { key: string; value: unknown }[] => {
+  const c = s.sanctions ?? emptySanctions();
+  return [
+    ...(c.list ? [{ key: 'list', value: c.list }] : []),
+    ...c.decisions.map((d) => ({ key: `d:${d.id}`, value: d })),
+    ...(c.lastRun ? [{ key: 'run', value: c.lastRun }] : []),
+  ];
+};
+
 /**
  * What applying `imported` over `current` would change, as numbers per list (added = only in `imported`, removed = only
  * in `current`, changed = same key, other content). Lists without a natural key (collective logs, audit log) count
@@ -1386,6 +1420,7 @@ export function diffStates(current: AppState, imported: AppState): StateDiff {
       clarificationItems(imported),
       (i) => i.key,
     ),
+    sanctions: diffList(sanctionItems(current), sanctionItems(imported), (i) => i.key),
   };
   const identical = Object.values(d).every((l) => l.added + l.removed + l.changed === 0);
   return { ...d, identical };

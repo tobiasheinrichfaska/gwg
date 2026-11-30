@@ -202,13 +202,16 @@ try {
   );
   let c = await counts();
   check(
-    'day 0: three missing identifications and three not classified, nothing else',
+    'day 0: three missing identifications, three not classified and (round 34) "Sanktionsabgleich fällig" because no list is loaded, nothing else',
     c['id-missing'] === 3 &&
       c.unclassified === 3 &&
-      Object.entries(c).every(([k, n]) => k === 'id-missing' || k === 'unclassified' || n === 0),
+      c.sanctions === 1 &&
+      Object.entries(c).every(
+        ([k, n]) => k === 'id-missing' || k === 'unclassified' || k === 'sanctions' || n === 0,
+      ),
     JSON.stringify(c),
   );
-  check('task count says 6 Aufgaben', (await text(page, 'task-count')) === '6 Aufgaben');
+  check('task count says 7 Aufgaben', (await text(page, 'task-count')) === '7 Aufgaben');
   await shot(page, 'tasks-day0-360');
   const w0 = await noHScroll(page);
   check('360 px: no horizontal scrolling on the task list', w0.ok, w0.detail);

@@ -108,7 +108,9 @@ export type Reason =
   | 'bad-edit-reason'
   | 'bad-risk-group'
   | 'group-in-use'
-  | 'retention-not-reached';
+  | 'retention-not-reached'
+  | 'bad-sanction-list'
+  | 'bad-sanction-decision';
 
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: Reason };
 

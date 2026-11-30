@@ -96,18 +96,20 @@ describe('texts', () => {
 });
 
 describe('navigation tree', () => {
-  it('has the four areas with the agreed pages, every page has a placeholder or is the info page', () => {
+  it('has the five areas with the agreed pages, every page has a placeholder or is the info page', () => {
     expect(NAV_TREE.children?.map((a) => a.name)).toEqual([
       'Mandanten',
       'Klären',
+      'Prüfung',
       'Pflege',
       'System',
     ]);
     const names = (i: number) => NAV_TREE.children?.[i]?.children?.map((p) => p.name);
     expect(names(0)).toEqual(['Liste', 'Import']);
     expect(names(1)).toEqual(['Beziehungen', 'Rechtsformen', 'Offene Fälle', 'Prüfziele']);
-    expect(names(2)).toEqual(['Aufgaben', 'Jahresaudit', 'Risikogruppen']);
-    expect(names(3)).toEqual(['Sicherung', 'Protokoll', 'Einstellungen / Info']);
+    expect(names(2)).toEqual(['Sanktionsliste', 'Abgleich']);
+    expect(names(3)).toEqual(['Aufgaben', 'Jahresaudit', 'Risikogruppen']);
+    expect(names(4)).toEqual(['Sicherung', 'Protokoll', 'Einstellungen / Info']);
     for (const page of pagesIn(NAV_TREE)) {
       expect(BUILT_PAGES.includes(page as never) || page in PLACEHOLDER_TEXTS, page).toBe(true);
       expect(PAGES[page]?.name).toBeTruthy();

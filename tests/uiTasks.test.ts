@@ -25,7 +25,7 @@ const stateOf = (mandates: Mandate[], issues: MergeIssue[] = []): AppState => ({
   issues,
 });
 const tasks = (mandates: Mandate[], today = TODAY, issues: MergeIssue[] = []): Task[] =>
-  value(taskList(stateOf(mandates, issues), today)).tasks;
+  value(taskList(stateOf(mandates, issues), today)).tasks.filter((t) => t.kind !== 'sanctions');
 const kinds = (mandates: Mandate[], today = TODAY): TaskKind[] =>
   tasks(mandates, today).map((t) => t.kind);
 
@@ -190,7 +190,8 @@ describe('taskList: other kinds, sorting, filter', () => {
     );
     expect(r.counts['id-missing']).toBe(2);
     expect(r.counts.review).toBe(1);
-    expect(r.total).toBe(3);
+    expect(r.counts.sanctions).toBe(1); // round 34: no list loaded
+    expect(r.total).toBe(4);
     expect(queryTasks(r.tasks, { filter: 'id-missing', search: '' })).toHaveLength(2);
     expect(queryTasks(r.tasks, { filter: 'alle', search: ' beta ' }).map((t) => t.id)).toEqual([
       '200',

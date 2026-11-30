@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react';
-import { BACKUP_WARN_DAYS, backupWarning, daysBetween, lastBackup } from '../logic/index.ts';
+import {
+  BACKUP_WARN_DAYS,
+  backupWarning,
+  daysBetween,
+  lastBackup,
+  sanctionDue,
+} from '../logic/index.ts';
 import { LockSettings } from 'local-vault';
 import { version } from '../../package.json';
 import { RiskGroupsPage } from './GroupsPage.tsx';
@@ -13,12 +19,16 @@ import { LogPage } from './LogPage.tsx';
 import { ImportPage } from './ImportPage.tsx';
 import { MandateListPage } from './ListPage.tsx';
 import { TasksPage } from './TasksPage.tsx';
+import { CheckPage } from './CheckPage.tsx';
+import { SanctionListPage } from './SanctionListPage.tsx';
 import { useApp } from './state/context.ts';
 import { useSession } from './session.ts';
 import { useToday } from './state/useToday.ts';
 import {
   BACKUP_UI as B,
   INFO_UI as I,
+  STATUS_UI as ST,
+  TASK_UI as TK,
   NAV_TEXTS,
   PLACEHOLDER_TEXTS,
   PLACEHOLDER_UI as P,
@@ -54,6 +64,7 @@ function InfoPage() {
   const today = useToday(controller.todayKey);
   const last = useMemo(() => (state ? lastBackup(state) : null), [state]);
   const warning = backupWarning(last, today);
+  const sanction = useMemo(() => (state ? sanctionDue(state, today) : null), [state, today]);
   return (
     <article className="page">
       <h1>{I.title}</h1>
@@ -114,6 +125,17 @@ function InfoPage() {
         </p>
       )}
 
+      {sanction !== null && (
+        <p
+          role="status"
+          className={sanction.due ? 'box box-warn' : 'muted'}
+          data-testid="info-sanctions"
+          data-due={sanction.due ? 'yes' : 'no'}
+        >
+          {sanction.due ? ST.infoDue(TK.sanctionLine(sanction)) : ST.infoOk}
+        </p>
+      )}
+
       <section className="box box-info" aria-labelledby="backup-notice">
         <h2 id="backup-notice">{I.backupNotice}</h2>
         <p>{I.backupNoticeDetail}</p>
@@ -167,6 +189,8 @@ export function PageView({ page }: { page: string }) {
   if (page === 'rechtsformen') return <FormsPage />;
   if (page === 'offene') return <IssuesPage />;
   if (page === 'pruefziele') return <TargetsPage />;
+  if (page === 'sanktionsliste') return <SanctionListPage />;
+  if (page === 'abgleich') return <CheckPage />;
   if (page === 'sicherung') return <BackupPage />;
   if (page === 'protokoll') return <LogPage />;
   if (page === 'risikogruppen') return <RiskGroupsPage />;

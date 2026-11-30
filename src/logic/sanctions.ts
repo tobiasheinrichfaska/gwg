@@ -89,7 +89,8 @@ export function normalizeName(name: string): string {
   );
 }
 
-function tokensOf(name: string): string[] {
+/** The words of a name as `nameSimilarity` compares them (normalized, titles removed, spelling variants unified). Exported for the sanctions index (round 34). */
+export function tokensOf(name: string): string[] {
   return normalizeName(name)
     .split(' ')
     .filter((t) => t !== '' && !TITLES.has(t))
@@ -110,7 +111,8 @@ export function levenshtein(a: string, b: string): number {
   return prev[b.length] ?? 0;
 }
 
-const ratio = (x: string, y: string): number => {
+/** 1 - edit distance / longer length (0 for two empty strings). Exported for the sanctions index (round 34). */
+export const ratio = (x: string, y: string): number => {
   const longest = Math.max(x.length, y.length);
   return longest === 0 ? 0 : 1 - levenshtein(x, y) / longest;
 };
@@ -130,7 +132,7 @@ function tokenwise(a: string[], b: string[]): number {
 }
 
 /** True when more than half of the letters are Han, Hiragana, Katakana or Hangul. */
-function isCjk(tokens: string[]): boolean {
+export function isCjk(tokens: string[]): boolean {
   const letters = [...tokens.join('')];
   const cjk = letters.filter((c) =>
     /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(c),

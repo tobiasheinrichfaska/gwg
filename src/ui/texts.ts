@@ -3,6 +3,7 @@
 import type { VaultTexts } from 'local-vault';
 import type { WheelTexts } from 'rad-navi';
 import type { Reason } from '../logic/index.ts';
+import { SANCTION_CONFIRMED_NOTICE, SANCTION_FORMAT_WARNING } from '../logic/config.ts';
 
 export const APP_TITLE = 'GwG-Pflege';
 
@@ -109,6 +110,7 @@ export const NAV_TEXTS = {
   areas: {
     mandanten: 'Mandanten',
     klaeren: 'Klären',
+    pruefung: 'Prüfung',
     pflege: 'Pflege',
     system: 'System',
   },
@@ -119,6 +121,8 @@ export const NAV_TEXTS = {
     rechtsformen: 'Rechtsformen',
     offene: 'Offene Fälle',
     pruefziele: 'Prüfziele',
+    sanktionsliste: 'Sanktionsliste',
+    abgleich: 'Abgleich',
     aufgaben: 'Aufgaben',
     audit: 'Jahresaudit',
     risikogruppen: 'Risikogruppen',
@@ -140,6 +144,8 @@ export const BUILT_PAGES = [
   'rechtsformen',
   'offene',
   'pruefziele',
+  'sanktionsliste',
+  'abgleich',
   'sicherung',
   'protokoll',
 ] as const;
@@ -294,6 +300,8 @@ export const REASON_TEXTS: Readonly<Record<Reason, string>> = {
   'bad-risk-group': 'Eine gespeicherte Risikogruppe ist ungültig.',
   'group-in-use': 'Gespeicherte Daten entfernen eine noch benutzte Risikogruppe.',
   'retention-not-reached': 'Ein gespeicherter Löschvermerk steht vor dem Löschtermin.',
+  'bad-sanction-list': 'Die gespeicherte Sanktionsliste ist beschädigt oder unlesbar.',
+  'bad-sanction-decision': 'Gespeicherte Sanktions-Entscheidungen sind ungültig.',
 };
 
 const STORAGE_ACTION =
@@ -377,6 +385,10 @@ export const IMPORT_REASON_TEXTS: Readonly<Record<Reason, string>> = {
   'storage-failed': 'Der Speicher dieses Geräts antwortet nicht. Nichts wurde gespeichert.',
   'storage-full': 'Der Speicher des Browsers ist voll. Nichts wurde gespeichert.',
   'bad-checksum': 'Ein gespeicherter Teil ist beschädigt. Nichts wurde gespeichert.',
+  'bad-sanction-list':
+    'Die Sanktionsliste ist nicht lesbar oder beschädigt. Nichts wurde gespeichert.',
+  'bad-sanction-decision':
+    'Die Entscheidung ist ungültig oder unvollständig. Nichts wurde gespeichert.',
 };
 
 /** Why the merge could not be applied or saved (falls back to `IMPORT_REASON_TEXTS`). */
@@ -900,6 +912,7 @@ export const TASK_UI = {
     incomplete: 'Identifizierung unvollständig',
     unclassified: 'Nicht eingestuft',
     invalid: 'Datensatz ungültig',
+    sanctions: 'Sanktionsabgleich fällig',
     issue: 'Offener Fall',
   } as Record<string, string>,
   urgency: {
@@ -951,6 +964,24 @@ export const TASK_UI = {
   retentionSaved: (generation: number, id: string) =>
     `Vermerk zu Mandat ${id} im Protokoll gespeichert (Generation ${generation}). Die Aufgabe ist weg; das Mandat bleibt in gwg bestehen. Ändert sich sein Enddatum, erscheint die Aufgabe wieder.`,
   retentionAlready: 'Zu dieser Nummer und diesem Löschtermin gibt es schon einen Vermerk.',
+  sanctionLine: (d: {
+    listMissing: boolean;
+    listOld: boolean;
+    unscreened: number;
+    openHits: number;
+    deferredHits: number;
+  }) =>
+    [
+      d.listMissing ? 'Keine Sanktionsliste geladen' : null,
+      d.listOld ? 'Sanktionsliste ist älter als die Frist der Kanzlei' : null,
+      d.unscreened > 0 ? `${d.unscreened} Beteiligte ohne gültige Prüfung` : null,
+      d.openHits > 0 ? `${d.openHits} offene Treffer` : null,
+      d.deferredHits > 0 ? `${d.deferredHits} zurückgestellte Treffer` : null,
+    ]
+      .filter((x) => x !== null)
+      .join('; '),
+  sanctionHint:
+    'Weiter unter „Prüfung › Sanktionsliste“ und „Prüfung › Abgleich“. gwg entscheidet nichts: es findet Treffer, ein Mensch klärt sie.',
   idMissing: 'Identifizierung fehlt (Status „leer“)',
   idMissingNoRequest: 'Identifizierung offen, aber ohne Datum der ersten Anforderung',
   incomplete: 'Identifizierung unvollständig oder eskaliert, noch keine Mahnstufe erreicht',
@@ -2025,4 +2056,283 @@ export const LOG_UI = {
   viewHeading: (date: string, count: number) =>
     `Archivdatei vom ${date}: ${formatCount(count)} Einträge (Prüfsumme in Ordnung, schreibgeschützt)`,
   viewClose: 'Archivansicht schließen',
+} as const;
+
+/* ---------------------------------------------------------------- round 34: sanctions comparison */
+
+const pct = (x: number) => `${Math.round(x * 100)} %`;
+
+export const SANCTION_UI = {
+  title: 'Sanktionsliste',
+  intro:
+    'Hier laden Sie die Sanktionsliste als Datei. gwg ruft nichts aus dem Netz ab; die Liste stammt von Ihnen und bleibt verschlüsselt auf diesem Gerät. Der Abgleich ist ein Hilfsmittel: gwg findet Treffer, ein Mensch klärt sie. gwg entscheidet nichts rechtlich.',
+  formatWarning: SANCTION_FORMAT_WARNING,
+  formatWarningTitle: 'Format nicht an der echten Liste geprüft',
+  trialNeed:
+    'Machen Sie nach dem Laden einen Probelauf mit dem Namen einer Person, von der Sie wissen, dass sie auf der Liste steht (Probe weiter unten). Findet die Probe sie nicht, ist die Auswertung für Ihre Datei nicht verlässlich.',
+  storedTitle: 'Gespeicherte Liste',
+  none: 'Es ist keine Liste gespeichert.',
+  stored: (m: {
+    entryCount: number;
+    listDate: string | null;
+    importedOn: string;
+    fileName: string;
+  }) =>
+    `${m.entryCount} Einträge, Stand der Liste: ${m.listDate ? formatDateDe(m.listDate) : 'unbekannt (Ladetag zählt)'}, geladen am ${formatDateDe(m.importedOn)}${m.fileName ? `, Datei ${m.fileName}` : ''}`,
+  storedHash: (h: string) => `Prüfsumme (SHA-256) der Datei: ${h}`,
+  age: (days: number, max: number) =>
+    `Alter der Liste: ${days} ${days === 1 ? 'Tag' : 'Tage'} (Frist der Kanzlei: ${max} Tage, ein Startvorschlag und kein Gesetz)`,
+  old: 'Die Liste ist älter als die Frist der Kanzlei: neue Liste laden.',
+  fileLabel: 'Listendatei (XML, CSV oder JSON-Zeilen)',
+  formatLabel: 'Format',
+  formats: {
+    auto: 'automatisch erkennen',
+    'eu-xml': 'EU-Liste (XML, FSF)',
+    'gwg-csv': 'eigenes Format (CSV)',
+    'gwg-jsonl': 'eigenes Format (JSON-Zeilen)',
+  } as Record<string, string>,
+  ownFormatHelp:
+    'Eigenes Format: CSV mit der Kopfzeile id;art;name;aliase;geburtsdaten;quelle;programm (art: person oder gesellschaft, mehrere Aliase und Geburtsdaten mit | getrennt, Geburtsdaten als JJJJ, JJJJ-MM oder JJJJ-MM-TT), optional davor eine Zeile #stand;JJJJ-MM-TT; oder JSON-Zeilen mit denselben Feldern.',
+  reading: (name: string) => `Wird gelesen: ${name} …`,
+  tooLarge: (name: string, mb: number) =>
+    `Die Datei ${name} ist größer als ${mb} MB und wird nicht gelesen.`,
+  resultTitle: 'Ergebnis des Lesens',
+  entries: (n: number) => `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} gelesen`,
+  rejected: (n: number) =>
+    `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} abgelehnt (nicht lesbar, siehe unten)`,
+  kinds: (p: number, g: number, u: number) =>
+    `${p} Personen, ${g} Gesellschaften${u > 0 ? `, ${u} ohne Art` : ''}`,
+  listDate: (d: string | null) =>
+    `Stand der Liste: ${d ? formatDateDe(d) : 'in der Datei nicht angegeben'}`,
+  dropped: (n: number, b: number) =>
+    `${n} Namen und ${b} Geburtsdaten konnten nicht verwendet werden und fehlen im Abgleich (zu lang, leer oder ungültig).`,
+  idless: (n: number) =>
+    `${n} Einträge haben keine eigene Kennung (Ersatz: Zeilenzahl); Klärungen zu ihnen überstehen keine neue Liste.`,
+  unknownEntities: (n: number) => `${n} unbekannte &…;-Zeichen im XML blieben unverändert stehen.`,
+  rejectedTitle: 'Abgelehnte Einträge (Beispiele)',
+  rejectedLine: (at: number, reason: string, sample: string) =>
+    `Nr. ${at}: ${reason}${sample ? ` („${sample}“)` : ''}`,
+  rejectReasons: {
+    'no-name': 'kein brauchbarer Name',
+    'no-id': 'ohne Kennung',
+    'duplicate-id': 'Kennung kommt doppelt vor',
+    'bad-line': 'Zeile nicht lesbar',
+    'bad-field': 'Feld ungültig oder zu lang',
+    'too-many-entries': 'zu viele Einträge',
+    'bad-kind': 'Art ist weder person noch gesellschaft',
+  } as Record<string, string>,
+  problems: {
+    'too-large': 'Die Datei ist zu groß.',
+    'too-large-file': 'Die Datei ist zu groß.',
+    empty: 'Die Datei ist leer.',
+    'xml-doctype':
+      'Das XML enthält eine DOCTYPE- oder Entity-Deklaration und wird aus Sicherheitsgründen nicht gelesen.',
+    'xml-malformed': 'Das XML ist fehlerhaft aufgebaut.',
+    'xml-limit': 'Das XML überschreitet die Grenzen (Tiefe, Größe, Zahl der Elemente).',
+    'bad-header': 'Die Kopfzeile passt nicht zum eigenen Format.',
+    'no-entries':
+      'Die Datei enthält keinen Listeneintrag. Format gewählt, das nicht zur Datei passt?',
+    'bad-format': 'Die Datei hat nicht das gewählte Format.',
+    'bad-encoding':
+      'Die Datei ist weder gültiges UTF-8 noch UTF-16 mit Kennung (BOM). Bitte als UTF-8 speichern.',
+    'no-crypto': 'Dieser Browser kann keine Prüfsumme bilden.',
+  } as Record<string, string>,
+  problemAt: (line: number) => `(Zeile ${line})`,
+  saveTitle: 'Liste speichern',
+  saveText:
+    'Erst das Speichern macht die Liste für den Abgleich verfügbar. Sie liegt verschlüsselt im Tresor, getrennt vom übrigen Stand. Eine bisherige Liste wird ersetzt; Entscheidungen bleiben, nur Treffer mit geändertem Listeneintrag werden wieder offen.',
+  saveButton: 'Liste speichern',
+  saving: 'Wird gespeichert …',
+  saved: (n: number, g: number) =>
+    `Liste mit ${n} Einträgen gespeichert (Generation des Standes ${g}).`,
+  saveFailed: 'Liste nicht gespeichert',
+  removeButton: 'Liste entfernen',
+  removeConfirm: 'Ja, Liste entfernen',
+  removeText:
+    'Die Liste wird gelöscht. Entscheidungen und der Vermerk des letzten Abgleichs bleiben; ohne Liste gilt kein Beteiligter als geprüft.',
+  removed: 'Die Liste ist entfernt.',
+  cancel: 'Abbrechen',
+  probeTitle: 'Probe: Name prüfen',
+  probeText:
+    'Tippen Sie einen Namen ein, um zu sehen, welche Einträge der Liste er trifft. Das ist der Selbsttest für Format und Abgleich; nichts wird gespeichert.',
+  retry: 'Erneut versuchen',
+  probePreparing: 'Die Probe wird vorbereitet (Liste wird aufbereitet) …',
+  probeNeedList: 'Die Probe braucht eine gelesene oder gespeicherte Liste.',
+  probeName: 'Name',
+  probeKind: 'Art',
+  probeBirth: 'Geburtsdatum (optional, JJJJ, JJJJ-MM oder JJJJ-MM-TT)',
+  kindPerson: 'Person',
+  kindCompany: 'Gesellschaft',
+  probeButton: 'Probe starten',
+  probing: 'Wird verglichen …',
+  probeNone: 'Kein Treffer: kein Listenname erreicht 85 % Ähnlichkeit mit diesem Namen.',
+  probeNotComparable: 'Dieser Name lässt sich nicht vergleichen (leer oder zu lang).',
+  probeHits: (n: number) => `${n} ${n === 1 ? 'Treffer' : 'Treffer'}`,
+  loadingStored: (p: number) =>
+    `Gespeicherte Liste wird geladen und aufbereitet … ${Math.round(p * 100)} %`,
+  loadFailed: 'Die gespeicherte Liste lässt sich nicht laden',
+  loadMismatch:
+    'Die gespeicherte Liste passt nicht zum Vermerk im Stand (zum Beispiel nach einer Wiederherstellung aus einer Sicherung): Liste neu laden.',
+  backupNote:
+    'Sicherungen enthalten die Meta-Angaben und die Entscheidungen, aber nicht die Liste (zu groß, öffentliche Daten). Nach einer Wiederherstellung die Liste neu laden.',
+  listMissingAfterRestore:
+    'Im Stand ist eine Liste vermerkt, aber im Speicher liegt keine: Liste neu laden.',
+} as const;
+
+export const CHECK_UI = {
+  title: 'Sanktionsabgleich',
+  intro:
+    'Vergleicht jeden Beteiligten der Prüfziele mit der gespeicherten Sanktionsliste. Im Zweifel gibt es lieber mehr Treffer (gelb) als weniger. gwg entscheidet nichts rechtlich: es findet Treffer und hält fest, wer sie mit welcher Begründung geklärt hat.',
+  formatWarning: SANCTION_FORMAT_WARNING,
+  noListTitle: 'Keine Liste',
+  noList:
+    'Es ist keine Sanktionsliste gespeichert. Laden Sie sie unter „Prüfung › Sanktionsliste“.',
+  loading: (p: number) => `Liste wird geladen und aufbereitet … ${Math.round(p * 100)} %`,
+  loadFailed: 'Die Liste lässt sich nicht laden',
+  stand: (n: number, names: number, d: string | null, imported: string) =>
+    `Liste: ${n} Einträge (${names} Namen), Stand ${d ? formatDateDe(d) : `unbekannt, geladen am ${formatDateDe(imported)}`}`,
+  targets: (n: number) => `${n} ${n === 1 ? 'Beteiligter' : 'Beteiligte'} zu prüfen`,
+  runButton: 'Abgleich starten',
+  running: (done: number, total: number) => `Abgleich läuft: ${done} von ${total} Beteiligten`,
+  abortButton: 'Abbrechen',
+  aborted:
+    'Der Abgleich wurde abgebrochen. Das Zwischenergebnis ist unvollständig und wird nicht als Prüfung vermerkt.',
+  truncated:
+    'Es gab mehr Treffer als die Obergrenze: der Abgleich wurde angehalten und gilt als unvollständig.',
+  resultTitle: 'Ergebnis des Abgleichs',
+  counts: (c: {
+    targets: number;
+    pairs: number;
+    scored: number;
+    red: number;
+    yellow: number;
+    greenNotStored: number;
+  }) =>
+    `${c.targets} Beteiligte gegen die Liste verglichen (${c.pairs.toLocaleString('de-DE')} Paare, davon ${c.scored.toLocaleString('de-DE')} genau berechnet): ${c.red} rot, ${c.yellow} gelb. ${c.greenNotStored} Paare mit ähnlichem Namen, aber klar anderem Geburtsjahr (grün) werden nicht gespeichert.`,
+  duration: (ms: number) =>
+    `Dauer: ${(ms / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} s`,
+  recorded: 'Der Lauf ist im Stand und im Protokoll vermerkt.',
+  notRecorded: 'Der Lauf wurde nicht vermerkt',
+  noHits: 'Keine Treffer.',
+  noHitsOnly:
+    'Keine Treffer, der Lauf war vollständig, die Liste ist vorhanden und alle Beteiligten wurden verglichen.',
+  limited: (n: number) =>
+    `Einschränkung: ${n} ${n === 1 ? 'Beteiligter wurde' : 'Beteiligte wurden'} NICHT geprüft. „Keine Treffer“ gilt nur für die übrigen.`,
+  limitedIncomplete: 'Einschränkung: der Lauf war nicht vollständig.',
+  notComparable: (n: number) =>
+    `${n} ${n === 1 ? 'Beteiligter hat' : 'Beteiligte haben'} einen Namen, der sich nicht vergleichen lässt (leer oder zu lang).`,
+  notScreened: (n: number) =>
+    `${n} Beteiligte konnten gar nicht erst als Prüfziel bestimmt werden (siehe „Klären › Prüfziele“, Liste „nicht geprüft“).`,
+  notScreenedNames: 'Nicht geprüft:',
+  afterReload:
+    'Nach dem Neuladen der Seite sind die Trefferkarten weg: der Stand merkt sich die Zähler und die Klärungen. Starten Sie den Abgleich neu, um die Karten zu sehen.',
+  lastRun: (d: string, listD: string | null, red: number, yellow: number, open: number) =>
+    `Letzter vermerkter Abgleich: ${formatDateDe(d)} gegen die Liste vom ${listD ? formatDateDe(listD) : 'unbekanntem Stand'}: ${red} rot, ${yellow} gelb, davon ${open} offen.`,
+  neverRun: 'Es gibt noch keinen vermerkten Abgleich.',
+  filterLabel: 'Anzeige',
+  filters: {
+    offen: 'Offene Treffer',
+    rot: 'Rot',
+    gelb: 'Gelb',
+    entschieden: 'Entschiedene',
+    alle: 'Alle',
+  } as Record<string, string>,
+  searchLabel: 'Suche (Name oder Kennung)',
+  count: (shown: number, total: number) =>
+    shown === total
+      ? `${total} ${total === 1 ? 'Treffer' : 'Treffer'}`
+      : `${shown} von ${total} Treffern`,
+  empty: 'Kein Treffer passt zur Anzeige.',
+  prev: 'Zurück',
+  next: 'Weiter',
+  page: (p: number, n: number) => `Seite ${p} von ${n}`,
+  left: 'Beteiligter',
+  right: 'Listeneintrag',
+  cls: { rot: 'ROT', gelb: 'GELB' } as Record<string, string>,
+  clsExplain: {
+    rot: 'Name stark ähnlich und das volle Geburtsdatum stimmt überein.',
+    gelb: 'Name ähnlich; ein Mensch entscheidet.',
+  } as Record<string, string>,
+  similarity: (s: number, via: 'name' | 'alias', name: string) =>
+    `Ähnlichkeit ${pct(s)} (${via === 'alias' ? 'Alias' : 'Name'}: ${name})`,
+  birthLine: (b: string) =>
+    (
+      ({
+        gleich: 'Geburtsdatum: gleich',
+        'jahr-gleich': 'Geburtsdatum: nur das Jahr stimmt überein',
+        abweichend: 'Geburtsdatum: abweichend',
+        fehlt: 'Geburtsdatum: nicht vergleichbar (fehlt auf einer Seite)',
+      }) as Record<string, string>
+    )[b] ?? b,
+  born: (b: string | null) => (b ? `geboren ${b}` : 'kein Geburtsdatum'),
+  kindMismatch: 'Hinweis: Person gegen Gesellschaft (oder umgekehrt); es bleibt ein Treffer.',
+  entryKinds: {
+    person: 'Person',
+    gesellschaft: 'Gesellschaft',
+    unbekannt: 'Art unbekannt',
+  } as Record<string, string>,
+  source: (s: string, p: string) => [s, p].filter((x) => x !== '').join(' · '),
+  moreNames: (n: number) => `und ${n} weitere Namen`,
+  status: {
+    offen: 'offen',
+    veraltet: 'offen (frühere Entscheidung gilt nicht mehr)',
+    zurueckgestellt: 'zurückgestellt (bleibt auf der Aufgabenliste)',
+    bestaetigt: 'Treffer bestätigt',
+    falschtreffer: 'Falschtreffer',
+  } as Record<string, string>,
+  staleNote:
+    'Der Beteiligte oder der Listeneintrag hat sich seit der früheren Entscheidung geändert: der Treffer ist wieder offen.',
+  decidedLine: (day: string, reason: string, ex: string | null) =>
+    `Entschieden am ${formatDateDe(day)}${ex ? ` (${ex})` : ''}: ${reason}`,
+  actions: {
+    falschtreffer: 'Falschtreffer',
+    bestaetigt: 'Treffer bestätigt',
+    zurueckgestellt: 'Zurückstellen',
+  } as Record<string, string>,
+  openAction: (what: string, name: string) => `${what}: ${name}`,
+  formTitle: (what: string) => `Entscheidung: ${what}`,
+  exclusionLabel: 'Grund für den Ausschluss',
+  exclusions: {
+    geburtsdatum: 'anderes Geburtsdatum',
+    vorname: 'anderer Vorname',
+    staatsangehoerigkeit: 'andere Staatsangehörigkeit oder anderes Land',
+    unternehmen: 'anderes Unternehmen oder andere Branche',
+    sonstiges: 'sonstiges (Begründung unten)',
+  } as Record<string, string>,
+  reasonLabel: 'Begründung (Pflicht, mindestens 3 Buchstaben oder Ziffern)',
+  redConfirm: 'Mir ist bewusst: Name UND Geburtsdatum stimmen überein',
+  redNeeds:
+    'Ein roter Treffer lässt sich nur mit dieser zweiten Bestätigung als Falschtreffer entscheiden.',
+  confirmedNotice: SANCTION_CONFIRMED_NOTICE,
+  save: 'Entscheidung speichern',
+  saving: 'Wird gespeichert …',
+  cancel: 'Abbrechen',
+  saved: (what: string, name: string, g: number) =>
+    `Entscheidung „${what}“ zu ${name} gespeichert (Generation ${g}).`,
+  failed: 'Entscheidung nicht gespeichert',
+  withdraw: 'Entscheidung zurücknehmen',
+  withdrawReason: 'Begründung der Rücknahme',
+  withdrawSave: 'Rücknahme speichern',
+  withdrawn: (name: string) =>
+    `Entscheidung zu ${name} zurückgenommen: der Treffer ist wieder offen.`,
+  draftNote: 'Entwurf: geht beim Neuladen verloren',
+  listMismatch: 'Die geladene Liste passt nicht zum Stand: Liste neu laden.',
+} as const;
+
+export const STATUS_UI = {
+  geprueft: (ran: string, listD: string | null) =>
+    `geprüft am ${formatDateDe(ran)} gegen Liste vom ${listD ? formatDateDe(listD) : 'unbekanntem Stand'}`,
+  'nicht-geprueft': 'nicht geprüft',
+  veraltet: 'veraltet',
+  reasons: {
+    'liste-fehlt': 'keine Sanktionsliste geladen',
+    'kein-lauf': 'noch kein Abgleich',
+    'neu-oder-geaendert': 'neu oder geändert seit dem letzten Abgleich',
+    'liste-alt': 'Liste ist älter als die Frist der Kanzlei',
+    'andere-liste': 'die Liste wurde seit dem Abgleich ersetzt',
+  } as Record<string, string>,
+  label: 'Sanktionsprüfung',
+  infoTitle: 'Sanktionsabgleich',
+  infoDue: (line: string) => `Sanktionsabgleich fällig: ${line}`,
+  infoOk: 'Sanktionsabgleich: nichts fällig.',
 } as const;

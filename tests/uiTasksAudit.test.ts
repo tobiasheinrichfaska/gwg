@@ -91,8 +91,9 @@ describe('page "Aufgaben"', () => {
   });
   it('no tasks with mandates: honest "nothing due" text, not "all fine"', async () => {
     const out = render(await appWith([mandate({ lastCheckOn: '2026-05-01' })]), 'aufgaben');
-    expect(out).toContain(TASK_UI.emptyTitle);
-    expect(out).toContain('ob die Daten stimmen, prüft gwg nicht');
+    // round 34: with mandates and no sanctions list the only task is "Sanktionsabgleich fällig"
+    expect(out).toContain('Sanktionsabgleich fällig');
+    expect(out).not.toContain(TASK_UI.emptyTitle);
   });
 });
 
@@ -109,7 +110,9 @@ describe('quick action from a task leaves the task list', () => {
         'Periodische Prüfung durchgeführt',
       ),
     );
-    expect(value(taskList(st(c), TODAY)).total).toBe(0);
+    expect(value(taskList(st(c), TODAY)).tasks.filter((t) => t.kind !== 'sanctions')).toHaveLength(
+      0,
+    );
     expect(st(c).logs.at(-1)?.kind).toBe('mandate-edit');
   });
   it('"Erste Anforderung heute" turns "Identifizierung fehlt" into a waiting mandate and later into dunning', async () => {
@@ -122,7 +125,10 @@ describe('quick action from a task leaves the task list', () => {
         'Erste Anforderung versendet',
       ),
     );
-    const kinds = (d: string) => value(taskList(st(c), d)).tasks.map((t) => t.kind);
+    const kinds = (d: string) =>
+      value(taskList(st(c), d))
+        .tasks.map((t) => t.kind)
+        .filter((k) => k !== 'sanctions');
     expect(kinds(TODAY)).toEqual(['incomplete', 'unclassified']);
     expect(kinds(addDays(TODAY, 14))).toContain('remind');
     expect(kinds(addDays(TODAY, 28))).toContain('warn');

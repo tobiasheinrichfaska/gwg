@@ -286,6 +286,9 @@ const segmentOf = (p: PartyIdentity, memo?: Memo): string => {
   return s;
 };
 
+/** Canonical text of a party's identity (normalized name and birth date, or name, legal form and register number): the sanctions fingerprints (round 34) build on it. */
+export const identitySegment = (p: PartyIdentity): string => segmentOf(p);
+
 export interface PersonSource {
   kind?: 'person';
   /** Identifies the source record; entries with the same non-empty id are ONE record (default: each entry is its own record). */

@@ -6,6 +6,7 @@ import { WheelNav } from 'rad-navi';
 import { startStore } from '../io/vaultStore.ts';
 import { clearClarifyDrafts } from './clarifyDrafts.ts';
 import { clearDrafts } from './drafts.ts';
+import { clearSanctionSession } from './sanctionSession.ts';
 import type { TabLockResult } from '../io/tabLock.ts';
 import { readLastPage, writeLastPage } from './lastPage.ts';
 import { NAV_TREE, PAGES } from './navTree.ts';
@@ -88,6 +89,7 @@ export function App() {
   const lock = useCallback(() => {
     clearDrafts();
     clearClarifyDrafts();
+    clearSanctionSession();
     void vault.close().then(() => setGate((g) => g + 1));
   }, []);
   return (

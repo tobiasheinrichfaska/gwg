@@ -18,6 +18,8 @@ import {
   retentionDueFrom,
   retentionHandledKeys,
   retentionKey,
+  sanctionDue,
+  type SanctionDue,
   type AppState,
   type DateKey,
   type DunningStage,
@@ -39,6 +41,7 @@ export const TASK_KINDS = [
   'incomplete',
   'unclassified',
   'invalid',
+  'sanctions',
   'issue',
 ] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
@@ -69,6 +72,8 @@ export interface Task {
   /** 'ohne-anforderung': identification is open but no date of the first request is stored. */
   note: 'ohne-anforderung' | null;
   issue: MergeIssue | null;
+  /** Kind 'sanctions' only (round 34): why the comparison is due. */
+  sanction: SanctionDue | null;
   searchKey: string;
 }
 
@@ -161,6 +166,7 @@ export function taskList(state: AppState, today: DateKey): Result<TaskList> {
     nextStage: null,
     note: null,
     issue: null,
+    sanction: null,
     searchKey: `${m.id}\n${m.name}`.toLowerCase(),
   });
 
@@ -254,9 +260,31 @@ export function taskList(state: AppState, today: DateKey): Result<TaskList> {
       nextStage: null,
       note: null,
       issue,
+      sanction: null,
       searchKey: `${issue.id}\n${m?.name ?? ''}`.toLowerCase(),
     });
   });
+
+  // round 34: the sanctions comparison is due (list missing or old, parties without a valid check, open hits)
+  const sanction = sanctionDue(state, today);
+  if (sanction.due)
+    tasks.push({
+      key: 'sanctions|0',
+      kind: 'sanctions',
+      urgency:
+        sanction.openHits > 0 || sanction.listMissing || sanction.listOld ? 'faellig' : 'offen',
+      id: '',
+      name: 'Sanktionsabgleich',
+      index: null,
+      date: null,
+      days: null,
+      sinceFirstRequest: null,
+      nextStage: null,
+      note: null,
+      issue: null,
+      sanction,
+      searchKey: 'sanktionsabgleich sanktionen',
+    });
 
   tasks.sort(compareTasks);
   const counts = Object.fromEntries(TASK_KINDS.map((k) => [k, 0])) as Record<TaskKind, number>;

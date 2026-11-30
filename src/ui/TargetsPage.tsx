@@ -2,7 +2,14 @@
 // prepares the comparison. Thin: lists and origins come from `viewmodel/targetList.ts`, the file from `screeningTargetsReport`
 // (src/logic/targets.ts). Paged (20 per page), so 50 000 and more entries stay usable.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CLARIFY_PAGE_SIZE, screeningTargetsReport, type Reason } from '../logic/index.ts';
+import {
+  CLARIFY_PAGE_SIZE,
+  sanctionStatus,
+  sanctionTargetsOf,
+  screeningTargetsReport,
+  type Reason,
+  type TargetFreshness,
+} from '../logic/index.ts';
 import { downloadText } from '../io/download.ts';
 import {
   clarifyDraftCount,
@@ -13,7 +20,7 @@ import {
 import { editErrorText } from './editText.ts';
 import { useApp } from './state/context.ts';
 import { useToday } from './state/useToday.ts';
-import { CLARIFY_UI as C, TARGETS_UI as T, formatDateDe } from './texts.ts';
+import { CLARIFY_UI as C, STATUS_UI as ST, TARGETS_UI as T, formatDateDe } from './texts.ts';
 import { pageCount, pageOf } from './viewmodel/clarifyList.ts';
 import { reasonOk } from './viewmodel/clarifyFlow.ts';
 import { saveDropDismiss } from './viewmodel/droppedFlow.ts';
@@ -108,6 +115,7 @@ function DropPanel({
 
 function Row({
   row,
+  fresh,
   view,
   state,
   open,
@@ -116,6 +124,7 @@ function Row({
   onCancel,
 }: {
   row: TargetRow;
+  fresh: TargetFreshness | undefined;
   view: TargetView;
   state: AppState;
   open: boolean;
@@ -133,6 +142,14 @@ function Row({
         {row.kind === 'person' ? `, ${row.birth ? T.born(row.birth) : T.noBirth}` : ''}
       </p>
       <p>{T.statusLine(T.statuses[row.status] ?? row.status)}</p>
+      {fresh !== undefined && (
+        <p data-testid="target-sanction" data-state={fresh.status}>
+          {ST.label}:{' '}
+          {fresh.status === 'geprueft'
+            ? ST.geprueft(fresh.ranOn ?? '', fresh.listDate)
+            : `${ST[fresh.status]}${fresh.reason ? ` (${ST.reasons[fresh.reason]})` : ''}`}
+        </p>
+      )}
       {origin !== null && (
         <p className="muted">
           {origin.isMandate ? `${T.originMandate}. ` : ''}
@@ -231,6 +248,10 @@ export function TargetsPage() {
   const state = snapshot.state;
   const today = useToday(controller.todayKey);
   const view = useMemo(() => (state ? targetView(state) : null), [state]);
+  const freshness = useMemo(
+    () => (state ? sanctionStatus(state, sanctionTargetsOf(state).targets, today) : null),
+    [state, today],
+  );
   const [list, setList] = useState<TargetList>('bestaetigt');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
@@ -361,6 +382,7 @@ export function TargetsPage() {
               <Row
                 key={`${r.status}|${r.id}`}
                 row={r}
+                fresh={r.party !== null ? freshness?.get(r.party) : undefined}
                 view={view}
                 state={state}
                 open={panel === r.id}

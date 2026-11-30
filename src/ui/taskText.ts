@@ -34,6 +34,8 @@ export function taskMainLine(t: Task): string {
       return T.unclassified;
     case 'invalid':
       return T.invalid;
+    case 'sanctions':
+      return t.sanction ? T.sanctionLine(t.sanction) : '';
     case 'issue':
       return t.issue
         ? T.issue(

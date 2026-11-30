@@ -126,6 +126,8 @@ const REASONS: Record<Reason, true> = {
   'bad-risk-group': true,
   'group-in-use': true,
   'retention-not-reached': true,
+  'bad-sanction-list': true,
+  'bad-sanction-decision': true,
 };
 
 describe('docs/data-model.html against the code', () => {
@@ -519,7 +521,7 @@ describe('docs/data-model.html against the code', () => {
       expect(html).toMatch(
         new RegExp(`<td>${name}</td><td>${num(value).replace(' ', '[ \\u202f\\u00a0]?')}</td>`),
       );
-    expect(PART_NAMES).toHaveLength(7);
+    expect(PART_NAMES).toHaveLength(8);
     for (const n of PART_NAMES) expect(html).toContain(`<code>${n}</code>`);
     for (const k of [...CLARIFY_ENTRY_KINDS, 'relations-replaced'])
       expect(html).toContain(`<tr><td>${k}</td>`);
@@ -628,5 +630,74 @@ describe('docs/data-model.html: backup, restore and log archive (round 33)', () 
     ])
       expect(html).toContain(t);
     expect(html).toContain('replaceBroken?, replaceDamaged?}');
+  });
+});
+
+describe('docs/data-model.html, round 34 (sanctions comparison)', () => {
+  it('lists every new constant with its value and every function, entry kind, format and reason', async () => {
+    const L = await import('../src/logic/index.ts');
+    const consts: Record<string, number> = {
+      SANCTION_LIST_MAX_AGE_DAYS: L.SANCTION_LIST_MAX_AGE_DAYS,
+      MAX_SANCTION_FILE_BYTES: L.MAX_SANCTION_FILE_BYTES,
+      MAX_SANCTION_FILE_CHARS: L.MAX_SANCTION_FILE_CHARS,
+      MAX_SANCTION_ENTRIES: L.MAX_SANCTION_ENTRIES,
+      MAX_SANCTION_ALIASES: L.MAX_SANCTION_ALIASES,
+      MAX_SANCTION_BIRTHS: L.MAX_SANCTION_BIRTHS,
+      MAX_XML_DEPTH: L.MAX_XML_DEPTH,
+      MAX_XML_ELEMENTS: L.MAX_XML_ELEMENTS,
+      MAX_XML_ATTRIBUTES: L.MAX_XML_ATTRIBUTES,
+      MAX_XML_ATTRIBUTE_CHARS: L.MAX_XML_ATTRIBUTE_CHARS,
+      MAX_XML_TEXT_CHARS: L.MAX_XML_TEXT_CHARS,
+      MAX_XML_TOKEN_CHARS: L.MAX_XML_TOKEN_CHARS,
+      SANCTION_CHUNK_CHARS: L.SANCTION_CHUNK_CHARS,
+      MAX_SANCTION_CHUNKS: L.MAX_SANCTION_CHUNKS,
+      MAX_SANCTION_DECISIONS: L.MAX_SANCTION_DECISIONS,
+      MAX_SANCTION_STORED_HITS: L.MAX_SANCTION_STORED_HITS,
+      MAX_SANCTION_SCREENED: L.MAX_SANCTION_SCREENED,
+      MAX_SANCTION_RUN_HITS: L.MAX_SANCTION_RUN_HITS,
+      SANCTION_SLICE_MS: L.SANCTION_SLICE_MS,
+      MAX_SANCTION_REJECTED_SAMPLE: L.MAX_SANCTION_REJECTED_SAMPLE,
+    };
+    for (const [name, value] of Object.entries(consts))
+      expect(html, name).toContain(`<td>${name}</td><td>${value}</td>`);
+    for (const f of [
+      'decideHit',
+      'withdrawSanctionDecision',
+      'hitStatus, decisionFor',
+      'recordListSaved, recordListRemoved, recordRun, runResultHash',
+      'sanctionStatus',
+      'sanctionDue',
+      'openSanctionCounts, sanctionBlocking',
+      'sanctionTargetsOf, targetFingerprint',
+    ])
+      expect(html, f).toContain(`<tr><td>${f}</td>`);
+    for (const k of [
+      'sanction-decision',
+      'sanction-decision-withdrawn',
+      'sanction-list',
+      'sanction-list-removed',
+      'sanction-run',
+    ])
+      expect(html, k).toContain(`<tr><td>${k}</td>`);
+    for (const f of L.LIST_FORMATS) expect(html, f).toContain(`<tr><td>${f}</td>`);
+    for (const r of [
+      'no-name',
+      'no-id',
+      'duplicate-id',
+      'bad-line',
+      'bad-field',
+      'too-many-entries',
+      'bad-kind',
+    ])
+      expect(html, r).toContain(`<code>${r}</code>`);
+    for (const x of L.SANCTION_EXCLUSIONS) expect(html, x).toContain(`<code>${x}</code>`);
+    for (const x of L.SANCTION_DECISIONS) expect(html, x).toContain(`<code>${x}</code>`);
+    expect(html).toContain(L.SANCTION_FORMAT_WARNING);
+    expect(html).toContain('Format nach Schema-Wissen, nicht an der echten Liste geprüft');
+    expect(html).toContain('gwg meldet nichts');
+    expect(html).toContain('<code>sanctions/current</code>');
+    expect(html).toContain('<code>sanctions</code>');
+    expect(html).toContain('Index und seine Garantie');
+    expect(L.SANCTION_CONFIRMED_NOTICE).toContain('gwg meldet nichts');
   });
 });

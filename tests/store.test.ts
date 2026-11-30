@@ -1118,6 +1118,7 @@ describe('part "issues" (round 22)', () => {
     const p = JSON.parse(store.data.get('state/current')!);
     store.data.delete('state/g1/issues');
     store.data.delete('state/g1/clarification');
+    store.data.delete('state/g1/sanctions');
     p.current.parts = p.current.parts.slice(0, 5);
     store.data.set('state/current', JSON.stringify(p));
     const l = await loaded(store);
@@ -1133,6 +1134,7 @@ describe('part "issues" (round 22)', () => {
     const doc = JSON.parse(value(await exportBackup(s)));
     delete doc.parts.issues;
     delete doc.parts.clarification;
+    delete doc.parts.sanctions;
     const lines = [BACKUP_FORMAT, '1', doc.createdOn];
     for (const n of PART_NAMES)
       if (n in doc.parts)

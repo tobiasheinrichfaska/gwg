@@ -209,13 +209,13 @@ try {
   );
   const doc = JSON.parse(exported.text);
   check(
-    'file content: format gwg-backup, version 1, notice says unencrypted, a 64-character checksum, date of today, seven parts',
+    'file content: format gwg-backup, version 1, notice says unencrypted, a 64-character checksum, date of today, eight parts',
     doc.format === 'gwg-backup' &&
       doc.version === 1 &&
       /UNVERSCHLUESSELT/.test(doc.notice) &&
       /^[0-9a-f]{64}$/.test(doc.checksum) &&
       doc.createdOn === today &&
-      Object.keys(doc.parts).length === 7,
+      Object.keys(doc.parts).length === 8,
     `${doc.format} ${doc.createdOn}`,
   );
   const note = await text(page, 'backup-export-note');

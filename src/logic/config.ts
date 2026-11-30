@@ -599,3 +599,58 @@ export const MAX_AUDIT_REPORT_CHARS = 50_000_000;
 export const MAX_SCREENING_FILE_CHARS = 100_000_000;
 /** How many mandate numbers a screening target carries as its origin in the export and in the page. */
 export const SCREENING_ORIGIN_SAMPLE = 20;
+
+/* ---------------------------------------------------------------- sanctions comparison (round 34) */
+
+/**
+ * A list (and with it every check against it) counts as old after this many days (measured from the list's own date, or from the day it
+ * was loaded when the file has none). STARTING PROPOSAL of the firm, NOT a legal period; the statute names none.
+ */
+export const SANCTION_LIST_MAX_AGE_DAYS = 7;
+/** Largest list file in bytes (checked BEFORE reading) and in characters of text; the compact stored form is far smaller. */
+export const MAX_SANCTION_FILE_BYTES = 180_000_000;
+export const MAX_SANCTION_FILE_CHARS = 60_000_000;
+/** Most entries, names (entry names + aliases) per entry and birth dates per entry of a list. */
+export const MAX_SANCTION_ENTRIES = 300_000;
+export const MAX_SANCTION_ALIASES = 200;
+export const MAX_SANCTION_BIRTHS = 50;
+/** Longest id, source text and programme text of an entry (characters). */
+export const MAX_SANCTION_ID_LENGTH = 100;
+export const MAX_SANCTION_TEXT_LENGTH = 300;
+/** Most rejected entries kept as examples (the count is exact). */
+export const MAX_SANCTION_REJECTED_SAMPLE = 200;
+/** XML limits of the list reader: nesting depth, elements, attributes per element, longest attribute value and text node, longest single token. */
+export const MAX_XML_DEPTH = 64;
+export const MAX_XML_ELEMENTS = 10_000_000;
+export const MAX_XML_ATTRIBUTES = 60;
+export const MAX_XML_ATTRIBUTE_CHARS = 20_000;
+export const MAX_XML_TEXT_CHARS = 200_000;
+export const MAX_XML_TOKEN_CHARS = 1_000_000;
+/** Stored list: characters per block and most blocks (60 million characters of compact text at most). */
+export const SANCTION_CHUNK_CHARS = 2_000_000;
+export const MAX_SANCTION_CHUNKS = 64;
+/** Name of the exclusive lock of the list store (separate from the state lock: writing a big list must not block saving the state). */
+export const SANCTION_LOCK_NAME = 'sanctions';
+/** Most stored decisions, most stored hits of the last run (above: the hits are not stored and the run counts as open) and most screened fingerprints. */
+export const MAX_SANCTION_DECISIONS = 100_000;
+export const MAX_SANCTION_STORED_HITS = 20_000;
+export const MAX_SANCTION_SCREENED = 200_000;
+/** Most hits held in memory during a run; above it the run stops as incomplete. */
+export const MAX_SANCTION_RUN_HITS = 200_000;
+/** Time slice (milliseconds) after which long work gives the thread back to the interface; the browser test measures that nothing blocks longer than ~100 ms. */
+export const SANCTION_SLICE_MS = 12;
+/** The fixed reasons for "false hit" (the free text of 'sonstiges' goes into the reason). */
+export const SANCTION_EXCLUSIONS = [
+  'geburtsdatum',
+  'vorname',
+  'staatsangehoerigkeit',
+  'unternehmen',
+  'sonstiges',
+] as const;
+export const SANCTION_DECISIONS = ['falschtreffer', 'bestaetigt', 'zurueckgestellt'] as const;
+/** The text stored with a confirmed hit and shown to the user; gwg reports nothing and blocks nothing. */
+export const SANCTION_CONFIRMED_NOTICE =
+  'Sperre: keine Leistung und keine Bereitstellung. Meldung an die zuständige Stelle durch die verantwortliche Person; gwg meldet nichts.';
+/** The warning that stands wherever the EU list is read: the format is written from knowledge of the schema, not checked against the real list. */
+export const SANCTION_FORMAT_WARNING =
+  'Format nach Schema-Wissen, nicht an der echten Liste geprüft; Probelauf mit einer bekannten Person Ihrer Wahl nötig.';

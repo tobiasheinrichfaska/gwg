@@ -22,6 +22,7 @@ import {
   type AuditLogEntry,
   type MergeIssue,
 } from './store.ts';
+import { sanctionBlocking } from './sanctionState.ts';
 import { isDateKey } from './time.ts';
 
 /*
@@ -155,6 +156,8 @@ export interface AuditClosedRecord {
   exceptionCount: number;
   reasonedCount: number;
   openIssues: number;
+  /** Round 34: open, deferred and confirmed sanctions hits of the last run (they make `clean` false); entries of earlier rounds have none. */
+  openSanctionHits?: number;
   clean: boolean;
   /** The day the lists were really computed (the closing day): the stored state of THAT day, never a rebuilt past stand. */
   computedOn: DateKey;
@@ -245,7 +248,9 @@ export function closeAudit(
   const openIssues = state.issues.length;
   const mandateCount = state.mandates.length;
   const fingerprint = mandatesFingerprint(state.mandates);
-  const clean = exceptions.length === 0 && openIssues === 0 && mandateCount > 0;
+  const openSanctionHits = sanctionBlocking(state.sanctions);
+  const clean =
+    exceptions.length === 0 && openIssues === 0 && openSanctionHits === 0 && mandateCount > 0;
 
   const chunks = chunkExceptions(exceptions);
   if (chunks === null) return fail('too-large');
@@ -260,6 +265,7 @@ export function closeAudit(
     exceptionCount: exceptions.length,
     reasonedCount: exceptions.length,
     openIssues,
+    openSanctionHits,
     clean,
     computedOn: today,
     pastStichtag,
@@ -553,7 +559,11 @@ export function auditReport(
     savedOn: state.savedOn,
     mandateCount: state.mandates.length,
     fingerprint: mandatesFingerprint(state.mandates),
-    clean: auditTotal(e) === 0 && state.issues.length === 0 && state.mandates.length > 0,
+    clean:
+      auditTotal(e) === 0 &&
+      state.issues.length === 0 &&
+      sanctionBlocking(state.sanctions) === 0 &&
+      state.mandates.length > 0,
     counts,
     lists,
     openIssues: state.issues.map((i) => ({

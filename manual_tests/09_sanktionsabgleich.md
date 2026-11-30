@@ -1,0 +1,61 @@
+# 09 Sanktionsabgleich
+
+Prüft am Gerät, was ein Browsertest nicht zeigt: ob die ECHTE Liste gelesen wird, ob eine bekannte Person gefunden wird, Lesbarkeit der Trefferkarten auf dem Handy, Bedienung mit dem Daumen, Tastatur, Bildschirmleser. Für den Abgleich selbst werden ERFUNDENE Mandanten benutzt. **Keine echten Mandantendaten!**
+
+**Wichtig:** gwg ruft nichts aus dem Netz ab. Die Liste laden Sie selbst als Datei (EU-Liste, XML) und wählen sie auf der Seite. Der Abgleich ist ein HILFSMITTEL: gwg findet Treffer, ein Mensch klärt sie; gwg entscheidet nichts rechtlich, meldet nichts und sperrt nichts. Das Format der EU-Liste wurde nach Schema-Wissen geschrieben und NIE an einer echten Datei geprüft: **MT-26 ist deshalb der wichtigste Test dieser Runde.**
+
+**Vorbedingungen:** Anwendung gebaut und geöffnet (siehe `README.md` hier), neues Browserprofil. Erfundene Mandantendatei und Personen-Datei wie in `08_sicherung_protokoll.md` (Mandanten `40001` bis `40003`) über „Mandanten › Import“ einlesen. Die aktuelle konsolidierte Finanzsanktionsliste der EU als XML-Datei von der amtlichen Seite der EU herunterladen und an einem Ort ablegen, den Sie wiederfinden (die Datei gehört nicht in dieses Repository).
+
+## MT-26: Die ECHTE Liste lesen und eine bekannte Person finden (Pflichttest)
+
+**Schritte:**
+
+1. „Prüfung › Sanktionsliste“ öffnen. Den gelben Kasten „Format nicht an der echten Liste geprüft“ lesen.
+2. Als Datei die heruntergeladene EU-Liste wählen (Format „automatisch erkennen“). Warten; die Statuszeile zeigt „Wird gelesen …“.
+3. Das „Ergebnis des Lesens“ ansehen: Zahl der Einträge, Zahl der Personen und Gesellschaften, abgelehnte Einträge, Stand der Liste, Prüfsumme.
+4. Unter „Probe: Name prüfen“ den Namen einer öffentlichen Person eintippen, von der Sie WISSEN, dass sie auf der Liste steht (zum Beispiel eine auf der EU-Seite namentlich genannte Person; Name genau so schreiben, wie die Liste ihn führt). „Probe starten“ drücken. Danach dieselbe Person mit einem Tippfehler (ein Buchstabe falsch) und in anderer Reihenfolge (Nachname zuerst) probieren.
+5. Einen frei erfundenen Namen („Zzzz Qqqq“) probieren.
+
+**Erwartet:**
+
+- Die Datei wird gelesen, die Zahl der Einträge liegt in der Größenordnung von Tausenden (nicht 0, nicht 1). „abgelehnt“ ist klein; wenn es groß ist, ist das Format NICHT richtig verstanden: Beispiele ansehen und das **melden** (Auftrag: Auswertung an die echte Datei anpassen).
+- Der Stand der Liste ist das Datum der Datei (oder „in der Datei nicht angegeben“).
+- Die Probe findet die bekannte Person (mit ihrer Kennung und „Ähnlichkeit 100 %“), auch mit einem Tippfehler und in anderer Reihenfolge (dann gelb, Ähnlichkeit unter 100 %). Findet sie die Person NICHT, ist die Auswertung für diese Datei nicht verlässlich: **nicht benutzen, melden**.
+- Der erfundene Name ergibt „Kein Treffer“.
+- Der Kasten „Format nicht an der echten Liste geprüft“ steht auch über dem Ergebnis.
+
+## MT-27: Liste speichern, abgleichen, Treffer klären
+
+**Schritte:**
+
+1. „Liste speichern“ drücken. Die Meldung „Liste mit N Einträgen gespeichert“ abwarten.
+2. „Prüfung › Abgleich“ öffnen. „Abgleich starten“ drücken. Fortschritt „Abgleich läuft: x von y Beteiligten“ beobachten; währenddessen die Seite scrollen (sie muss bedienbar bleiben). Einmal „Abbrechen“ drücken und neu starten.
+3. Das Ergebnis lesen. Wenn es Treffer gibt: eine Trefferkarte ansehen (Beteiligter und Listeneintrag mit Beschriftung, Ähnlichkeit in Prozent, Geburtsdatum-Zeile).
+4. Bei einem gelben Treffer „Falschtreffer“ wählen: Ausschlussgrund wählen, Begründung schreiben, speichern. Danach „Treffer bestätigt“ bei einem anderen ansehen (der Hinweiskasten „gwg meldet nichts“ erscheint) und OHNE zu speichern abbrechen. Bei einem dritten „Zurückstellen“.
+5. Seite neu laden („Prüfung › Abgleich“).
+
+**Erwartet:**
+
+- Nach dem Abbrechen steht „Der Abgleich wurde abgebrochen … nicht als Prüfung vermerkt“; „Keine Treffer“ wird dann NIE behauptet.
+- Ohne Treffer und mit vollständigem Lauf steht „Keine Treffer, der Lauf war vollständig, die Liste ist vorhanden und alle Beteiligten wurden verglichen“. Gibt es Beteiligte ohne Prüfung, steht die Einschränkung „N Beteiligte wurden NICHT geprüft“.
+- Auf dem Handy stehen Beteiligter und Listeneintrag untereinander, jede Aktion ist mit dem Daumen gut zu treffen (mindestens 44 px), nichts läuft nach rechts aus dem Bild.
+- Ein ROTER Treffer lässt sich als Falschtreffer nur nach dem zweiten Kontrollkästchen „Mir ist bewusst: Name UND Geburtsdatum stimmen überein“ speichern. Ohne Begründung ist „Entscheidung speichern“ gesperrt.
+- Nach dem Neuladen: Liste und Entscheidungen sind noch da, die Trefferkarten sind weg (neu abgleichen zeigt sie wieder, entschiedene mit ihrem Status). Auf „Klären › Prüfziele“ steht je Beteiligtem „geprüft am … gegen Liste vom …“.
+
+## MT-28: Frische und Aufgabe
+
+**Schritte:**
+
+1. „Pflege › Aufgaben“ öffnen.
+2. Optional: das Datum des Geräts um 8 Tage vorstellen und die Seite neu laden.
+
+**Erwartet:**
+
+- Solange es offene oder zurückgestellte Treffer gibt oder die Liste fehlt, steht die Aufgabe „Sanktionsabgleich fällig“ mit dem Grund. Nach 8 Tagen ohne neue Liste: „Sanktionsliste ist älter als die Frist der Kanzlei“ (7 Tage sind ein Startvorschlag der Kanzlei, kein Gesetz); „Klären › Prüfziele“ zeigt „veraltet“.
+- „Pflege › Jahresaudit“: bei offenen, zurückgestellten oder bestätigten Treffern steht das Ergebnis nicht auf „in Ordnung“.
+
+## MT-29: Sicherung
+
+**Schritte:** Sicherung schreiben (siehe MT-24), Anwendung mit leerem Profil neu öffnen, Sicherung einspielen, „Prüfung › Sanktionsliste“ öffnen.
+
+**Erwartet:** Entscheidungen und die Angaben zur Liste sind wieder da, die Liste selbst NICHT; die Seite sagt, dass die Liste neu geladen werden muss.
