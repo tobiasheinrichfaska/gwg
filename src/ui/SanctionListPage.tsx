@@ -18,7 +18,7 @@ import {
 import { editErrorText } from './editText.ts';
 import { useApp } from './state/context.ts';
 import { useToday } from './state/useToday.ts';
-import { CHECK_UI as C, SANCTION_UI as S, formatDateDe } from './texts.ts';
+import { CHECK_UI as C, SANCTION_UI as S, formatDateDe, showControls as sc } from './texts.ts';
 import { useSanctionList } from './useSanctionList.ts';
 import {
   listSizeProblem,
@@ -38,8 +38,9 @@ interface ReadState {
 export function HitLine({ h }: { h: SanctionHit }) {
   return (
     <li data-testid="probe-hit" data-cls={h.cls} data-entry={h.entry.id}>
-      <strong>{C.cls[h.cls]}</strong> · {h.entry.names[0]} ({h.entry.id}) ·{' '}
-      {C.similarity(h.similarity, h.via, h.matchedName)} · {C.birthLine(h.birth)}
+      <strong>{C.cls[h.cls]}</strong> · {C.entryTitle(h.entry.id)} ·{' '}
+      {C.matchedOn(sc(h.matchedName))} · {C.similarity(h.similarity, h.via, sc(h.matchedName))} ·{' '}
+      {C.birthLine(h.birth)}
     </li>
   );
 }
@@ -240,6 +241,11 @@ export function SanctionListPage() {
                 {S.loadingStored(list.progress)}
               </p>
             )}
+            {list.missing && (
+              <p role="alert" className="box box-warn" data-testid="list-missing">
+                {S.listMissing}
+              </p>
+            )}
             {list.error !== null && (
               <p role="alert" className="box box-error" data-testid="list-load-error">
                 {S.loadFailed}: {editErrorText(list.error)}{' '}
@@ -363,7 +369,7 @@ export function SanctionListPage() {
                 <ul>
                   {read.parsed.rejected.slice(0, 20).map((x, i) => (
                     <li key={i}>
-                      {S.rejectedLine(x.at, S.rejectReasons[x.reason] ?? x.reason, x.sample)}
+                      {S.rejectedLine(x.at, S.rejectReasons[x.reason] ?? x.reason, sc(x.sample))}
                     </li>
                   ))}
                 </ul>

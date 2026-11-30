@@ -78,7 +78,7 @@ const XML = `<?xml version="1.0" encoding="UTF-8"?>
   </sanctionEntity>
   <sanctionEntity logicalId="1003">
     <subjectType code="person" classificationCode="P"/>
-    <nameAlias wholeName="Erika Beispiel" strong="true"/>
+    <nameAlias wholeName="Erika Beis\u202Epiel" strong="true"/>
     <birthdate birthdate="1981-01-01" year="1981"/>
   </sanctionEntity>
   <sanctionEntity logicalId="1004">
@@ -184,19 +184,20 @@ try {
   );
   page.on('request', (r) => requests.push(r.url()));
 
-  const importBoth = async () => {
+  const importFiles = async (mandatesCsv, personsCsv) => {
     await gotoPage(page, 'Mandanten', 'Import');
     await page.getByRole('heading', { name: 'Mandanten einlesen' }).waitFor({ timeout: 10000 });
     await page.getByTestId('file-mandates').setInputFiles({
       name: 'mandanten.csv',
       mimeType: 'text/csv',
-      buffer: Buffer.from(MANDATES, 'utf8'),
+      buffer: Buffer.from(mandatesCsv, 'utf8'),
     });
-    await page.getByTestId('file-persons').setInputFiles({
-      name: 'personen.csv',
-      mimeType: 'text/csv',
-      buffer: Buffer.from(PERSONS, 'utf8'),
-    });
+    if (personsCsv !== null)
+      await page.getByTestId('file-persons').setInputFiles({
+        name: 'personen.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(personsCsv, 'utf8'),
+      });
     await page.getByTestId('import-result').waitFor({ timeout: 5000 });
     await page.getByTestId('preview-button').click();
     await page.getByTestId('merge-preview').waitFor({ timeout: 5000 });
@@ -204,6 +205,7 @@ try {
     await page.getByTestId('apply-button').click();
     await page.getByTestId('import-done').waitFor({ timeout: 15000 });
   };
+  const importBoth = () => importFiles(MANDATES, PERSONS);
   const openList = async () => {
     await gotoPage(page, 'Prüfung', 'Sanktionsliste');
     await page
@@ -278,9 +280,14 @@ try {
   // ---- 1. list page: warning, EU XML, result, probe, save
   await openList();
   check(
-    'the page says the format was not checked against the real list',
-    /nicht an der echten Liste geprüft/.test(await text(page, 'list-format-warning')) &&
-      /Probelauf/.test(await text(page, 'list-format-warning')),
+    'the page tells what was checked against the real list and that a trial run stays mandatory',
+    /gegen die echte EU-Liste \(Stand 2026-11-27: 6303 Einträge, 31 260 Aliase\) gelesen/.test(
+      await text(page, 'list-format-warning'),
+    ) &&
+      /Probelauf mit einer bekannten Person bleibt Pflicht/.test(
+        await text(page, 'list-format-warning'),
+      ) &&
+      !/Schema-Wissen/.test(await text(page, 'list-format-warning')),
   );
   check(
     'before loading: "keine Liste gespeichert"',
@@ -297,7 +304,7 @@ try {
   );
   check(
     'the result carries the warning again',
-    /nicht an der echten Liste geprüft/.test(await text(page, 'list-result-warning')),
+    /gegen die echte EU-Liste/.test(await text(page, 'list-result-warning')),
   );
   await page.getByTestId('probe-name').fill('Erika Beispiel');
   await page.getByTestId('probe-run').click();
@@ -305,8 +312,16 @@ try {
   const probeHits = await page.getByTestId('probe-hit').allInnerTexts();
   check(
     'probe "Erika Beispiel" finds the entries 1001, 1002 and 1003',
-    ['1001', '1002', '1003'].every((id) => probeHits.some((t) => t.includes(`(${id})`))),
+    ['1001', '1002', '1003'].every((id) =>
+      probeHits.some((t) => t.includes(`Listeneintrag ${id}`)),
+    ),
     probeHits.join(' || ').slice(0, 200),
+  );
+  check(
+    'a bidirectional control character in a list name is shown as a visible marker, not rendered',
+    probeHits.some((t) => t.includes('Listeneintrag 1003') && t.includes('⟦U+202E⟧')) &&
+      !probeHits.some((t) => t.includes('\u202E')),
+    probeHits.join(' || ').slice(0, 300),
   );
   await page.getByTestId('probe-name').fill('Zzzz Qqqq');
   await page.getByTestId('probe-run').click();
@@ -611,6 +626,64 @@ try {
   );
   const hs2 = await noHScroll(page);
   check('360 px: no horizontal scrolling on the targets page', hs2.ok, hs2.detail);
+
+  // ---- 8. the promise "Keine Treffer": only while it is true (a list without hits, then a new mandate, then the clock)
+  const CLEAN = [
+    '#stand;2026-12-06',
+    'id;art;name;aliase;geburtsdaten;quelle;programm',
+    '7001;person;Zzzz Qqqq;;;;',
+    '7002;person;Xxxx Yyyy;;~1958;;',
+  ].join('\n');
+  await openList();
+  await loadFile('sauber.csv', 'text/csv', CLEAN);
+  await saveList();
+  await openCheck();
+  await runCheck();
+  const claimBox = () => page.getByTestId('check-nohits');
+  check(
+    'a complete run without hits on a young list: the promise stands (green box)',
+    (await claimBox().getAttribute('data-claim')) === 'full' &&
+      /Keine Treffer, der Lauf war vollständig, die Liste ist vorhanden und alle Beteiligten wurden verglichen/.test(
+        await claimBox().innerText(),
+      ),
+    await claimBox().innerText(),
+  );
+  await shot(page, 'sanctions-claim-full-360');
+  await importFiles(MANDATES + '\n10003;Nachzügler Handels GmbH;GmbH;aktiv;', null);
+  await openCheck();
+  await page.getByTestId('check-nohits').waitFor({ timeout: 10000 });
+  const stale = await claimBox().innerText();
+  check(
+    'after importing a NEW mandate the promise is gone and a yellow box names the reason with the number',
+    (await claimBox().getAttribute('data-claim')) === 'limited' &&
+      /1 Beteiligter seit dem Lauf neu oder geändert: bitte neu abgleichen/.test(stale) &&
+      !/alle Beteiligten wurden verglichen/.test(stale) &&
+      /box-warn/.test((await claimBox().getAttribute('class')) ?? '') &&
+      /\d+ Beteiligte zu prüfen/.test(await text(page, 'check-targets')),
+    stale.replace(/\n/g, ' | '),
+  );
+  await shot(page, 'sanctions-claim-new-party-360');
+  await runCheck();
+  check(
+    'running the comparison again brings the promise back',
+    (await claimBox().getAttribute('data-claim')) === 'full',
+  );
+  await page.clock.fastForward(8 * 86_400_000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-testid="check-nohits"]')?.getAttribute('data-claim') ===
+      'limited',
+    null,
+    { timeout: 10000 },
+  );
+  check(
+    'clock + 8 days: the promise is gone, the reason says the list is too old',
+    (await page.locator('[data-testid="check-claim-reasons"] [data-reason="list-old"]').count()) ===
+      1,
+    (await claimBox().innerText()).replace(/\n/g, ' | '),
+  );
+  await shot(page, 'sanctions-claim-old-360');
 
   const origin = new globalThis.URL(URL).origin;
   const foreign = requests.filter(

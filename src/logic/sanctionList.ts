@@ -24,8 +24,8 @@ import { isDateKey } from './time.ts';
  * Sanctions lists as files (round 34). Pure and UI-free; the file is text (the caller decodes the bytes strictly and hashes them).
  *
  * Formats: (a) the EU consolidated financial sanctions list as XML (FSF schema 'sanctionEntity'), read TOLERANTLY by an own minimal
- * tokenizer (no DOM, no entity expansion, DOCTYPE refused: no XXE, no billion laughs), written from knowledge of the schema and NOT
- * checked against a real list; (b) an own simple format as CSV (`id;art;name;aliase;geburtsdaten;quelle;programm`) or JSON lines, the
+ * tokenizer (no DOM, no entity expansion, DOCTYPE refused: no XXE, no billion laughs), written from knowledge of the schema and read
+ * against the real list on 2026-11-30 (6303 entries, 31 260 aliases, no rejection; not a legal acceptance, see `SANCTION_FORMAT_WARNING`); (b) an own simple format as CSV (`id;art;name;aliase;geburtsdaten;quelle;programm`; a birth date with a leading `~` is circa) or JSON lines, the
  * reliable fallback and the format of the tests. An entry that cannot be read is COUNTED with a reason (`rejected`), never dropped silently.
  */
 
@@ -39,7 +39,7 @@ export interface SanctionEntry {
   kind: EntryKind;
   /** Usable names: [0] is the main name, the rest are aliases. At least one. */
   names: string[];
-  /** 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD'. */
+  /** 'YYYY', 'YYYY-MM' or 'YYYY-MM-DD'; a leading '~' marks "circa" (approximate, e.g. '~1958': the EU attribute `circa="true"`). */
   births: string[];
   source: string;
   program: string;
@@ -127,6 +127,16 @@ export function cleanBirth(raw: string): string | null {
   return isDateKey(d) ? d : null;
 }
 
+/** A list birth date: `cleanBirth`, with an optional leading '~' (circa). Else null. */
+export function cleanListBirth(raw: string): string | null {
+  const t = raw.trim();
+  if (t.startsWith('~')) {
+    const v = cleanBirth(t.slice(1));
+    return v === null ? null : `~${v}`;
+  }
+  return cleanBirth(t);
+}
+
 interface Collector {
   entries: SanctionEntry[];
   rejected: RejectedEntry[];
@@ -197,7 +207,7 @@ function accept(c: Collector, raw: RawEntry): void {
   if (c.ids.has(id)) return reject(c, raw.at, 'duplicate-id', id);
   const births: string[] = [];
   for (const b of raw.births) {
-    const v = cleanBirth(b);
+    const v = cleanListBirth(b);
     if (v === null) {
       if (b.trim() !== '') c.droppedBirths++;
     } else if (!births.includes(v)) {
@@ -446,6 +456,11 @@ export class XmlTokenizer {
 
 /** Birth date of a `birthdate` element: the attribute `birthdate`, else year/monthOfYear/dayOfMonth. */
 function fsfBirth(a: Record<string, string>): string | null {
+  const b = fsfBirthExact(a);
+  return b !== null && (a.circa ?? '').trim().toLowerCase() === 'true' ? `~${b}` : b;
+}
+
+function fsfBirthExact(a: Record<string, string>): string | null {
   const direct = a.birthdate ?? '';
   const d = cleanBirth(direct.slice(0, 10));
   if (d !== null) return d;
@@ -461,8 +476,8 @@ function fsfBirth(a: Record<string, string>): string | null {
 /**
  * Reads the EU consolidated financial sanctions list (FSF export) as far as known: root attribute `generationDate`; per `sanctionEntity`:
  * `logicalId` (else `euReferenceNumber`), `subjectType code` (person | enterprise), `nameAlias` (attribute `wholeName`, else first/middle/last name
- * or a child element `wholeName`; `strong="true"` first), `birthdate` (attributes), `regulation` (`programme`, `numberTitle`). Tolerant: unknown elements
- * and attributes are ignored. NOT checked against a real file.
+ * or a child element `wholeName`; `strong="true"` first), `birthdate` (attributes `birthdate`, `year`, `monthOfYear`, `dayOfMonth`, `circa`), `regulation` (`programme`, `numberTitle`). Tolerant: unknown elements
+ * and attributes are ignored. Read against the real list on 2026-11-30 (see `SANCTION_FORMAT_WARNING`).
  */
 export async function readEuXml(
   chunks: Iterable<string>,
@@ -869,7 +884,8 @@ export function parseEntryLine(line: string): SanctionEntry | null {
     names.some((n) => n.length > MAX_NAME_LENGTH * 2 || n === '')
   )
     return null;
-  if (!strs(births, MAX_SANCTION_BIRTHS) || births.some((b) => cleanBirth(b) !== b)) return null;
+  if (!strs(births, MAX_SANCTION_BIRTHS) || births.some((b) => cleanListBirth(b) !== b))
+    return null;
   if (typeof source !== 'string' || typeof program !== 'string') return null;
   if (source.length > MAX_SANCTION_TEXT_LENGTH || program.length > MAX_SANCTION_TEXT_LENGTH)
     return null;

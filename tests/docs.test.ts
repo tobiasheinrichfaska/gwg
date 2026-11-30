@@ -638,6 +638,8 @@ describe('docs/data-model.html, round 34 (sanctions comparison)', () => {
     const L = await import('../src/logic/index.ts');
     const consts: Record<string, number> = {
       SANCTION_LIST_MAX_AGE_DAYS: L.SANCTION_LIST_MAX_AGE_DAYS,
+      CIRCA_TOLERANCE_YEARS: L.CIRCA_TOLERANCE_YEARS,
+      INITIALS_SURNAME_RATIO: L.INITIALS_SURNAME_RATIO,
       MAX_SANCTION_FILE_BYTES: L.MAX_SANCTION_FILE_BYTES,
       MAX_SANCTION_FILE_CHARS: L.MAX_SANCTION_FILE_CHARS,
       MAX_SANCTION_ENTRIES: L.MAX_SANCTION_ENTRIES,
@@ -693,7 +695,17 @@ describe('docs/data-model.html, round 34 (sanctions comparison)', () => {
     for (const x of L.SANCTION_EXCLUSIONS) expect(html, x).toContain(`<code>${x}</code>`);
     for (const x of L.SANCTION_DECISIONS) expect(html, x).toContain(`<code>${x}</code>`);
     expect(html).toContain(L.SANCTION_FORMAT_WARNING);
-    expect(html).toContain('Format nach Schema-Wissen, nicht an der echten Liste geprüft');
+    expect(html).not.toContain('Format nach Schema-Wissen');
+    expect(html).toContain(
+      '2026-11-30 gegen die echte EU-Liste (Stand 2026-11-27: 6303 Einträge, 31 260 Aliase)',
+    );
+    expect(html).toContain('<code>claimOutcome</code>');
+    expect(html).toContain('<code>initialsMatch</code>');
+    expect(html).toContain('<code>cleanListBirth</code>');
+    expect(html).toContain('⟦U+202E⟧');
+    expect(html).toContain('Listeneintrag &lt;ID&gt;');
+    expect(html).toContain('WORST CASE');
+    expect(html).toContain('3 015 Beteiligte');
     expect(html).toContain('gwg meldet nichts');
     expect(html).toContain('<code>sanctions/current</code>');
     expect(html).toContain('<code>sanctions</code>');

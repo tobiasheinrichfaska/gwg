@@ -23,10 +23,11 @@ import { editErrorText } from './editText.ts';
 import { getLastResult, subscribeSession } from './sanctionSession.ts';
 import { useApp } from './state/context.ts';
 import { useToday } from './state/useToday.ts';
-import { CHECK_UI as C, SANCTION_UI as S } from './texts.ts';
+import { CHECK_UI as C, SANCTION_UI as S, listBirthText, showControls as sc } from './texts.ts';
 import { useSanctionList } from './useSanctionList.ts';
 import { pageCount, pageOf } from './viewmodel/clarifyList.ts';
 import { reasonOk } from './viewmodel/clarifyFlow.ts';
+import { claimOutcome } from './viewmodel/sanctionClaim.ts';
 import {
   HIT_FILTERS,
   hitCounts,
@@ -236,7 +237,7 @@ function HitCard({
   const h = row.hit;
   const [panel, setPanel] = useState<SanctionDecisionKind | 'withdraw' | null>(null);
   const decided = row.status === 'falschtreffer' || row.status === 'bestaetigt';
-  const names = h.entry.names;
+  const otherNames = h.entry.names.filter((n) => n !== h.matchedName);
   return (
     <li
       className="rcard hit"
@@ -255,7 +256,7 @@ function HitCard({
       <div className="sides">
         <Side title={C.left}>
           <p data-testid="hit-target-name">
-            <strong>{h.target.name}</strong>
+            <strong>{sc(h.target.name)}</strong>
           </p>
           <p className="muted">
             {h.target.kind === 'gesellschaft' ? S.kindCompany : S.kindPerson},{' '}
@@ -264,24 +265,31 @@ function HitCard({
         </Side>
         <Side title={C.right}>
           <p data-testid="hit-entry-name">
-            <strong>{names[0]}</strong> ({h.entry.id})
+            <strong>{C.entryTitle(h.entry.id)}</strong>
           </p>
+          <p data-testid="hit-matched-name">{C.matchedOn(sc(h.matchedName))}</p>
           <p className="muted">
             {C.entryKinds[h.entry.kind]},{' '}
-            {h.entry.births.length > 0 ? C.born(h.entry.births.join(', ')) : C.born(null)}
+            {h.entry.births.length > 0
+              ? C.born(h.entry.births.map(listBirthText).join(', '))
+              : C.born(null)}
           </p>
-          {names.length > 1 && (
-            <p className="muted">
-              {names.slice(1, 4).join('; ')}
-              {names.length > 4 ? ` … ${C.moreNames(names.length - 4)}` : ''}
-            </p>
+          {otherNames.length > 0 && (
+            <details data-testid="hit-aliases">
+              <summary>{C.otherAliases(otherNames.length)}</summary>
+              <ul>
+                {otherNames.map((n, i) => (
+                  <li key={i}>{sc(n)}</li>
+                ))}
+              </ul>
+            </details>
           )}
           {C.source(h.entry.source, h.entry.program) !== '' && (
             <p className="muted">{C.source(h.entry.source, h.entry.program)}</p>
           )}
         </Side>
       </div>
-      <p data-testid="hit-similarity">{C.similarity(h.similarity, h.via, h.matchedName)}</p>
+      <p data-testid="hit-similarity">{C.similarity(h.similarity, h.via, sc(h.matchedName))}</p>
       <p data-testid="hit-birth">{C.birthLine(h.birth)}</p>
       <p className="muted">{C.clsExplain[h.cls]}</p>
       {h.kindMismatch && <p className="muted">{C.kindMismatch}</p>}
@@ -399,12 +407,16 @@ export function CheckPage() {
 
   const result = last?.result ?? null;
   const limited = result !== null ? result.counts.notComparable + targets.notScreened : 0;
-  const claimNone =
-    result !== null &&
-    result.complete &&
-    result.hits.length === 0 &&
-    limited === 0 &&
-    loaded !== null;
+  const claim = claimOutcome({
+    state,
+    today: controller.todayKey(),
+    result,
+    resultListHash: last?.listHash ?? null,
+    recorded: last?.recorded ?? false,
+    loadedHash: loaded?.hash ?? null,
+  });
+  const claimNone = claim.claim;
+  const claimReasons = claim.blockers.filter((x) => x.code !== 'hits');
 
   return (
     <article className="page">
@@ -431,6 +443,11 @@ export function CheckPage() {
           {list.progress !== null && (
             <p role="status" data-testid="check-loading">
               {C.loading(list.progress)}
+            </p>
+          )}
+          {list.missing && (
+            <p role="alert" className="box box-warn" data-testid="check-list-missing">
+              {S.listMissing}
             </p>
           )}
           {list.error !== null && (
@@ -531,13 +548,29 @@ export function CheckPage() {
           )}
           {!result.complete && <p className="box box-warn">{C.limitedIncomplete}</p>}
           {result.hits.length === 0 && (
-            <p
+            <div
               data-testid="check-nohits"
               data-claim={claimNone ? 'full' : 'limited'}
-              className={claimNone ? 'box box-info' : 'muted'}
+              className={claimNone ? 'box box-info' : 'box box-warn'}
             >
-              {claimNone ? C.noHitsOnly : C.noHits}
-            </p>
+              {claimNone ? (
+                <p>{C.noHitsOnly}</p>
+              ) : (
+                <>
+                  <p>{C.noHits}</p>
+                  <p>
+                    <strong>{C.claimNoBox}</strong>
+                  </p>
+                  <ul data-testid="check-claim-reasons">
+                    {claimReasons.map((x) => (
+                      <li key={x.code} data-reason={x.code}>
+                        {C.claimBlocked(x.code, x.count)}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
           )}
         </section>
       )}

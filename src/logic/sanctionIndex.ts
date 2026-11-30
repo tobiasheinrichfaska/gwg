@@ -1,4 +1,5 @@
 import {
+  CIRCA_TOLERANCE_YEARS,
   COMPANY_FORM_TOKENS,
   MAX_NAME_LENGTH,
   MAX_NAME_TOKENS,
@@ -10,7 +11,9 @@ import type { SanctionEntry } from './sanctionList.ts';
 import {
   classifyMatchAny,
   companyNameSimilarity,
+  initialsMatch,
   isCjk,
+  isInitialToken,
   levenshtein,
   nameSimilarity,
   normalizeName,
@@ -61,7 +64,8 @@ export interface SanctionTarget {
   fp: string;
 }
 
-export type BirthRelation = 'gleich' | 'jahr-gleich' | 'abweichend' | 'fehlt';
+/** 'ungefaehr': the list date is marked circa and its year lies within `CIRCA_TOLERANCE_YEARS` of the party's (not a refutation). */
+export type BirthRelation = 'gleich' | 'jahr-gleich' | 'ungefaehr' | 'abweichend' | 'fehlt';
 
 export interface SanctionHit {
   target: SanctionTarget;
@@ -260,6 +264,8 @@ class View {
   private stamp = new Uint32Array(0);
   private stampGen = 0;
   shortByLen = new Map<number, number[]>();
+  /** Names with initials and at least one other word, by their rarest NON-initial word (word id): the initials rule, list name as the side with initials. */
+  initKey = new Map<number, number[]>();
   cjkByLen = new Map<number, number[]>();
 
   add(str: string, nameIdx: number, toks: string[]): void {
@@ -282,6 +288,14 @@ class View {
 
   size(): number {
     return this.strs.length;
+  }
+
+  /** The words of view name i, as strings. */
+  tokensOfName(i: number): string[] {
+    const out: string[] = [];
+    for (let p = this.tokStart[i] as number; p < (this.tokStart[i + 1] as number); p++)
+      out.push(this.tokStr[this.tokIds[p] as number] as string);
+    return out;
   }
 
   private ntok(i: number): number {
@@ -322,6 +336,29 @@ class View {
         if (df < bd || (df === bd && t < best)) best = t;
       }
       (this.rareList[best] as number[]).push(i);
+      if ((i & 255) === 0) await sl.tick();
+    }
+    for (let i = 0; i < n; i++) {
+      let key = -1;
+      let hasInitial = false;
+      for (let p = this.tokStart[i] as number; p < (this.tokStart[i + 1] as number); p++) {
+        const t = this.tokIds[p] as number;
+        if (isInitialToken(this.tokStr[t] as string)) {
+          hasInitial = true;
+          continue;
+        }
+        if (
+          key === -1 ||
+          (this.tokDf[t] as number) < (this.tokDf[key] as number) ||
+          ((this.tokDf[t] as number) === (this.tokDf[key] as number) && t < key)
+        )
+          key = t;
+      }
+      if (hasInitial && key !== -1) {
+        const l = this.initKey.get(key);
+        if (l) l.push(i);
+        else this.initKey.set(key, [i]);
+      }
       if ((i & 255) === 0) await sl.tick();
     }
     const allIds: number[] = [];
@@ -564,6 +601,29 @@ class View {
           if (all) out.add(i);
         }
     }
+    // (5) initials rule (`initialsMatch`: 'J. Dupont' ~ 'Jean Dupont'). The pair needs every non-initial word of the side WITH initials to have a partner of
+    // ratio >= 0.9 (so >= 0.66) in the other name. (5a) the query has initials: its longest non-initial word has a neighbour in the list name, so the
+    // names holding a neighbour of it are a superset. (5b) the list name has initials: its rarest non-initial word (`initKey`) is a neighbour of some query word.
+    // Candidates are cut by the real predicate, so only pairs that satisfy the rule are added.
+    {
+      const rest = tq.filter((t) => !isInitialToken(t));
+      if (rest.length > 0 && rest.length < tq.length) {
+        const star = [...rest].sort((a, b) => b.length - a.length || (a < b ? -1 : 1))[0] as string;
+        let w = 0;
+        for (const i of unionPost([await full.neighbours(star, sl)])) {
+          if ((++w & 127) === 0 && sl.due()) await sl.yieldNow();
+          if (!out.has(i) && initialsMatch(tq, this.tokensOfName(i))) out.add(i);
+        }
+      }
+      let w = 0;
+      for (const t of distinct) {
+        for (const u of (await full.neighbours(t, sl)).keys())
+          for (const i of this.initKey.get(u) ?? []) {
+            if ((++w & 127) === 0 && sl.due()) await sl.yieldNow();
+            if (!out.has(i) && initialsMatch(tq, this.tokensOfName(i))) out.add(i);
+          }
+      }
+    }
     // (4) CJK
     const cq = isCjk(tq) ? tq.join('') : null;
     if (cq !== null) {
@@ -761,8 +821,17 @@ export function birthRelation(
   if (targetBirth === null || targetBirth === '' || entryBirths.length === 0) return 'fehlt';
   const ty = yearOf(targetBirth);
   if (!/^\d{4}/.test(targetBirth)) return 'fehlt';
-  if (entryBirths.some((b) => b === targetBirth)) return 'gleich';
-  if (entryBirths.some((b) => yearOf(b) === ty)) return 'jahr-gleich';
+  const plain = entryBirths.map((b) => (b.startsWith('~') ? b.slice(1) : b));
+  if (plain.some((b) => b === targetBirth)) return 'gleich';
+  if (plain.some((b) => yearOf(b) === ty)) return 'jahr-gleich';
+  if (
+    entryBirths.some(
+      (b) =>
+        b.startsWith('~') &&
+        Math.abs(Number(yearOf(b.slice(1))) - Number(ty)) <= CIRCA_TOLERANCE_YEARS,
+    )
+  )
+    return 'ungefaehr';
   return 'abweichend';
 }
 

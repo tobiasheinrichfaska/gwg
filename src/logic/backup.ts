@@ -364,12 +364,20 @@ export function restoredState(
       after: read.counts,
       replacedGeneration: current === null ? null : current.generation,
       unreadable,
+      sanctionListForgotten: read.state.sanctions.list !== null,
     },
   );
   if (!entry.ok) return entry;
   const logs = appendAuditLog(read.state.logs, entry.value);
   if (!logs.ok) return logs;
-  return ok({ ...read.state, logs: logs.value, savedOn: today, generation: 0 });
+  // A backup never holds the sanctions list itself (round 34), so after a restore no list is stored: the record of it is forgotten too. Freshness then says
+  // 'Liste fehlt' instead of 'geprüft am ...' and the task "Sanktionsabgleich fällig" appears until the list is loaded again. Decisions and the record of the
+  // last run stay: loading the same file again (same checksum) makes the earlier checks count again.
+  const sanctions =
+    read.state.sanctions.list === null
+      ? read.state.sanctions
+      : { ...read.state.sanctions, list: null };
+  return ok({ ...read.state, sanctions, logs: logs.value, savedOn: today, generation: 0 });
 }
 
 /* ---------------------------------------------------------------- archiving the audit log */

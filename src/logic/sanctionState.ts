@@ -174,7 +174,7 @@ function checkSnapshot(s: unknown): Result<SanctionSnapshot> {
   if (!(t.birth === null || str(t.birth, 10))) return fail('bad-sanction-decision');
   if (!str(e.id, 100) || !(e.kind === 'unbekannt' || kindT(e.kind)))
     return fail('bad-sanction-decision');
-  if (!strList(e.names, 20, 400) || !count(e.namesTotal) || !strList(e.births, 20, 10))
+  if (!strList(e.names, 20, 400) || !count(e.namesTotal) || !strList(e.births, 20, 11))
     return fail('bad-sanction-decision');
   if (
     !str(e.source, MAX_SANCTION_TEXT_LENGTH, true) ||

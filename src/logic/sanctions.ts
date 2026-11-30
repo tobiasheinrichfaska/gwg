@@ -1,5 +1,7 @@
 import {
+  CIRCA_TOLERANCE_YEARS,
   COMPANY_FORM_TOKENS,
+  INITIALS_SURNAME_RATIO,
   MAX_NAME_LENGTH,
   MAX_NAME_TOKENS,
   SANCTION_THRESHOLDS,
@@ -117,6 +119,37 @@ export const ratio = (x: string, y: string): number => {
   return longest === 0 ? 0 : 1 - levenshtein(x, y) / longest;
 };
 
+/** An initial: ONE letter ('J.' → 'j'), or the digraph of an umlaut initial ('Ä.' → 'ae', 'Ö.' → 'oe', 'Ü.' → 'ue': `normalizeName` expands umlauts). Not for CJK. */
+export const isInitialToken = (t: string): boolean =>
+  (t.length === 1 &&
+    /^\p{L}$/u.test(t) &&
+    !/\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u.test(t)) ||
+  t === 'ae' ||
+  t === 'oe' ||
+  t === 'ue';
+
+/** One direction of the initials rule: `x` has initials and at least one other word, each initial starts a word of `y`, each other word of `x` has a partner in `y` with ratio >= `INITIALS_SURNAME_RATIO`. */
+function initialsOneWay(x: string[], y: string[]): boolean {
+  const initials = x.filter(isInitialToken);
+  const rest = x.filter((t) => !isInitialToken(t));
+  if (initials.length === 0 || rest.length === 0) return false;
+  return (
+    initials.every((i) => y.some((u) => u.startsWith(i))) &&
+    rest.every((r) => y.some((u) => ratio(r, u) >= INITIALS_SURNAME_RATIO - 1e-9))
+  );
+}
+
+/**
+ * INITIALS RULE (round 34 audit): 'J. Dupont' against 'Jean Dupont' (or 'A. Hammadou' against 'Ahmed Hammadou'), in either direction. When the words of
+ * one name include initials, each initial is the first letter of some word of the other name and every remaining word (the surname) has a partner of
+ * similarity >= `INITIALS_SURNAME_RATIO`, the pair counts as at least `SANCTION_THRESHOLDS.possible` (yellow; never red by the name alone, the red rule
+ * needs similarity >= 0.9 from the name itself). Words of the other name that no initial and no surname word covers (middle names) do not matter: more hits,
+ * never fewer. Exported for the sanctions index, which has a candidate generator with the same predicate.
+ */
+export function initialsMatch(ta: string[], tb: string[]): boolean {
+  return initialsOneWay(ta, tb) || initialsOneWay(tb, ta);
+}
+
 /** Longest-token weighted average of each token's best partner on the other side. */
 function tokenwise(a: string[], b: string[]): number {
   const side = (from: string[], to: string[]) => {
@@ -168,6 +201,8 @@ export function nameSimilarity(a: string, b: string): number {
   ) {
     best = Math.max(best, SANCTION_THRESHOLDS.possible);
   }
+  if (best < SANCTION_THRESHOLDS.possible && initialsMatch(ta, tb))
+    best = SANCTION_THRESHOLDS.possible;
   // Names without spaces (Han, kana, Hangul) have one token: the threshold does not fit, so a clearly
   // similar spelling already gets a human look.
   if (isCjk(ta) && isCjk(tb) && ratio(ta.join(''), tb.join('')) >= 0.6) {
@@ -201,6 +236,12 @@ export function companyNameSimilarity(a: string, b: string): number {
 
 const isFull = (d: PartialDate): d is string => d !== null && isDateKey(d);
 
+/** A list birth date can carry a leading `~` = "circa" (approximate). */
+export const isCircaBirth = (d: PartialDate): boolean => d !== null && d.startsWith('~');
+/** The date without the circa mark. */
+export const stripCirca = (d: PartialDate): PartialDate =>
+  d !== null && d.startsWith('~') ? d.slice(1) : d;
+
 /** Year of a plausible partial date ('YYYY', 'YYYY-MM', 'YYYY-MM-DD', real calendar values), else null = unknown. */
 function yearOf(d: PartialDate): string | null {
   if (d === null) return null;
@@ -217,6 +258,7 @@ function yearOf(d: PartialDate): string | null {
  * - rot: name ≥ strong threshold and the exact birth date matches (block + alert the officer);
  * - gruen: name below the possible threshold, or both birth YEARS are known and differ;
  * - gelb: everything else — a human decides (birth date missing, same year, only month/day differs).
+ * A list birth date marked circa (leading `~`) is approximate: a year difference of up to `CIRCA_TOLERANCE_YEARS` does NOT clear the match (yellow).
  * Conservative on purpose: only a clearly different birth YEAR clears a name match automatically.
  */
 export function classifyMatch(
@@ -226,11 +268,16 @@ export function classifyMatch(
 ): SanctionClass {
   if (!Number.isFinite(similarity)) return 'gelb'; // not comparable: a human decides
   if (similarity < SANCTION_THRESHOLDS.possible) return 'gruen';
-  if (isFull(clientBirth) && isFull(listBirth) && clientBirth === listBirth) {
+  const circa = isCircaBirth(listBirth);
+  const lb = stripCirca(listBirth);
+  if (isFull(clientBirth) && isFull(lb) && clientBirth === lb) {
     return similarity >= SANCTION_THRESHOLDS.strong ? 'rot' : 'gelb';
   }
-  const [cy, ly] = [yearOf(clientBirth), yearOf(listBirth)];
-  if (cy !== null && ly !== null && cy !== ly) return 'gruen';
+  const [cy, ly] = [yearOf(clientBirth), yearOf(lb)];
+  if (cy !== null && ly !== null && cy !== ly) {
+    if (circa && Math.abs(Number(cy) - Number(ly)) <= CIRCA_TOLERANCE_YEARS) return 'gelb';
+    return 'gruen';
+  }
   return 'gelb';
 }
 

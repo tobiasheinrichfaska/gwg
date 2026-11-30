@@ -335,6 +335,27 @@ export const REASON_ACTIONS: Readonly<Record<Reason, string>> = Object.fromEntri
 export const REPLACEABLE_REASONS: readonly Reason[] = ['bad-response'];
 
 /** 'YYYY-MM-DD' as 'TT.MM.JJJJ' (display only; anything else is shown as it is). */
+/** A list birth date for display: the circa mark '~1958' reads 'ca. 1958'. */
+export const listBirthText = (b: string): string => (b.startsWith('~') ? `ca. ${b.slice(1)}` : b);
+
+const DISPLAY_CONTROLS = new RegExp(
+  // eslint-disable-next-line no-misleading-character-class
+  '[\\u0080-\\u009F\\u00AD\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180E\\u200B-\\u200F\\u2028-\\u202E\\u2060-\\u206F\\u3164\\uFE00-\\uFE0F\\uFEFF\\uFFA0\\uFFF9-\\uFFFB]',
+  'g',
+);
+
+/**
+ * Shows invisible and bidirectional control characters of a name (U+202E right-to-left override, isolates, marks, zero-width characters, soft hyphen, BOM, ...)
+ * as a visible marker `⟦U+202E⟧` instead of rendering them: such a character can reorder or hide parts of a name on the screen. DISPLAY ONLY: the names that are
+ * compared and stored stay unchanged.
+ */
+export function showControls(text: string): string {
+  return text.replace(
+    DISPLAY_CONTROLS,
+    (c) => `⟦U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟧`,
+  );
+}
+
 export function formatDateDe(key: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
   return m ? `${m[3]}.${m[2]}.${m[1]}` : key;
@@ -2067,7 +2088,7 @@ export const SANCTION_UI = {
   intro:
     'Hier laden Sie die Sanktionsliste als Datei. gwg ruft nichts aus dem Netz ab; die Liste stammt von Ihnen und bleibt verschlüsselt auf diesem Gerät. Der Abgleich ist ein Hilfsmittel: gwg findet Treffer, ein Mensch klärt sie. gwg entscheidet nichts rechtlich.',
   formatWarning: SANCTION_FORMAT_WARNING,
-  formatWarningTitle: 'Format nicht an der echten Liste geprüft',
+  formatWarningTitle: 'Hinweis zum Format der EU-Liste',
   trialNeed:
     'Machen Sie nach dem Laden einen Probelauf mit dem Namen einer Person, von der Sie wissen, dass sie auf der Liste steht (Probe weiter unten). Findet die Probe sie nicht, ist die Auswertung für Ihre Datei nicht verlässlich.',
   storedTitle: 'Gespeicherte Liste',
@@ -2175,8 +2196,7 @@ export const SANCTION_UI = {
     'Die gespeicherte Liste passt nicht zum Vermerk im Stand (zum Beispiel nach einer Wiederherstellung aus einer Sicherung): Liste neu laden.',
   backupNote:
     'Sicherungen enthalten die Meta-Angaben und die Entscheidungen, aber nicht die Liste (zu groß, öffentliche Daten). Nach einer Wiederherstellung die Liste neu laden.',
-  listMissingAfterRestore:
-    'Im Stand ist eine Liste vermerkt, aber im Speicher liegt keine: Liste neu laden.',
+  listMissing: 'Es ist keine Sanktionsliste gespeichert: bitte neu laden.',
 } as const;
 
 export const CHECK_UI = {
@@ -2214,6 +2234,28 @@ export const CHECK_UI = {
   recorded: 'Der Lauf ist im Stand und im Protokoll vermerkt.',
   notRecorded: 'Der Lauf wurde nicht vermerkt',
   noHits: 'Keine Treffer.',
+  claimNoBox: 'Hinweis: die Zusage „Keine Treffer, alles verglichen“ gilt gerade nicht.',
+  claimBlocked: (code: string, n: number): string =>
+    (
+      ({
+        'no-targets': 'Es gibt keine Beteiligten zu prüfen.',
+        incomplete: 'Der Lauf war nicht vollständig.',
+        hits: `${n} Treffer im Lauf.`,
+        'list-missing': 'Es ist keine Sanktionsliste gespeichert: bitte neu laden.',
+        'list-not-loaded': 'Die gespeicherte Liste ist noch nicht geladen.',
+        'list-changed':
+          'Die Liste wurde seit dem Lauf ersetzt oder passt nicht zu ihm: bitte neu abgleichen.',
+        'list-unknown-date':
+          'Der Stand der Liste ist unbekannt (die Datei nennt kein Datum): keine Zusage möglich.',
+        'list-old':
+          'Die Liste ist älter als die Frist der Kanzlei: neue Liste laden und abgleichen.',
+        'not-recorded': 'Der Lauf ist nicht als Prüfung vermerkt.',
+        'no-run': 'Es gibt keinen vermerkten Lauf: bitte abgleichen.',
+        'new-or-changed': `${n} ${n === 1 ? 'Beteiligter' : 'Beteiligte'} seit dem Lauf neu oder geändert: bitte neu abgleichen.`,
+        'not-comparable': `${n} ${n === 1 ? 'Beteiligter' : 'Beteiligte'} mit nicht vergleichbarem Namen.`,
+        'not-screened': `${n} ${n === 1 ? 'Beteiligter konnte' : 'Beteiligte konnten'} nicht als Prüfziel bestimmt werden.`,
+      }) as Record<string, string>
+    )[code] ?? code,
   noHitsOnly:
     'Keine Treffer, der Lauf war vollständig, die Liste ist vorhanden und alle Beteiligten wurden verglichen.',
   limited: (n: number) =>
@@ -2227,7 +2269,7 @@ export const CHECK_UI = {
   afterReload:
     'Nach dem Neuladen der Seite sind die Trefferkarten weg: der Stand merkt sich die Zähler und die Klärungen. Starten Sie den Abgleich neu, um die Karten zu sehen.',
   lastRun: (d: string, listD: string | null, red: number, yellow: number, open: number) =>
-    `Letzter vermerkter Abgleich: ${formatDateDe(d)} gegen die Liste vom ${listD ? formatDateDe(listD) : 'unbekanntem Stand'}: ${red} rot, ${yellow} gelb, davon ${open} offen.`,
+    `Letzter vermerkter Abgleich: ${formatDateDe(d)} gegen die Liste ${listD ? `vom ${formatDateDe(listD)}` : '(Stand unbekannt)'}: ${red} rot, ${yellow} gelb, davon ${open} offen.`,
   neverRun: 'Es gibt noch keinen vermerkten Abgleich.',
   filterLabel: 'Anzeige',
   filters: {
@@ -2260,11 +2302,16 @@ export const CHECK_UI = {
       ({
         gleich: 'Geburtsdatum: gleich',
         'jahr-gleich': 'Geburtsdatum: nur das Jahr stimmt überein',
+        ungefaehr:
+          'Geburtsdatum: Listeneintrag nur ungefähr (circa), das Jahr liegt innerhalb von ±2 Jahren: kein Ausschluss',
         abweichend: 'Geburtsdatum: abweichend',
         fehlt: 'Geburtsdatum: nicht vergleichbar (fehlt auf einer Seite)',
       }) as Record<string, string>
     )[b] ?? b,
   born: (b: string | null) => (b ? `geboren ${b}` : 'kein Geburtsdatum'),
+  entryTitle: (id: string) => `Listeneintrag ${id}`,
+  matchedOn: (name: string) => `Treffer auf: ${name}`,
+  otherAliases: (n: number) => `Weitere Namen und Aliase (${n})`,
   kindMismatch: 'Hinweis: Person gegen Gesellschaft (oder umgekehrt); es bleibt ein Treffer.',
   entryKinds: {
     person: 'Person',
@@ -2321,11 +2368,11 @@ export const CHECK_UI = {
 
 export const STATUS_UI = {
   geprueft: (ran: string, listD: string | null) =>
-    `geprüft am ${formatDateDe(ran)} gegen Liste vom ${listD ? formatDateDe(listD) : 'unbekanntem Stand'}`,
+    `geprüft am ${formatDateDe(ran)} gegen Liste ${listD ? `vom ${formatDateDe(listD)}` : '(Stand unbekannt)'}`,
   'nicht-geprueft': 'nicht geprüft',
   veraltet: 'veraltet',
   reasons: {
-    'liste-fehlt': 'keine Sanktionsliste geladen',
+    'liste-fehlt': 'Liste fehlt: keine Sanktionsliste gespeichert',
     'kein-lauf': 'noch kein Abgleich',
     'neu-oder-geaendert': 'neu oder geändert seit dem letzten Abgleich',
     'liste-alt': 'Liste ist älter als die Frist der Kanzlei',

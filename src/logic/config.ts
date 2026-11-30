@@ -48,6 +48,11 @@ export const DISCREPANCY_RECHECK_DAYS = 60;
 /** Name similarity thresholds of the sanctions screening (0..1). */
 export const SANCTION_THRESHOLDS = { possible: 0.85, strong: 0.9 } as const;
 
+/** A list birth date marked "circa" (EU: `circa="true"`, own formats: a leading `~`, e.g. `~1958`) is approximate: a difference of up to this many YEARS does not clear a name match (yellow, never green by the year). STARTING PROPOSAL of the tool, not law. */
+export const CIRCA_TOLERANCE_YEARS = 2;
+/** Initials rule of `nameSimilarity` (round 34 audit): when one name has initials ('J.', 'A.') and the first letter fits a word of the other name, every remaining word (the surname) needs at least this word similarity; the name then counts as at least `SANCTION_THRESHOLDS.possible` (yellow, never red by the name alone). STARTING PROPOSAL. */
+export const INITIALS_SURNAME_RATIO = 0.9;
+
 /** Longest raw name (characters) and most words nameSimilarity compares; beyond that it returns NaN (not comparable, yellow) instead of computing: guards against quadratic run time. */
 export const MAX_NAME_LENGTH = 200;
 export const MAX_NAME_TOKENS = 20;
@@ -650,7 +655,7 @@ export const SANCTION_EXCLUSIONS = [
 export const SANCTION_DECISIONS = ['falschtreffer', 'bestaetigt', 'zurueckgestellt'] as const;
 /** The text stored with a confirmed hit and shown to the user; gwg reports nothing and blocks nothing. */
 export const SANCTION_CONFIRMED_NOTICE =
-  'Sperre: keine Leistung und keine Bereitstellung. Meldung an die zuständige Stelle durch die verantwortliche Person; gwg meldet nichts.';
-/** The warning that stands wherever the EU list is read: the format is written from knowledge of the schema, not checked against the real list. */
+  'Mögliche Folgen (keine Rechtsberatung): Sperre, keine Leistung und keine Bereitstellung, Meldung an die zuständige Stelle. Die Beurteilung und Meldung liegen bei der verantwortlichen Person; gwg meldet nichts.';
+/** The note that stands wherever the EU list is read: what was actually checked against the real list, and what was not. */
 export const SANCTION_FORMAT_WARNING =
-  'Format nach Schema-Wissen, nicht an der echten Liste geprüft; Probelauf mit einer bekannten Person Ihrer Wahl nötig.';
+  'Das Format wurde am 2026-11-30 gegen die echte EU-Liste (Stand 2026-11-27: 6303 Einträge, 31 260 Aliase) gelesen: ohne Ablehnung; dieses Tool wurde damit nicht rechtlich abgenommen; Probelauf mit einer bekannten Person bleibt Pflicht, bei Formatänderungen der EU kann das Lesen scheitern (dann wird die Datei abgelehnt, nie still falsch gelesen).';

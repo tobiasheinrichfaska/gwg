@@ -20,7 +20,13 @@ import {
 import { editErrorText } from './editText.ts';
 import { useApp } from './state/context.ts';
 import { useToday } from './state/useToday.ts';
-import { CLARIFY_UI as C, STATUS_UI as ST, TARGETS_UI as T, formatDateDe } from './texts.ts';
+import {
+  CLARIFY_UI as C,
+  STATUS_UI as ST,
+  TARGETS_UI as T,
+  formatDateDe,
+  showControls as sc,
+} from './texts.ts';
 import { pageCount, pageOf } from './viewmodel/clarifyList.ts';
 import { reasonOk } from './viewmodel/clarifyFlow.ts';
 import { saveDropDismiss } from './viewmodel/droppedFlow.ts';
@@ -73,7 +79,7 @@ function DropPanel({
       <h3 id="drop-panel-title" ref={heading} tabIndex={-1} data-testid="drop-panel-title">
         {T.dropTitle}
       </h3>
-      <p data-testid="drop-effect">{T.dropText(row.name)}</p>
+      <p data-testid="drop-effect">{T.dropText(sc(row.name))}</p>
       <label>
         {T.dropReasonLabel}
         <input
@@ -136,7 +142,7 @@ function Row({
   const origin = row.party !== null ? view.origin(row.party) : null;
   return (
     <li className="rcard" data-testid="target-row" data-status={row.status} data-name={row.name}>
-      <p className="rcard-title">{row.name}</p>
+      <p className="rcard-title">{sc(row.name)}</p>
       <p className="muted">
         {row.kind === 'gesellschaft' ? T.company : T.person}
         {row.kind === 'person' ? `, ${row.birth ? T.born(row.birth) : T.noBirth}` : ''}
