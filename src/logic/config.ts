@@ -53,6 +53,84 @@ export const CIRCA_TOLERANCE_YEARS = 2;
 /** Initials rule of `nameSimilarity` (round 34 audit): when one name has initials ('J.', 'A.') and the first letter fits a word of the other name, every remaining word (the surname) needs at least this word similarity; the name then counts as at least `SANCTION_THRESHOLDS.possible` (yellow, never red by the name alone). STARTING PROPOSAL. */
 export const INITIALS_SURNAME_RATIO = 0.9;
 
+/**
+ * Partial-name rule (round 35, decision Tobias 2026-12-01, alarm flood): when every word of the shorter name has an equal word or a CLOSE partner in the
+ * longer name, the pair counts as at least `SANCTION_THRESHOLDS.possible`. A word is close when its similarity is at least this value (before round 35:
+ * 0.66, which let 'Sandra Groß' hit the acronym 'SATRA' and made 28 % of the persons and 60 % of the companies yellow against the real EU list).
+ * 0.8 = one edit in a word of five or more letters ('Putn' ~ 'Putin', 'Smith' ~ 'Smyth'). Known limit: a typo in a word of four letters or fewer, or
+ * two typos, is no longer found through the partial-name rule when the other name has more words. STARTING PROPOSAL, not law.
+ */
+export const CONTAINMENT_FUZZY_RATIO = 0.8;
+/**
+ * WEAK HIT (round 35): a yellow hit that rests only on ONE list word of at most this many letters that is not equal but only close to a word of the party
+ * ('Marie-Luise Huber' ~ 'Marine'). It stays a hit and must be decided; it is only ranked after the normal hits and can be filtered. STARTING PROPOSAL.
+ */
+export const WEAK_SINGLE_WORD_MAX_LENGTH = 6;
+/**
+ * Weak company words (round 35): generic branch and form words that must never carry a company hit alone ('Immobilienverwaltung', 'Projekt', 'Energie',
+ * 'Holding', ...). A company hit whose partial-name match consists only of such words (after the legal-form words are removed) is a WEAK hit (ranked last,
+ * filterable, still open). Compared after `normalizeName` as whole words. STARTING PROPOSAL, not law and not complete; the firm's own list belongs in the risk analysis.
+ */
+export const WEAK_COMPANY_WORDS: readonly string[] = [
+  'immobilien',
+  'immobilienverwaltung',
+  'verwaltung',
+  'verwaltungs',
+  'beteiligung',
+  'beteiligungs',
+  'beteiligungen',
+  'vermoegensverwaltung',
+  'vermoegens',
+  'projekt',
+  'projekte',
+  'projektentwicklung',
+  'entwicklung',
+  'energie',
+  'energy',
+  'holding',
+  'holdings',
+  'consulting',
+  'beratung',
+  'steuerberatung',
+  'handel',
+  'handels',
+  'trading',
+  'trade',
+  'bau',
+  'service',
+  'services',
+  'dienstleistungen',
+  'group',
+  'gruppe',
+  'international',
+  'invest',
+  'investment',
+  'investments',
+  'management',
+  'systems',
+  'system',
+  'solutions',
+  'technik',
+  'technologie',
+  'technologies',
+  'technology',
+  'logistik',
+  'logistics',
+  'transport',
+  'finanz',
+  'finance',
+  'capital',
+  'partner',
+  'partners',
+  'industrie',
+  'industries',
+  'development',
+  'global',
+  'media',
+  'medien',
+  'software',
+];
+
 /** Longest raw name (characters) and most words nameSimilarity compares; beyond that it returns NaN (not comparable, yellow) instead of computing: guards against quadratic run time. */
 export const MAX_NAME_LENGTH = 200;
 export const MAX_NAME_TOKENS = 20;

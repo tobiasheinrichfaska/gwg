@@ -243,6 +243,7 @@ function HitCard({
       className="rcard hit"
       data-testid="hit-card"
       data-cls={h.cls}
+      data-weak={h.weak ? 'ja' : 'nein'}
       data-status={row.status}
       data-target={h.target.name}
       data-entry={h.entry.id}
@@ -251,6 +252,13 @@ function HitCard({
         <span className={`badge cls-${h.cls}`} data-testid="hit-cls">
           {C.cls[h.cls]}
         </span>{' '}
+        {h.weak && (
+          <>
+            <span className="badge" data-testid="hit-weak">
+              {C.weakBadge}
+            </span>{' '}
+          </>
+        )}
         {C.status[row.status]}
       </p>
       <div className="sides">
@@ -292,6 +300,7 @@ function HitCard({
       <p data-testid="hit-similarity">{C.similarity(h.similarity, h.via, sc(h.matchedName))}</p>
       <p data-testid="hit-birth">{C.birthLine(h.birth)}</p>
       <p className="muted">{C.clsExplain[h.cls]}</p>
+      {h.weak && <p className="muted">{C.weakExplain}</p>}
       {h.kindMismatch && <p className="muted">{C.kindMismatch}</p>}
       {row.status === 'veraltet' && <p className="box box-warn">{C.staleNote}</p>}
       {row.decision !== null && row.status !== 'veraltet' && (
@@ -612,7 +621,7 @@ export function CheckPage() {
             </label>
           </div>
           <p role="status" data-testid="hits-count">
-            {C.count(shownRows.length, rows.length)}
+            {C.count(shownRows.length, rows.length)} {C.weakCount(counts.schwach)}
           </p>
           <p role="status" aria-live="polite" data-testid="hits-live" className="live">
             {note ?? ''}

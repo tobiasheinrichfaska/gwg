@@ -38,7 +38,8 @@ interface ReadState {
 export function HitLine({ h }: { h: SanctionHit }) {
   return (
     <li data-testid="probe-hit" data-cls={h.cls} data-entry={h.entry.id}>
-      <strong>{C.cls[h.cls]}</strong> · {C.entryTitle(h.entry.id)} ·{' '}
+      <strong>{C.cls[h.cls]}</strong>
+      {h.weak && <> · {C.weakBadge}</>} · {C.entryTitle(h.entry.id)} ·{' '}
       {C.matchedOn(sc(h.matchedName))} · {C.similarity(h.similarity, h.via, sc(h.matchedName))} ·{' '}
       {C.birthLine(h.birth)}
     </li>

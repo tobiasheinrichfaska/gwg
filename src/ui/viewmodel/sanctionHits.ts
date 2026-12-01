@@ -7,7 +7,7 @@ import {
   type SanctionHit,
 } from '../../logic/index.ts';
 
-export const HIT_FILTERS = ['offen', 'rot', 'gelb', 'entschieden', 'alle'] as const;
+export const HIT_FILTERS = ['offen', 'rot', 'gelb', 'schwach', 'entschieden', 'alle'] as const;
 export type HitFilter = (typeof HIT_FILTERS)[number];
 
 export interface HitRow {
@@ -28,7 +28,7 @@ const RANK: Record<HitStatus, number> = {
 export const isOpenStatus = (s: HitStatus): boolean =>
   s === 'offen' || s === 'veraltet' || s === 'zurueckgestellt';
 
-/** All hits with their status, in the order of the page: open before decided, red before yellow, then by similarity (descending). */
+/** All hits with their status, in the order of the page: open before decided, red before yellow, normal before WEAK (round 35: weak hits are ranked last, never hidden), then by similarity (descending). */
 export function hitRows(state: AppState, hits: readonly SanctionHit[]): HitRow[] {
   const rows = hits.map((hit): HitRow => {
     const s = hitStatus(state, hit);
@@ -38,6 +38,7 @@ export function hitRows(state: AppState, hits: readonly SanctionHit[]): HitRow[]
     (a, b) =>
       RANK[a.status] - RANK[b.status] ||
       (a.hit.cls === b.hit.cls ? 0 : a.hit.cls === 'rot' ? -1 : 1) ||
+      Number(a.hit.weak) - Number(b.hit.weak) ||
       b.hit.similarity - a.hit.similarity ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
@@ -49,6 +50,7 @@ export function hitCounts(rows: readonly HitRow[]): Record<HitFilter, number> {
     offen: rows.filter((r) => isOpenStatus(r.status)).length,
     rot: rows.filter((r) => r.hit.cls === 'rot').length,
     gelb: rows.filter((r) => r.hit.cls === 'gelb').length,
+    schwach: rows.filter((r) => r.hit.weak).length,
     entschieden: rows.filter((r) => !isOpenStatus(r.status)).length,
     alle: rows.length,
   };
@@ -61,6 +63,7 @@ export function queryHits(rows: readonly HitRow[], filter: HitFilter, search: st
     if (filter === 'entschieden' && isOpenStatus(r.status)) return false;
     if (filter === 'rot' && r.hit.cls !== 'rot') return false;
     if (filter === 'gelb' && r.hit.cls !== 'gelb') return false;
+    if (filter === 'schwach' && !r.hit.weak) return false;
     if (needle === '') return true;
     return `${r.hit.target.name} ${r.hit.entry.names.join(' ')} ${r.hit.entry.id}`
       .toLowerCase()

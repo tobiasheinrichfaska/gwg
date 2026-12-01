@@ -640,6 +640,8 @@ describe('docs/data-model.html, round 34 (sanctions comparison)', () => {
       SANCTION_LIST_MAX_AGE_DAYS: L.SANCTION_LIST_MAX_AGE_DAYS,
       CIRCA_TOLERANCE_YEARS: L.CIRCA_TOLERANCE_YEARS,
       INITIALS_SURNAME_RATIO: L.INITIALS_SURNAME_RATIO,
+      CONTAINMENT_FUZZY_RATIO: L.CONTAINMENT_FUZZY_RATIO,
+      WEAK_SINGLE_WORD_MAX_LENGTH: L.WEAK_SINGLE_WORD_MAX_LENGTH,
       MAX_SANCTION_FILE_BYTES: L.MAX_SANCTION_FILE_BYTES,
       MAX_SANCTION_FILE_CHARS: L.MAX_SANCTION_FILE_CHARS,
       MAX_SANCTION_ENTRIES: L.MAX_SANCTION_ENTRIES,
@@ -711,5 +713,37 @@ describe('docs/data-model.html, round 34 (sanctions comparison)', () => {
     expect(html).toContain('<code>sanctions</code>');
     expect(html).toContain('Index und seine Garantie');
     expect(L.SANCTION_CONFIRMED_NOTICE).toContain('gwg meldet nichts');
+  });
+});
+
+describe('docs/data-model.html, round 35 (alarm flood, weak hits)', () => {
+  it('names the rules, the numbers and the known limits', async () => {
+    const L = await import('../src/logic/index.ts');
+    expect(html).toContain('Alarmflut eindämmen und schwache Treffer (Runde 35');
+    for (const x of [
+      'CONTAINMENT_FUZZY_RATIO',
+      'WEAK_SINGLE_WORD_MAX_LENGTH',
+      'WEAK_COMPANY_WORDS',
+      'isWeakMatch',
+      'companySimilarity',
+      'SanctionHit.weak',
+      'npm run measure-alarm',
+      'tests/sanctionAlarm.test.ts',
+    ])
+      expect(html, x).toContain(x);
+    for (const t of [
+      '30,8 %',
+      '51,2 %',
+      '7,7 %',
+      '4,3 %',
+      '96,1 %',
+      'SCHWACHER TREFFER',
+      'Sammelaktion',
+    ])
+      expect(html, t).toContain(t);
+    expect(html).toContain('verschwinden nie');
+    // every weak company word is lower case and normalized (they are compared as whole normalized words)
+    for (const w of L.WEAK_COMPANY_WORDS) expect(w).toBe(L.normalizeName(w));
+    expect(L.CONTAINMENT_FUZZY_RATIO).toBeGreaterThanOrEqual(0.66);
   });
 });

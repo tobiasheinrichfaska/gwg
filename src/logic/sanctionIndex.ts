@@ -13,6 +13,7 @@ import {
   companyNameSimilarity,
   initialsMatch,
   isCjk,
+  isWeakMatch,
   isInitialToken,
   levenshtein,
   nameSimilarity,
@@ -42,12 +43,18 @@ import { Aborted, createSlicer, type SliceOptions, type Slicer } from './slicer.
  *      neighbours (>= 0.66) of S's words, or, from the list side, of the signature words of the list name, find every pair. The neighbours of a word are found
  *      EXACTLY: equal, or bigram count lemma for pairs with L >= 4 (edit distance k leaves >= max(n) - 2k >= 1 bigrams, n = length - 1), or a scan of the
  *      words of 3 characters or fewer. The candidates are then cut by an UPPER BOUND of both directions (unknown partners count at most 0.66).
- *  (3) CONTAINMENT: every word of the shorter name (fewer words) has an equal word or a partner >= 0.66 in the longer one. So every word of the shorter
+ *  (3) CONTAINMENT: every word of the shorter name (fewer words) has an equal word or a close partner in the longer one. Since round 35 the SCORER calls a
+ *      partner close at ratio >= `CONTAINMENT_FUZZY_RATIO` (0.8), or, with several words on the shorter side and one of them equal to a word of the longer name
+ *      (the anchor), at one edit (ratio >= 0.66 for words of 3+ letters). The generator below keeps the wider test ratio >= 0.66 on purpose: a stricter scorer needs
+ *      a SUPERSET of its pairs as candidates, and every pair the scorer accepts has ratio >= 0.66, so nothing the new rule accepts can be missed
+ *      (`tests/sanctionAlarm.test.ts` checks that against the brute force and fails when the scorer is looser than the generator, mutation-checked with 0.5). So every word of the shorter
  *      one is a neighbour: if the query is the shorter, the neighbours of its rarest word list the names; if the list name is the shorter, ALL its words
  *      are neighbours of query words, so its rarest word is (list of names by rarest word).
  *  (4) CJK: both names mostly CJK and the ratio of the words joined WITHOUT blanks >= 0.6: scan of the CJK names by length window (exact).
  * Companies: `companyNameSimilarity` is max(raw, core) with the legal-form words removed: a second index over the cores finds the core pairs.
  * Where a guarantee would not hold the case falls back to a full scan (nothing here needs it: documented in docs/data-model.html 5i).
+ * WEAK hits (round 35) are a property of a SCORED pair (`isWeakMatch`, derived, not stored): they change the rank of a hit, never the candidate set or the
+ * threshold, so the guarantee above covers them unchanged.
  * NaN (a name that cannot be compared) never gets into the index: the list reader drops such names with a count; a party with such a name is
  * reported as not comparable, never as "no hit".
  */
@@ -80,6 +87,11 @@ export interface SanctionHit {
   birth: BirthRelation;
   /** A person against a company entry (or the other way round): a hint only, it stays a hit. */
   kindMismatch: boolean;
+  /**
+   * WEAK hit (round 35): every list name of the entry that reaches the threshold does so only through one close short list word or (companies) only through
+   * generic company words. It stays a hit, must be decided and counts as open; the lists only rank it after the normal hits. Derived, not stored.
+   */
+  weak: boolean;
 }
 
 /** `ratio` with the guard of the callers (never NaN). */
@@ -880,15 +892,24 @@ export async function screenTarget(
   sl: Slicer = createSlicer(),
 ): Promise<{ hits: SanctionHit[]; scored: number; greenNotStored: number }> {
   const cands = await candidateNames(index, target, sl);
-  const best = new Map<number, { sim: number; name: number }>();
+  const best = new Map<number, { sim: number; name: number; weak: boolean }>();
   let scored = 0;
   for (const n of cands) {
     const sim = simFor(target, index.names[n] as string);
     scored++;
     if (!(sim >= POSSIBLE)) continue; // NaN cannot happen (names are usable); below the threshold is green
     const e = index.entryOf[n] as number;
+    const weak = isWeakMatch(target.kind, target.name, index.names[n] as string);
     const cur = best.get(e);
-    if (!cur || sim > cur.sim) best.set(e, { sim, name: n });
+    // an entry is weak only when EVERY name of it that reaches the threshold is weak
+    if (!cur) best.set(e, { sim, name: n, weak });
+    else {
+      cur.weak = cur.weak && weak;
+      if (sim > cur.sim) {
+        cur.sim = sim;
+        cur.name = n;
+      }
+    }
     if ((scored & 63) === 0 && sl.due()) await sl.yieldNow();
   }
   const hits: SanctionHit[] = [];
@@ -910,6 +931,7 @@ export async function screenTarget(
       cls,
       birth: birthRelation(target.birth, entry.births),
       kindMismatch: entry.kind !== 'unbekannt' && entry.kind !== target.kind,
+      weak: b.weak,
     });
   }
   return { hits, scored, greenNotStored };

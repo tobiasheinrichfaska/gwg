@@ -1,10 +1,13 @@
 import {
   CIRCA_TOLERANCE_YEARS,
   COMPANY_FORM_TOKENS,
+  CONTAINMENT_FUZZY_RATIO,
   INITIALS_SURNAME_RATIO,
   MAX_NAME_LENGTH,
   MAX_NAME_TOKENS,
   SANCTION_THRESHOLDS,
+  WEAK_COMPANY_WORDS,
+  WEAK_SINGLE_WORD_MAX_LENGTH,
 } from './config.ts';
 import type { SanctionClass } from './model.ts';
 import { isDateKey } from './time.ts';
@@ -185,30 +188,94 @@ export function isCjk(tokens: string[]): boolean {
  * classifyMatch/classifyMatchAny, which rate NaN as yellow. normalizeName itself does not truncate.
  */
 export function nameSimilarity(a: string, b: string): number {
-  if (a.length > MAX_NAME_LENGTH || b.length > MAX_NAME_LENGTH) return Number.NaN;
+  return nameSimilarityParts(a, b).value;
+}
+
+/** What `nameSimilarity` is made of (for ranking, measuring and explaining a hit): the value and which rules reach the threshold. `value` is NaN for names that cannot be compared. */
+export interface SimilarityParts {
+  value: number;
+  /** Ratio of the sorted, joined words. */
+  whole: number;
+  /** Word-by-word weighted average. */
+  token: number;
+  /** Partial-name rule: 'exact' = every word of the shorter name is equal to a word of the longer one; 'fuzzy' = some word only has a close partner. */
+  contained: 'none' | 'exact' | 'fuzzy';
+  initials: boolean;
+  cjk: boolean;
+  /** The value reaches the threshold ONLY through the partial-name rule (not whole, not wordwise, not initials, not CJK). */
+  onlyContained: boolean;
+  /** The words of the shorter name (the contained side) when `contained` is not 'none'. */
+  containedWords: string[];
+  /** The shorter name is the second argument (the list name, by the convention `(party, list name)`). */
+  containedIsB: boolean;
+  /**
+   * WEAK (round 35), by the convention `nameSimilarity(party, listName)`: the hit rests only on ONE word of the LIST name of at most
+   * `WEAK_SINGLE_WORD_MAX_LENGTH` letters that is not equal but only close to a word of the party. The value is NOT changed by this: a weak pair is still a hit.
+   */
+  weakSingleWord: boolean;
+}
+
+/** `nameSimilarity` with its parts. One implementation: `nameSimilarity` returns `.value`. Symmetric in the VALUE; `weakSingleWord` assumes `(party, list name)`. */
+export function nameSimilarityParts(a: string, b: string): SimilarityParts {
+  const none: SimilarityParts = {
+    value: Number.NaN,
+    whole: Number.NaN,
+    token: Number.NaN,
+    contained: 'none',
+    initials: false,
+    cjk: false,
+    onlyContained: false,
+    containedWords: [],
+    containedIsB: false,
+    weakSingleWord: false,
+  };
+  if (a.length > MAX_NAME_LENGTH || b.length > MAX_NAME_LENGTH) return none;
   const [ta, tb] = [tokensOf(a), tokensOf(b)];
-  if (ta.length === 0 || tb.length === 0) return Number.NaN;
-  if (ta.length > MAX_NAME_TOKENS || tb.length > MAX_NAME_TOKENS) return Number.NaN;
+  if (ta.length === 0 || tb.length === 0) return none;
+  if (ta.length > MAX_NAME_TOKENS || tb.length > MAX_NAME_TOKENS) return none;
   const whole = ratio([...ta].sort().join(' '), [...tb].sort().join(' '));
-  let best = Math.max(whole, tokenwise(ta, tb));
+  const token = tokenwise(ta, tb);
+  let best = Math.max(whole, token);
+  let contained: SimilarityParts['contained'] = 'none';
   const [short, long] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
-  const contained = (t: string) => long.includes(t);
-  const fuzzyContained = (t: string) => t.length >= 3 && long.some((u) => ratio(t, u) >= 0.66);
-  if (
-    short.length < long.length &&
-    short.join('').length >= 2 &&
-    (short.every(contained) || short.every((t) => contained(t) || fuzzyContained(t)))
-  ) {
-    best = Math.max(best, SANCTION_THRESHOLDS.possible);
+  const isContained = (t: string) => long.includes(t);
+  // A close partner: ratio >= CONTAINMENT_FUZZY_RATIO; with SEVERAL words on the contained side, one of them EQUAL to a word of the other name (the anchor),
+  // also ONE edit in a word of 3 or 4 letters ('Jan Ali' ~ 'Jon Ali Baba'; but not 'Aung Aung' ~ 'Jung Bau').
+  const anchored = short.length >= 2 && short.some(isContained);
+  const closeWord = (t: string, u: string): boolean =>
+    ratio(t, u) >= CONTAINMENT_FUZZY_RATIO - 1e-9 || (anchored && levenshtein(t, u) <= 1);
+  const fuzzyContained = (t: string) => t.length >= 3 && long.some((u) => closeWord(t, u));
+  if (short.length < long.length && short.join('').length >= 2) {
+    if (short.every(isContained)) contained = 'exact';
+    else if (short.every((t) => isContained(t) || fuzzyContained(t))) contained = 'fuzzy';
   }
-  if (best < SANCTION_THRESHOLDS.possible && initialsMatch(ta, tb))
-    best = SANCTION_THRESHOLDS.possible;
+  const viaWholeOrToken = best >= SANCTION_THRESHOLDS.possible;
+  if (contained !== 'none') best = Math.max(best, SANCTION_THRESHOLDS.possible);
+  const initials = initialsMatch(ta, tb);
+  if (best < SANCTION_THRESHOLDS.possible && initials) best = SANCTION_THRESHOLDS.possible;
   // Names without spaces (Han, kana, Hangul) have one token: the threshold does not fit, so a clearly
   // similar spelling already gets a human look.
-  if (isCjk(ta) && isCjk(tb) && ratio(ta.join(''), tb.join('')) >= 0.6) {
-    best = Math.max(best, SANCTION_THRESHOLDS.possible);
-  }
-  return best;
+  const cjk = isCjk(ta) && isCjk(tb) && ratio(ta.join(''), tb.join('')) >= 0.6;
+  if (cjk) best = Math.max(best, SANCTION_THRESHOLDS.possible);
+  const onlyContained = contained !== 'none' && !viaWholeOrToken && !initials && !cjk;
+  const containedIsB = tb.length < ta.length;
+  return {
+    value: best,
+    whole,
+    token,
+    contained,
+    initials,
+    cjk,
+    onlyContained,
+    containedWords: contained === 'none' ? [] : short,
+    containedIsB,
+    weakSingleWord:
+      onlyContained &&
+      contained === 'fuzzy' &&
+      containedIsB &&
+      short.length === 1 &&
+      (short[0] as string).length <= WEAK_SINGLE_WORD_MAX_LENGTH,
+  };
 }
 
 const COMPANY_FORMS = new Set(COMPANY_FORM_TOKENS.map(normalizeName));
@@ -221,17 +288,51 @@ const COMPANY_FORMS = new Set(COMPANY_FORM_TOKENS.map(normalizeName));
  * `classifyMatch`). Starting heuristic: dotted forms ('G.m.b.H.'), transliteration and translated names are not solved.
  */
 export function companyNameSimilarity(a: string, b: string): number {
-  const raw = nameSimilarity(a, b);
-  if (Number.isNaN(raw)) return raw;
+  return companySimilarity(a, b).value;
+}
+
+const WEAK_WORDS = new Set([...WEAK_COMPANY_WORDS.map(normalizeName), ...COMPANY_FORMS]);
+
+/** A route (raw names or cores) that only carries a WEAK hit: one close list word of at most `WEAK_SINGLE_WORD_MAX_LENGTH` letters, or a partial-name match made only of weak company words. */
+const weakRoute = (p: SimilarityParts, company: boolean): boolean =>
+  p.weakSingleWord ||
+  (company && p.onlyContained && p.containedWords.every((w) => WEAK_WORDS.has(w)));
+
+/**
+ * `companyNameSimilarity` with the WEAK flag (round 35): `weak` is true when the value reaches the threshold but EVERY route that reaches it (raw names,
+ * core names) is weak (`weakRoute`): the hit rests only on one close short list word or only on generic company words ('Immobilienverwaltung',
+ * 'Projekt', 'Energie', ...). A weak pair is still a hit (the value is unchanged), it is only ranked after the normal hits. By the convention `(party, list name)`.
+ */
+export function companySimilarity(a: string, b: string): { value: number; weak: boolean } {
+  const raw = nameSimilarityParts(a, b);
+  if (Number.isNaN(raw.value)) return { value: raw.value, weak: false };
+  let value = raw.value;
+  let strong = raw.value >= SANCTION_THRESHOLDS.possible && !weakRoute(raw, true);
   const core = (n: string) =>
     normalizeName(n)
       .split(' ')
       .filter((t) => t !== '' && !COMPANY_FORMS.has(t))
       .join(' ');
   const [ca, cb] = [core(a), core(b)];
-  if (ca === '' || cb === '') return raw;
-  const c = nameSimilarity(ca, cb);
-  return Number.isNaN(c) ? raw : Math.max(raw, c);
+  if (ca !== '' && cb !== '') {
+    const c = nameSimilarityParts(ca, cb);
+    if (!Number.isNaN(c.value)) {
+      value = Math.max(value, c.value);
+      if (c.value >= SANCTION_THRESHOLDS.possible && !weakRoute(c, true)) strong = true;
+    }
+  }
+  return { value, weak: value >= SANCTION_THRESHOLDS.possible && !strong };
+}
+
+/** Is the pair a WEAK hit (see `companySimilarity`, `SimilarityParts.weakSingleWord`)? Persons: only the single-word rule. By the convention `(party, list name)`. */
+export function isWeakMatch(
+  kind: 'person' | 'gesellschaft',
+  party: string,
+  listName: string,
+): boolean {
+  if (kind === 'gesellschaft') return companySimilarity(party, listName).weak;
+  const p = nameSimilarityParts(party, listName);
+  return p.value >= SANCTION_THRESHOLDS.possible && p.weakSingleWord;
 }
 
 const isFull = (d: PartialDate): d is string => d !== null && isDateKey(d);

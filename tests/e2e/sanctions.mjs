@@ -119,6 +119,8 @@ function bigCsv() {
     return s[0].toUpperCase() + s.slice(1);
   };
   const lines = CSV2.split('\n');
+  // round 35: one short list word that is only CLOSE to a word of a party ('Zorra' ~ 'Zora'): a WEAK hit
+  lines.push('W1;person;Zorra;;;;');
   for (let i = 0; i < 20000; i++)
     lines.push(
       `B${i};${rnd() < 0.5 ? 'person' : 'gesellschaft'};${word()} ${word()};${rnd() < 0.2 ? `${word()} ${word()}` : ''};${rnd() < 0.5 ? 1940 + Math.floor(rnd() * 60) : ''};;`,
@@ -584,6 +586,42 @@ try {
     `longest ${Math.max(0, ...long.list)} ms, ${long.list.length} tasks of 50 ms or more: ${long.list.join(',')}`,
   );
   await shot(page, 'sanctions-big-run-360');
+  // round 35: the weak hit is a card of its own, ranked behind the normal ones, filterable, and still open
+  const weakCard = page.locator('[data-testid="hit-card"][data-entry="W1"]');
+  await weakCard.first().waitFor({ timeout: 10000 });
+  const order = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="hit-card"]')].map((c) => [
+      c.getAttribute('data-entry'),
+      c.getAttribute('data-weak'),
+      c.getAttribute('data-status'),
+    ]),
+  );
+  const firstWeak = order.findIndex((o) => o[1] === 'ja');
+  check(
+    'a weak hit (Zorra ~ Zora) is shown with its badge, is open, and stands behind every normal hit',
+    firstWeak >= 0 &&
+      order[firstWeak][0] === 'W1' &&
+      order[firstWeak][2] === 'offen' &&
+      order.slice(firstWeak).every((o) => o[1] === 'ja' || o[2] !== 'offen') &&
+      (await weakCard.first().getByTestId('hit-weak').count()) === 1 &&
+      /SCHWACHER TREFFER/.test(await weakCard.first().innerText()),
+    JSON.stringify(order).slice(0, 200),
+  );
+  await page.getByTestId('hits-filter').selectOption('schwach');
+  await page.waitForTimeout(300);
+  const weakOnly = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="hit-card"]')].map((c) =>
+      c.getAttribute('data-weak'),
+    ),
+  );
+  check(
+    'the filter "Schwache Treffer" shows only weak hits, and the count line names them',
+    weakOnly.length >= 1 &&
+      weakOnly.every((w) => w === 'ja') &&
+      /schwach(er|e) Treffer/.test(await text(page, 'hits-count')),
+    `${weakOnly.length} cards; ${await text(page, 'hits-count')}`,
+  );
+  await page.getByTestId('hits-filter').selectOption('offen');
 
   // ---- 7. targets page, info page and tasks with the clock moved
   await gotoPage(page, 'Klären', 'Prüfziele');

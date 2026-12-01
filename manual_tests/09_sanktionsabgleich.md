@@ -69,3 +69,15 @@ Beim Lesen der 26-MB-Datei wurden im Test etwa 340 MB Heap gemessen (Lesen und A
 **Schritte:** Sicherung schreiben (siehe MT-24), Anwendung mit leerem Profil neu öffnen, Sicherung einspielen, „Prüfung › Sanktionsliste“ öffnen.
 
 **Erwartet:** Die Entscheidungen sind wieder da, die Liste selbst NICHT: die Seite sagt „Es ist keine Sanktionsliste gespeichert: bitte neu laden“ (nicht „beschädigt“), die Frische zeigt „Liste fehlt“ statt „geprüft am …“, es gibt keine Zusage „Keine Treffer“, und die Aufgabe „Sanktionsabgleich fällig“ steht auf der Aufgabenseite. Nach dem Laden derselben Datei zählen frühere Prüfungen wieder.
+
+## MT-30: Trefferquote mit echten Mandantennamen (Runde 35, Alarmflut)
+
+Gemessen wurde die Quote nur mit ERFUNDENEN Namen (Messskript `npm run measure-alarm -- <Listendatei>`). Ob sie für den Bestand der Kanzlei stimmt, kann nur ein Mensch mit echten Namen prüfen.
+
+**Schritte:** Die echte EU-Liste laden und speichern. Mit etwa 100 echten Mandantennamen (Personen und Gesellschaften gemischt) den Abgleich laufen lassen. Die Namen kommen aus dem Echtbestand und werden NICHT in Berichte, Tickets oder das Repository kopiert. „Prüfung › Abgleich“: Anzeige „Offene Treffer“, danach „Schwache Treffer“ durchsehen.
+
+**Erwartet:**
+
+- Weniger als etwa jeder zehnte Beteiligte hat überhaupt einen gelben Treffer; normale (nicht schwache) gelbe Treffer sind selten (gemessen mit erfundenen Namen: Personen 2,5 %, Gesellschaften 1,1 %). Notieren Sie die Zahl „Beteiligte mit Treffer“ und „davon nur schwach“ für Ihre 100 Namen: liegt sie deutlich höher, **melden** (Beispielpaare ohne Klarnamen beschreiben).
+- Schwache Treffer tragen das Etikett „SCHWACHER TREFFER“ mit Erklärung, stehen hinter den normalen und sind OFFEN: solange einer offen ist, gibt es keine Zusage „Keine Treffer“. Die Anzeige „Schwache Treffer“ zeigt nur sie.
+- Gegenprobe (Pflicht): zwei Namen tippen, die ein Mensch als Treffer erkennen muss (ein Tippfehler im Nachnamen einer bekannten Listenperson mit Vor- und Nachname, ein halber Name), in der Probe: beide erscheinen als Treffer. Bekannte Grenze: ein Tippfehler in einem sehr kurzen Listenwort (bis vier Buchstaben, z. B. Kürzel) innerhalb eines längeren Beteiligten-Namens wird nicht mehr gefunden.

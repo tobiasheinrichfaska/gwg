@@ -2276,9 +2276,17 @@ export const CHECK_UI = {
     offen: 'Offene Treffer',
     rot: 'Rot',
     gelb: 'Gelb',
+    schwach: 'Schwache Treffer',
     entschieden: 'Entschiedene',
     alle: 'Alle',
   } as Record<string, string>,
+  weakBadge: 'SCHWACHER TREFFER',
+  weakExplain:
+    'Schwacher Treffer: er beruht nur auf einem einzigen kurzen Listenwort, das dem Namen des Beteiligten bloß ähnlich ist (kein gleiches Wort), oder bei einer Gesellschaft nur auf allgemeinen Firmenwörtern wie Holding, Projekt oder Energie. Es bleibt ein Treffer: er ist offen, bis er entschieden ist, und zählt für „Keine Treffer“ mit. Er steht nur hinter den normalen Treffern.',
+  weakCount: (n: number) =>
+    n === 0
+      ? ''
+      : `Davon ${n} ${n === 1 ? 'schwacher Treffer' : 'schwache Treffer'} (stehen hinter den normalen; Anzeige „Schwache Treffer“ zeigt nur sie).`,
   searchLabel: 'Suche (Name oder Kennung)',
   count: (shown: number, total: number) =>
     shown === total
