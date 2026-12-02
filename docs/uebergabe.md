@@ -1,79 +1,72 @@
-# Übergabe (Stand 2026-11-29)
+# Übergabe (Stand 2026-12-02)
 
-Für einen neuen Chat: zuerst `CLAUDE.md` lesen, dann diese Datei. Die Originalvorgaben (KI-Chatverlauf) und die
-rechtliche Prüfliste liegen im privaten Begleitrepo `gwg-privat` unter `docs/privat/` (lokal in diesem Checkout nur, wenn
-dorthin kopiert).
+Für einen neuen Chat: zuerst `CLAUDE.md` lesen (Abschnitt „Known Limitations“, jede Runde hat dort einen Punkt),
+dann diese Datei. Die Originalvorgaben (KI-Chatverlauf) und die rechtliche Prüfliste liegen im privaten Begleitrepo
+`gwg-privat` unter `docs/privat/` (`vorgaben.md`, `rechtspruefung.md`, `datev-umgebung.md`).
 
 ## Was es ist
 
-Hilfsmittel für die GwG-Pflichten einer Steuerberatungskanzlei, eine offline HTML-Datei (React/Vite singlefile).
-Stufe 1: **nur Listen und Fristen**, keine Schreiben/PDF. Rein lokal: **kein `device-sync`**; Speicher
-`local-vault` (verschlüsselt, Sicherungen/Exporte nicht); Navigation `rad-navi`.
+Hilfsmittel für die GwG-Pflichten einer Steuerberatungskanzlei, eine offline HTML-Datei (React 19/Vite singlefile,
+TypeScript). Stufe 1: **nur Listen und Fristen**, keine Schreiben/PDF. Rein lokal: **kein `device-sync`**, kein
+Netz (die Sanktionsliste lädt der Mensch als Datei). Speicher `local-vault` (verschlüsselt; Sicherungen, Archive und
+Exporte nicht, Entscheidung Tobias), Navigation `rad-navi`. Das Tool entscheidet nichts rechtlich: es verfolgt,
+erinnert und dokumentiert, ein Mensch zeichnet ab. Alle Zahlen in `src/logic/config.ts` sind **Startvorschläge,
+kein Gesetz**.
 
-## Was steht (Commit-Stand: siehe `git log`)
+## Stand
 
-- Logikschicht `src/logic/` (UI-frei; Testanzahl: `npm test`):
-  Rechtsform → Prüftyp A/B/C und `registerLookup`, Risikoklasse (PEP immer hoch), rollierender Prüftermin
-  (`addMonths` begrenzt Monatsenden), Mahnleiter 14/28/42 Tage, Löschfälligkeit (1. Januar des
-  Beendigungsjahres + 6), fünf Ausnahmelisten des Jahresaudits (unklassifiziert, unidentifiziert, hängend, überfällig und `invalid` für Mandate, die `checkMandate` nicht besteht; fail-closed), Sanktions-Ampel.
-  Die Logik wurde in den Audit-Runden 1-6 gehärtet (u. a. Sanktions-Normalisierung, Fehlerfälle, ungültige Gruppenkonfiguration).
-  Stand Runde 6: `auditExceptions` meldet Zukunftsdaten und nicht berechenbare Prüftermine als `invalid`; `nameSimilarity`-NaN-Vertrag dokumentiert und getestet.
-- Alle Zahlen und Tabellen als Daten in `src/logic/config.ts`. **Startvorschlag, kein Gesetz.**
-- `docs/data-model.html` (Test `tests/docs.test.ts` bindet Fehlercodes und Zahlen an den Code),
-  `FEATURES_REQUIRED.md`, `manual_tests/`, `CLAUDE.md`, Workspace-Eintrag in beiden `CLAUDE.md`.
-- UI ist nur ein Platzhalter; `rad-navi` und `local-vault` sind **noch nicht eingebunden** (`rad-navi` steht
-  in `package.json`; `local-vault` fehlt noch dort).
-- Beide Repos haben einen GitHub-Remote (`origin`). Pushes auf den Arbeitsbranch und PRs sind der normale Weg; das
-  Hauptrepo ist öffentlich, daher weiter keine echten Mandantendaten.
-
-## Entscheidungen (Tobias, 2026-11-23)
-
-1. **Datenquelle:** _Seit 2026-11-27 abgelöst: die Daten kommen über den Worker aus DATEVconnect, CSV bleibt
-   Rückfall — siehe [`uebergabe-datev.md`](uebergabe-datev.md) und [`datev-stammdaten.md`](datev-stammdaten.md)._
-   Bisher: CSV-Export aus DATEV; die Spalten werden mit dem echten Spaltenkopf (ohne Daten) festgelegt.
-   Vorschlag: Tabelle _Mandanten_ (Mandantennummer, Name/Firma, Rechtsform, aktiv, Identifizierungsstatus, Datum
-   letzte Identifizierung, Mandatsende, optional Rundschreibenschlüssel) und Tabelle _Personen_ (Mandantennummer,
-   Rolle, Name, Vorname, Geburtsdatum auch teilweise, optional Geburtsort/Staatsangehörigkeit). Risikogruppe und
-   PEP führt das Programm selbst. Trennzeichen, Kodierung und Datumsformat des Exports sind noch offen.
-2. **Speicher:** `local-vault` (verschlüsselt), wenn möglich. Nur aktive Sicherungen/Exporte verschlüsselt das Tool
-   nicht; das ist Aufgabe des nachgelagerten Prozesses (Ablage/Backup).
-3. **Stufe 1:** nur Listen und Fristen.
-4. **Sanktionsliste:** tagesaktuell, möglichst direkt durch das Programm. Die EU-Datei (26 MB, Stand im Dateinamen
-   und `Last-Modified`) hat **keinen CORS-Header**; ein direkter Abruf aus dem Browser scheitert. Geplant: ein
-   **Relay**. Fallback ohne Relay: Datei laden und einlesen, Alter anzeigen und bei veraltetem Stand warnen.
-5. **Nicht eingetragene GbR:** Typ C (Vertreter und wirtschaftlich Berechtigte identifizieren), aber **ohne
-   Registerabruf**. Bei der Kammer bestätigen lassen (Prüfliste Nr. 11).
+- Branch `ccr-70eea3a2-l97nk9` (PR #3 in `gwg`, PR #2 in `gwg-privat`), letzter Commit siehe `git log`; CI grün.
+- Gebaut sind alle Seiten (Runden 24-36): Mandanten (Liste, Import), Pflege (Aufgaben, Jahresaudit, Risikogruppen),
+  Klären (Beziehungen, Rechtsformen, Offene Fälle, Prüfziele), Prüfung (Sanktionsliste, Abgleich), System
+  (Sicherung, Protokoll), dazu Tresor-Gate, ein Tab pro App, Sperre.
+- Sanktionsabgleich (Runden 34-36): EU-Liste (FSF-XML) gegen die echte Liste vom 2026-11-27 gelesen (6303 Einträge,
+  ohne Ablehnung); Index mit Garantie gegen den Vollvergleich; „Keine Treffer“ nur, solange es jetzt stimmt
+  (`claimOutcome`). **Alarm-Flut eingedämmt (2026-12-01):** Personen mit Treffer 30,8 % → 7,7 %, Firmen 51,2 % → 4,3 %,
+  Wiedererkennung gestörter echter Namen 98,2 % → 96,1 % (gemessen mit erfundenen Beteiligten gegen die echte
+  Liste; Regeln und benannte Verluste: CLAUDE.md Runde 35, `docs/data-model.html` 5i). Schwache Treffer sind eine
+  eigene Rangstufe, nie still weg.
+- **Beendete Mandate (Entscheidung Tobias 2026-12-01):** Beteiligte, die nur an beendeten Mandaten hängen, werden
+  nicht mehr geprüft, bleiben aber gelistet („Mandat beendet, nach Kanzlei-Regel nicht geprüft“);
+  `SCREEN_ENDED_MANDATES` in `config.ts` kehrt es um (Runde 36). Offene Treffer halten den Beteiligten im Abgleich.
+- **Stille Gesellschaft** ist bestätigt (Typ C, ohne Registerabruf).
+- Test-Kette vor jedem Commit: Typecheck, Lint, Format, Build, Vitest unter Node 22 UND 24 (CI nutzt 24), alle
+  `tests/e2e/*.mjs` (Chromium, Playwright), keine verbotenen Dateitypen. Stand: 1127 Tests, 8 Browser-Dateien grün.
 
 ## Offen, in dieser Reihenfolge
 
-1. **Relay entscheiden** (Tobias): das Zeitserver-Relay im Repo `Zeitstempel` passt **nicht** (nur Hashes,
-   512 Byte rein, 64 KB raus, bewusst „kein offener Proxy“, nicht ausgerollt); das vorhandene Nachrichten-Relay
-   der Geräte ebenfalls nicht. Wege: **A** neues kleines Abruf-Relay nach dem Muster des Zeitserver-Relays;
-   **B** bunny Pull Zone mit der EU-Adresse als Ursprung und CORS-Header (Test ca. 30 Minuten, kein Code);
-   **C** zweite Route im Zeitserver-Relay (verwässert dessen Prinzip). Empfehlung: A, vorher B ausprobieren.
-   Ort: neues öffentliches Repo oder Modul im Zeitstempel-Repo.
-2. **Schutzmaßnahmen des Relays** (Missbrauch ist ein Kosten-/Überlastrisiko, kein Datenrisiko; Antwort ist
-   öffentlich, Mandantendaten gehen nie hindurch): feste Allowlist als Daten, nur HTTPS, keine Weiterleitungen,
-   keine Abfragezeichenfolge, Cache mit Mindestabstand 1 Stunde zur EU, Limit je Aufrufer und gesamt,
-   Obergrenze der Antwortgröße, CORS nur für die App-Herkunft, kein Protokoll von Anfragen (nur Zähler),
-   Kostenobergrenze beim Hoster. Die Zähler des Zeitserver-Relays sind nur global (bekannte Grenze).
-3. **DATEV-Import über den Worker** nach [`uebergabe-datev.md`](uebergabe-datev.md) bauen (Logik + Testdouble mit
-   erfundenen Daten; der Worker selbst entsteht im Projekt `datev-worker`). Rückfall: Spaltenkopf des DATEV-Exports
-   von Tobias holen, dann den CSV-Import bauen (strenger Leser, nicht erkannte
-   Zeilen mit Grund anzeigen, nichts still verwerfen).
-4. **Bildschirme** mit `rad-navi`: Mandantenliste, Aufgaben (fällig, mahnen, eskalieren), später
-   Jahresaudit-Assistent 1.–30. November mit Stichtags-Export. Tresor (`local-vault`) und Sicherungsdatei.
-5. **Sanktionsabgleich im Programm:** 26-MB-XML in einen kompakten Index (Name, Alias, Geburtsdaten) umwandeln und
-   im Tresor halten; Treffer-Klärungsmaske (nebeneinander, Ausschlussgründe, Pflichtbegründung).
-6. **Rechtliche Prüfliste abarbeiten** (`gwg-privat/docs/privat/rechtspruefung.md`, 16 Punkte) vor dem
-   Scharfschalten jeder Regel.
+1. **`local-vault` hat nur den Tag `v0.1.0` auf dem ersten Commit `42066f7`** (2026-11-21, ohne Blöcke, `close()`,
+   `sweepBlobs()` u. a.). gwg hängt an Commit `68dc586201b5f184fbc4f6609c72914b3f24da13` (`package.json`). Ein neuer
+   Tag auf `68dc586` (Vorschlag `v0.1.1`; `package.json` dort sagt noch 0.1.0) konnte aus der Cloud-Sitzung nicht
+   gesetzt werden (Proxy: 403 bei Push und API). Tobias setzt ihn selbst:
+   `git tag -a v0.1.1 68dc586 -m "..." && git push origin v0.1.1`, danach den Pin in `package.json` und
+   `package-lock.json` auf den Tag stellen, `npm ci`, ganze Test-Kette, CLAUDE.md-Punkt „Dependency pinned to a COMMIT“ anpassen.
+2. **Handprüfung der echten Trefferquote** (`manual_tests/09`, MT-30): etwa 100 echte Mandantennamen gegen die
+   echte Liste. Alle Quoten oben stammen von erfundenen Namen. Schwellen 0,85 / 0,9 / 0,8, 6 Buchstaben und die
+   Firmenwortliste (`WEAK_COMPANY_WORDS`) sind Startvorschläge.
+3. **Echtes DATEV-Exportformat und Worker** (`uebergabe-datev.md`): Spaltenkopf des Exports, Worker-Schema (neun
+   Annahmen a-h in CLAUDE.md), **Richtung der Beziehungen** (angenommen: `from` hält die Rolle an `to`), kein
+   Abruf-Layer gebaut, CSV ist der Weg. Relay-Frage (CORS/Zeitserver-Relay) ungeklärt.
+4. **Rechtliche Prüfliste** (`gwg-privat/docs/privat/rechtspruefung.md`): Punkt 17 (Transparenzregister) am Wortlaut
+   von § 20 Abs. 1 Satz 1 und § 21 Abs. 2 GwG gelesen (einfache Lesart, keine Rechtsberatung: nicht eingetragene
+   GbR und nicht rechtsfähiger Verein nicht genannt, eGbR ja); offen: § 21 Abs. 2 Nr. 2, Frage e.V., § 20a,
+   Bestätigung durch Tobias/Kammer. Übrige Punkte vor dem Scharfschalten jeder Regel; bestätigt ist bisher nur Nr. 7
+   (Aufbewahrung).
+5. **Handtests auf Geräten** (nur dort prüfbar): `manual_tests/02`-`09` (Telefon, Wischgesten, Screenreader,
+   zweiter Tab, Safari, Firefox; Browsertests laufen nur in Chromium headless).
+6. **Bekannte Lücken, bewusst offen:** Übersetzung zwischen Schriften und Firmennamen in anderer Sprache beim
+   Abgleich; Kürzel bis 4 Buchstaben mit Tippfehler und Zusatzwörtern werden nicht mehr gefunden (Runde 35);
+   Richtung-unklar-Beziehungen lassen sich nur in der Quelle korrigieren; kein „Mandat aus gwg entfernen“ nach
+   der Löschfrist-Notiz; Prüfziele-Datei ohne Leser und Prüfsumme.
 
-## Regeln für diese Arbeit
+## Regeln für diese Arbeit (Tobias)
 
-- Öffentliches Repo: keine echten Mandantendaten, keine Namen privater Projekte (auch nicht in Commit-Texten).
-  `.gitignore` sperrt `*.gwg.json`, `*.pdf`, `*.xml`, `*.csv`, `*.xlsx`.
-- Rechtsbehauptungen aus den Vorgaben sind ungeprüft; Zahlen nie als gesetzliche Pflicht darstellen.
-- Verdachtsmeldungen: ein lokales Programm kann keinen Geheimbereich erzwingen; höchstens ein Verweis, Inhalte
-  außerhalb des Programms.
-- Vor jedem Weitermachen den ganzen Satz laufen lassen: `npm run typecheck`, `npm run lint`,
-  `npm run format:check`, `npm test`, `npm run build`, und das Ergebnis lesen (nie Zahlen übernehmen).
+- Aktueller Stand zuerst: vorher alles committen. Kleine Agenten, kleine Aufgaben, schlanker Hauptchat.
+  Rückfragen erst nach drei Runden, dann fragt der Assistent, ob die nächsten drei starten sollen. Jeder Chat
+  arbeitet nur an einem Repo (plus Begleitrepo).
+- Öffentliches Repo: keine echten Mandantendaten, keine Namen privater Projekte (auch nicht in Commit-Texten, Tests,
+  Dokus). `.gitignore` sperrt `*.gwg.json`, `*.pdf`, `*.xml`, `*.csv`, `*.xlsx`; die echte EU-Liste kommt nie ins
+  Repo (nur Argument des Mess-Skripts `npm run measure-alarm -- <Datei>`).
+- Nichts committen, bevor die ganze Kette grün ist; CI über Check-Runs lesen (`gh api repos/{owner}/{repo}/commits/{sha}/check-runs`).
+- Rechtsbehauptungen aus den Vorgaben sind ungeprüft; Zahlen nie als gesetzliche Pflicht darstellen; Verdachtsmeldungen
+  gehören nicht ins Tool (höchstens ein Verweis).
+- Nichts veröffentlichen oder taggen, was Tobias nicht freigegeben hat (gilt für `local-vault` und `rad-navi`).
