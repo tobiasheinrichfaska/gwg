@@ -78,7 +78,7 @@
       <tr><th>Feld</th><th>Typ</th><th>Pflicht</th><th>Bedeutung</th></tr>
       <tr><td>key</td><td>Text</td><td>ja</td><td>Schlüssel</td></tr>
       <tr><td>label</td><td>Text</td><td>ja</td><td>Anzeigename</td></tr>
-      <tr><td>registerLookup</td><td>Wahrheitswert</td><td>ja</td><td>Registerabruf gehört zur Prüfung; die nicht eingetragene GbR, der nicht eingetragene Verein und die Stille Gesellschaft (Vorschlag, Bestätigung durch Tobias offen) sind Typ C, haben aber keinen Registerabruf (Annahme, mit der Kammer zu bestätigen)</td></tr>
+      <tr><td>registerLookup</td><td>Wahrheitswert</td><td>ja</td><td>Registerabruf gehört zur Prüfung; die nicht eingetragene GbR, der nicht eingetragene Verein und die Stille Gesellschaft (von Tobias am 2026-12-01 bestätigt) sind Typ C, haben aber keinen Registerabruf (Annahme, mit der Kammer zu bestätigen)</td></tr>
       <tr><td>checkType</td><td>A | B | C</td><td>ja</td><td>A natürliche Person / nicht eingetragenes Einzelunternehmen; B eingetragener Kaufmann; C Gesellschaften, Vereine, Stiftungen</td></tr>
     </table>
 
@@ -669,16 +669,17 @@
     <p>
       <b>Datei der Prüfziele</b> (<code>gwg-pruefziele-&lt;Datum&gt;.gwg.json</code>, <code>*.gwg.json</code> ist in <code>.gitignore</code> gesperrt): JSON ohne Prüfsumme, UNVERSCHLÜSSELT (Hinweis <code>notice</code> in der Datei und auf der Seite; sie enthält Namen, Geburtsdaten
       und Mandantennummern, ihr Schutz ist Aufgabe des nachgelagerten Prozesses). Felder: <code>format</code> = <code>gwg-screening-targets</code>, <code>version</code> 1, <code>createdOn</code>, <code>notice</code>, <code>basedOnGeneration</code>, <code>relationsImportedOn</code>,
-      <code>counts</code> (<code>targets</code>, <code>confirmed</code>, <code>provisional</code>, <code>notInImport</code>, <code>notScreened</code>, <code>onlyIgnored</code>),
+      <code>counts</code> (<code>targets</code>, <code>confirmed</code>, <code>provisional</code>, <code>notInImport</code>, <code>notScreened</code>, seit Runde 36 <code>endedNotScreened</code>, <code>onlyIgnored</code>),
       <code>targets</code> (je Eintrag <code>name</code>, <code>kind</code> person | gesellschaft, <code>birth</code> (nur Personen), <code>status</code> bestaetigt | vorlaeufig, <code>openReasons</code>, <code>mandates</code> (höchstens 20), <code>mandateCount</code>, <code>isMandate</code>, seit Runde 32 <code>notInImportSince</code>, <code>mandateWithoutRelationData</code>, <code>onlyEndedMandates</code>),
+      <code>endedNotScreened</code> (Runde 36: <code>name</code>, <code>kind</code>, <code>birth</code>, <code>reason</code> = <code>mandat-beendet</code>, <code>mandates</code>, <code>mandateCount</code>: Beteiligte, die nur an beendeten Mandaten hängen und nach der Kanzlei-Regel nicht geprüft werden),
       <code>notScreened</code> (<code>name</code>, <code>reason</code> keine-identitaet | zeile-abgelehnt, <code>source</code>, <code>line</code>, <code>rowReason</code>), <code>onlyIgnored</code> (<code>name</code>, <code>kind</code>, <code>birth</code>: Beteiligte, die nicht mehr geprüft werden, weil alle ihre Beziehungen als nicht relevant entschieden sind).
       Interne Schlüssel stehen nicht in der Datei. Der Sanktionsabgleich selbst ist nicht gebaut; die Datei ist seine Vorbereitung. Die Prüfsumme fehlt bewusst (kein Leser vorhanden); sie wird mit dem Leser nachgezogen.
     </p>
     <p>
-      Bildschirme: „Klären › Rechtsformen“ (<code>FormsPage.tsx</code>, <code>viewmodel/formsList.ts</code>, <code>formsFlow.ts</code>): alle eingebauten und eigenen Formen mit Prüfart, Registerabruf, Zahl der Mandate und Schreibweisen (die Stille Gesellschaft ist als „Vorschlag, Bestätigung durch die Kanzlei offen“ gekennzeichnet),
+      Bildschirme: „Klären › Rechtsformen“ (<code>FormsPage.tsx</code>, <code>viewmodel/formsList.ts</code>, <code>formsFlow.ts</code>): alle eingebauten und eigenen Formen mit Prüfart, Registerabruf, Zahl der Mandate und Schreibweisen (die Einordnung der Stillen Gesellschaft ist seit 2026-12-01 bestätigt, keine Kennzeichnung mehr),
       Fragen aus dem letzten gespeicherten Import (<code>clarification.legalFormQuestions</code>; seit Runde 32 mit oder ohne Personen-Datei), die wartenden Mandate, danach der Hinweis, dass abgelehnte Zeilen erst nach einem neuen Import aufgenommen werden; bei einer Änderung der Prüfpflichten einer Form zusätzlich <code>affectedParties</code> und <code>affectedPending</code> (Abschnitt 5g).
       „Klären › Offene Fälle“ (<code>IssuesPage.tsx</code>, <code>issueList.ts</code>, <code>issueFlow.ts</code>): <code>state.issues</code> mit Erklärung und Vorschlag je Art, Filter, Suche, Seiten, Sprung ins Mandat, „als erledigt vermerken“.
-      „Klären › Prüfziele“ (<code>TargetsPage.tsx</code>, <code>targetList.ts</code>): Zähler und Listen bestätigt / vorläufig / nicht geprüft / nur ignoriert, seitenweise, Export. „Klären › Beziehungen“ hat seit Runde 31 den Bereich „Regeln“ mit „Regel entfernen“.
+      „Klären › Prüfziele“ (<code>TargetsPage.tsx</code>, <code>targetList.ts</code>): Zähler und Listen bestätigt / vorläufig / nicht geprüft / „Nicht mehr geprüft“ (nur ignoriert oder Mandat beendet), seitenweise, Export. „Klären › Beziehungen“ hat seit Runde 31 den Bereich „Regeln“ mit „Regel entfernen“.
     </p>
 
     <h2>5g Wegfallende Beteiligte, Prüfziele aus dem Mandatsbestand, Fragen ohne Personen-Datei (Runde 32)</h2>
@@ -697,9 +698,8 @@
       <b>(2) Jedes gespeicherte Mandat ist Prüfziel</b> (<code>clarify</code> mit der Option <code>mandates</code>, von <code>clarifyState</code> immer gesetzt): auch ein Mandat, das der Snapshot nicht kennt (Import nur mit Mandanten-Datei),
       wird als Beteiligter <code>mandat:&lt;Nr&gt;</code> geprüft (Gesellschaft, außer bei personenähnlicher Rechtsform; dieselbe Vereinfachung wie im Import), Status <code>bestaetigt</code>,
       <code>Clarification.extras.noRelationData</code> = „Mandat ohne Beziehungsdaten“ (seine Gesellschafter und Vertreter fehlen bis zum Import mit Personen-Datei). Ohne Snapshot, aber mit Mandaten, rechnet
-      <code>effectiveSnapshot</code> mit einem leeren. <b>Entscheidung (Vorschlag, im Test festgehalten):</b> Beteiligte inaktiver/beendeter Mandate werden WEITER geprüft und gekennzeichnet („Mandat beendet“,
-      <code>extras.endedMandates</code>, in der Datei <code>onlyEndedMandates</code>, wenn ALLE ihre Mandate beendet sind): im Zweifel zu viel prüfen, nie zu wenig; die Kanzlei kann sie über „nicht relevant“ oder
-      eine Bestätigung herausnehmen.
+      <code>effectiveSnapshot</code> mit einem leeren. <b>Beteiligte beendeter Mandate:</b> in Runde 32 blieben sie geprüft („Mandat beendet“, <code>extras.endedMandates</code>, in der Datei <code>onlyEndedMandates</code>); <b>seit Runde 36 (Entscheidung Tobias 2026-12-01) werden
+      Beteiligte, die NUR an beendeten Mandaten hängen, nicht mehr geprüft</b> (siehe 5j).
     </p>
     <p>
       <b>(3) Import ohne Personen-Datei</b> (<code>planMandatesUpdate</code>, Eintrag <code>relations-updated</code>): Beziehungen und ihre Beteiligten bleiben, aktualisiert werden <code>legalFormQuestions</code>,
@@ -917,6 +917,27 @@
     <p class="note">
       Grenzen: Name-Matching bleibt eine Heuristik (Schwellen 0,85 / 0,9 sind ein Startvorschlag, Aliase und Transliteration sind ungelöst: kyrillische und arabische Namen vergleichen nur, wie geschrieben); das EU-Format wurde am 2026-11-30 gegen die echte Liste gelesen (ohne Ablehnung), aber nicht rechtlich abgenommen; keine Netzabfrage; ein Abbruch oder ein Neuladen lässt die Trefferkarten verschwinden (Zähler und Klärungen bleiben); Beteiligte ohne Identität
       (abgelehnte Zeilen) kann der Abgleich nicht prüfen und nennt sie. Ein Aliasname über 200 Zeichen oder mit mehr als 20 Wörtern fehlt im Abgleich (gezählt, <code>droppedNames</code>), denn sein Vergleich wäre NaN und würde jeden Beteiligten gelb machen.
+    </p>
+
+    <h2>5j Beteiligte beendeter Mandate (Runde 36, Entscheidung Tobias 2026-12-01)</h2>
+    <p>
+      <b>Regel der Kanzlei, kein Gesetz:</b> Konstante <code>SCREEN_ENDED_MANDATES</code> in <code>config.ts</code> (Startvorschlag <code>false</code>; <code>true</code> stellt das Verhalten von Runde 32 wieder her: alles bleibt geprüft, gekennzeichnet „Mandat beendet“).
+      Mit <code>false</code> werden Beteiligte, die NUR an beendeten (inaktiven) Mandaten hängen, nicht auf Sanktionslisten geprüft. „Nur an beendeten Mandaten“ = dieselbe Herkunftslogik wie <code>onlyEndedMandates</code>
+      (<code>originLookup</code>: alle Mandate, an denen der Beteiligte über beliebige Beziehungsketten hängt, sind gespeichert und inaktiv; ein Beteiligter ohne Mandat zählt nicht dazu). Das Mandat selbst als Beteiligter gehört dazu.
+    </p>
+    <p>
+      <b>Nie still:</b> <code>clarify</code> liefert diese Beteiligten in <code>screening.endedSkipped</code> (<code>NotScreened</code> mit Grund <code>mandat-beendet</code> und Identität); sie stehen NICHT in <code>screening.notScreened</code> (das ist
+      „nicht prüfbar“), nicht in <code>onlyIgnored</code> und nicht in <code>screening.targets</code>. Sichtbar: „Klären › Prüfziele“, Liste „Nicht mehr geprüft“ mit dem Satz „Mandat beendet, nach Kanzlei-Regel nicht geprüft“;
+      Prüfziele-Datei: <code>endedNotScreened</code> und <code>counts.endedNotScreened</code>; <code>sanctionTargetsOf</code>: <code>endedNotScreened</code> (getrennt von <code>notScreened</code>); Seite „Prüfung › Abgleich“:
+      „N Beteiligte beendeter Mandate nicht geprüft“. Es wird nichts Neues gespeichert (Zustand, Sicherung und Protokoll unverändert): alles ergibt sich aus <code>mandates[].active</code> und den gespeicherten Beziehungen; ein
+      wieder aktives Mandat macht seine Beteiligten beim nächsten Rechnen von selbst wieder zu Prüfzielen (neu für den Lauf, wenn ihr Fingerabdruck nicht im letzten Lauf steht: dann „neu oder geändert“, „Sanktionsabgleich fällig“).
+    </p>
+    <p>
+      <b>Abgleich:</b> <code>claimOutcome</code>, <code>sanctionStatus</code>, <code>sanctionDue</code> und der Laufvermerk (<code>SanctionRun.notScreened</code>) sehen nur die Prüfziele; ein ausgeschlossener Beteiligter zählt nicht als „nicht geprüft“.
+      „Keine Treffer“ bleibt möglich und nennt die Zahl der nicht geprüften Beteiligten beendeter Mandate. Die Zahlen des Jahresaudits kommen aus dem gespeicherten Stand (offene, zurückgestellte, bestätigte Treffer) und ändern sich nicht.
+      <b>Offene Treffer beim Statuswechsel (einfachste sichere Lösung):</b> ein Beteiligter mit einem UNENTSCHIEDENEN gespeicherten Treffer des letzten Laufs (offen, „veraltet“, zurückgestellt; <code>undecidedHitParties</code>) bleibt Prüfziel
+      (<code>Clarification.extras.endedKept</code>), bis der Treffer entschieden ist (Falschtreffer oder bestätigt): so bleibt er auf der Trefferkarte entscheidbar und verschwindet nicht still aus den offenen Zählern. Hat der letzte Lauf seine
+      Trefferschlüssel nicht gespeichert (zu viele Treffer, <code>hits</code> = null), wird niemand ausgeschlossen. Alle Zahlen und die Regel sind eine Regel der Kanzlei, kein Gesetz.
     </p>
 
     <h2>6 Werkseinstellungen</h2>

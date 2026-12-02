@@ -1432,9 +1432,6 @@ export const FORMS_UI = {
       : `${shown} von ${total} Rechtsformen`,
   builtin: 'eingebaut',
   own: 'eigene Form',
-  proposal: 'Vorschlag, Bestätigung durch die Kanzlei offen',
-  proposalNote:
-    'Diese eingebaute Einordnung ist ein Vorschlag; die Bestätigung durch die Kanzlei steht noch aus.',
   mandates: (n: number) => `${n} ${n === 1 ? 'Mandat' : 'Mandate'}`,
   spellings: 'Schreibweisen',
   moreSpellings: (n: number) => `… und ${n} weitere`,
@@ -1677,7 +1674,10 @@ export const TARGETS_UI = {
   noRelationNote:
     'Mandat ohne Beziehungsdaten: wird als Mandant geprüft; Gesellschafter und Vertreter fehlen bis zum Import mit Personen-Datei.',
   endedNote:
-    'Mandat beendet: wird weiter geprüft (Vorschlag der Kanzlei-Regel: im Zweifel zu viel prüfen, nie zu wenig).',
+    'Mandat beendet: wird weiter geprüft (Kanzlei-Regel; hier wegen eines offenen Treffers oder weil die Regel „beendete Mandate prüfen“ gilt).',
+  endedSkippedNote: 'Mandat beendet, nach Kanzlei-Regel nicht geprüft.',
+  endedSkippedExplain:
+    'Dieser Beteiligte hängt nur an beendeten Mandaten und wird nicht auf Sanktionslisten geprüft (Regel der Kanzlei, kein Gesetz). Er wird wieder geprüft, sobald eines seiner Mandate wieder aktiv ist. Ein offener Treffer hält ihn in der Prüfung, bis er entschieden ist.',
   dropOpen: 'Als ausgeschieden bestätigen',
   dropOpenLabel: (name: string) => `Als ausgeschieden bestätigen: ${name}`,
   dropTitle: 'Als ausgeschieden bestätigen',
@@ -1697,7 +1697,7 @@ export const TARGETS_UI = {
     bestaetigt: 'Bestätigt',
     vorlaeufig: 'Vorläufig',
     'nicht-geprueft': 'Nicht geprüft',
-    ignoriert: 'Nur ignoriert',
+    ignoriert: 'Nicht mehr geprüft',
   } as Record<string, string>,
   listHelp: {
     bestaetigt:
@@ -1706,7 +1706,8 @@ export const TARGETS_UI = {
       'Bisher nur über offene Beziehungen bekannt (Klärung steht aus) oder nicht mehr im Import (Bestätigung steht aus): wird vorsichtshalber trotzdem geprüft.',
     'nicht-geprueft':
       'Kann nicht geprüft werden: keine Angaben gespeichert oder aus einer abgelehnten Zeile des Imports. Quelle korrigieren und neu importieren.',
-    ignoriert: 'Wird nicht geprüft, weil alle Beziehungen als nicht relevant entschieden sind.',
+    ignoriert:
+      'Wird nicht geprüft: alle Beziehungen sind als nicht relevant entschieden, oder der Beteiligte hängt nur an beendeten Mandaten (Regel der Kanzlei).',
   } as Record<string, string>,
   listLabel: 'Liste',
   searchLabel: 'Suche (Name, Geburtsdatum)',
@@ -1724,7 +1725,7 @@ export const TARGETS_UI = {
     bestaetigt: 'bestätigt',
     vorlaeufig: 'vorläufig',
     'nicht-geprueft': 'nicht geprüft',
-    ignoriert: 'nicht geprüft (nur ignoriert)',
+    ignoriert: 'nicht mehr geprüft',
   } as Record<string, string>,
   originMandate: 'Ist selbst ein Mandat',
   originMandates: (ids: readonly string[], total: number) =>
@@ -2265,6 +2266,8 @@ export const CHECK_UI = {
     `${n} ${n === 1 ? 'Beteiligter hat' : 'Beteiligte haben'} einen Namen, der sich nicht vergleichen lässt (leer oder zu lang).`,
   notScreened: (n: number) =>
     `${n} Beteiligte konnten gar nicht erst als Prüfziel bestimmt werden (siehe „Klären › Prüfziele“, Liste „nicht geprüft“).`,
+  endedSkipped: (n: number) =>
+    `${n} ${n === 1 ? 'Beteiligter' : 'Beteiligte'} beendeter Mandate nicht geprüft (Regel der Kanzlei, siehe „Klären › Prüfziele“, Liste „Nicht mehr geprüft“).`,
   notScreenedNames: 'Nicht geprüft:',
   afterReload:
     'Nach dem Neuladen der Seite sind die Trefferkarten weg: der Stand merkt sich die Zähler und die Klärungen. Starten Sie den Abgleich neu, um die Karten zu sehen.',

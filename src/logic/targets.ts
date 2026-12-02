@@ -38,7 +38,7 @@ export interface ScreeningFileTarget {
   notInImportSince: DateKey | null;
   /** Round 32: a stored mandate the stored relations know nothing about: screened as a client, its shareholders/representatives are missing. */
   mandateWithoutRelationData: boolean;
-  /** Round 32: every mandate it hangs on is ended (inactive); it stays screened on purpose. */
+  /** Round 32: every mandate it hangs on is ended (inactive). Since round 36 such a party is screened only while it has an undecided hit (else it is in `endedNotScreened`), or when `SCREEN_ENDED_MANDATES` is true. */
   onlyEndedMandates: boolean;
 }
 
@@ -55,6 +55,8 @@ export interface ScreeningFileData {
     provisional: number;
     notInImport: number;
     notScreened: number;
+    /** Round 36: parties of ended mandates that are not screened by the firm's rule (listed in `endedNotScreened`). */
+    endedNotScreened: number;
     onlyIgnored: number;
   };
   targets: ScreeningFileTarget[];
@@ -64,6 +66,15 @@ export interface ScreeningFileData {
     source: string | null;
     line: number | null;
     rowReason: string | null;
+  }[];
+  /** Round 36: parties that hang only on ended (inactive) mandates: NOT screened by the firm's rule, listed here so nothing is silent. */
+  endedNotScreened: {
+    name: string;
+    kind: 'person' | 'gesellschaft';
+    birth: string | null;
+    reason: 'mandat-beendet';
+    mandates: string[];
+    mandateCount: number;
   }[];
   onlyIgnored: { name: string; kind: 'person' | 'gesellschaft'; birth: string | null }[];
 }
@@ -121,6 +132,7 @@ export function screeningTargetsReport(state: AppState, createdOn: DateKey): Res
       provisional: targets.filter((t) => t.status === 'vorlaeufig').length,
       notInImport: targets.filter((t) => t.notInImportSince !== null).length,
       notScreened: c.screening.notScreened.length,
+      endedNotScreened: c.screening.endedSkipped.length,
       onlyIgnored: c.onlyIgnored.length,
     },
     targets,
@@ -131,6 +143,18 @@ export function screeningTargetsReport(state: AppState, createdOn: DateKey): Res
       line: n.line ?? null,
       rowReason: n.rowReason ?? null,
     })),
+    endedNotScreened: c.screening.endedSkipped.map((n) => {
+      const id = n.identity;
+      const o = origin(n.party);
+      return {
+        name: id ? identityName(id) : name(n.party),
+        kind: id?.kind === 'gesellschaft' ? 'gesellschaft' : 'person',
+        birth: id && id.kind !== 'gesellschaft' ? (id.birth ?? null) : null,
+        reason: 'mandat-beendet',
+        mandates: o.mandates,
+        mandateCount: o.mandateCount,
+      };
+    }),
     onlyIgnored: c.onlyIgnored.map((k) => {
       const id = Object.hasOwn(snap.parties, k) ? snap.parties[k] : undefined;
       return {

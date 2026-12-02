@@ -200,9 +200,10 @@ try {
       (await page.getByText('Noch nicht gebaut').count()) === 0,
   );
   check(
-    '18 built-in forms listed, "Stille Gesellschaft" marked as a proposal awaiting the firm\'s confirmation',
+    '18 built-in forms listed, no form carries a "proposal, confirmation open" marker (Stille Gesellschaft confirmed)',
     (await page.getByTestId('forms-count').innerText()).includes('18 Rechtsformen') &&
-      /Vorschlag, Bestätigung durch die Kanzlei offen/.test(await text(page, 'forms-proposal')),
+      (await page.getByTestId('forms-proposal').count()) === 0 &&
+      (await page.getByText('Bestätigung durch die Kanzlei offen').count()) === 0,
   );
   await openIssues();
   check('no open issues: empty text', (await page.getByTestId('issues-empty').count()) === 1);
@@ -669,6 +670,60 @@ try {
   check(
     'the open case "nicht gelesen" cleared itself when the number was read as a valid mandate',
     (await page.locator('[data-testid="issue-card"][data-id="20004"]').count()) === 0,
+  );
+
+  // ---- 9. round 36: parties that hang only on an ENDED mandate are not screened, but listed; reactivation brings them back
+  const applyMandatesOnly = async (mandates) => {
+    await importMandatesOnly(mandates);
+    await page.getByTestId('confirm').check();
+    await page.getByTestId('apply-button').click();
+    await page.getByTestId('import-done').waitFor({ timeout: 15000 });
+  };
+  const MANDATES_ENDED = MANDATES_3.replace(
+    '20001;Muster Holding GmbH;GmbH;aktiv;',
+    '20001;Muster Holding GmbH;GmbH;inaktiv;2025-12-31',
+  );
+  check('the test data really ends mandate 20001', MANDATES_ENDED !== MANDATES_3);
+  await applyMandatesOnly(MANDATES_ENDED);
+  await openTargets();
+  const te = await counts('targets-counts');
+  check(
+    'Prüfziele: the parties of the ended mandate (Max, Erika, Paul, the mandate) are under "Nicht mehr geprüft"',
+    te.ignoriert === 4,
+    JSON.stringify(te),
+  );
+  await page.getByTestId('targets-list').selectOption('ignoriert');
+  await page.getByTestId('targets-search').fill('Max Beispiel');
+  const mx = page.locator('[data-testid="target-row"][data-name="Max Beispiel"]');
+  check(
+    'Max Beispiel: listed (not silent) with "Mandat beendet, nach Kanzlei-Regel nicht geprüft"',
+    (await mx.count()) === 1 &&
+      /Mandat beendet, nach Kanzlei-Regel nicht geprüft/.test(
+        await mx.getByTestId('target-ended-skipped').innerText(),
+      ),
+    (await mx.innerText()).replace(/\n/g, ' | '),
+  );
+  await shot(page, 'targets-ended-skipped-360');
+  await noScroll('targets page, ended parties');
+  await page.getByTestId('targets-list').selectOption('bestaetigt');
+  await page.getByTestId('targets-search').fill('Max Beispiel');
+  check(
+    'Max Beispiel is no confirmed target any more',
+    (await page.locator('[data-testid="target-row"][data-name="Max Beispiel"]').count()) === 0,
+  );
+  // reactivation: the next import shows the mandate active again
+  await applyMandatesOnly(MANDATES_3);
+  await openTargets();
+  const tr = await counts('targets-counts');
+  check(
+    'Prüfziele: nobody is "Nicht mehr geprüft" after the reactivation',
+    tr.ignoriert === 0,
+    JSON.stringify(tr),
+  );
+  await page.getByTestId('targets-search').fill('Max Beispiel');
+  check(
+    'Max Beispiel is a confirmed target again',
+    (await page.locator('[data-testid="target-row"][data-name="Max Beispiel"]').count()) === 1,
   );
 
   const origin = new globalThis.URL(URL).origin;

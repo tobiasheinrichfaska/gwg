@@ -564,7 +564,8 @@ describe('docs/data-model.html against the code', () => {
       'UNVERSCHLÜSSELT',
       'notScreened',
       'onlyIgnored',
-      'Vorschlag, Bestätigung durch die Kanzlei offen',
+      'mandat-beendet',
+      'endedNotScreened',
     ])
       expect(html).toContain(t);
   });

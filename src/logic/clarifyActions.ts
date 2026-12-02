@@ -21,6 +21,7 @@ import {
   type PartyIdentity,
   type Relation,
 } from './relations.ts';
+import { undecidedHitParties } from './sanctionState.ts';
 import type { ClarificationSnapshot } from './snapshot.ts';
 import { isDateKey } from './time.ts';
 import {
@@ -63,9 +64,14 @@ export function effectiveSnapshot(state: AppState): ClarificationSnapshot | null
   };
 }
 
-export function clarifyState(state: AppState): Clarification | null {
+export function clarifyState(
+  state: AppState,
+  options: { screenEnded?: boolean } = {},
+): Clarification | null {
   const s = effectiveSnapshot(state);
   if (s === null) return null;
+  // round 36: parties of ended mandates are not screened, except those with an undecided stored hit (unknown hits: nobody is dropped)
+  const undecided = undecidedHitParties(state.sanctions);
   return clarify(
     s,
     {
@@ -74,7 +80,13 @@ export function clarifyState(state: AppState): Clarification | null {
       acknowledged: state.decisions.acknowledged,
     },
     // round 32: every stored mandate is a screening target, also one the stored relations do not know
-    { mandates: Array.isArray(state.mandates) ? state.mandates : [] },
+    {
+      mandates: Array.isArray(state.mandates) ? state.mandates : [],
+      ...(options.screenEnded !== undefined || undecided === null
+        ? { screenEnded: options.screenEnded ?? true }
+        : {}),
+      ...(undecided !== null ? { keepScreened: undecided } : {}),
+    },
   );
 }
 

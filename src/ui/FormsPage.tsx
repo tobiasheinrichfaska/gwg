@@ -649,11 +649,6 @@ export function FormsPage() {
               </p>
               <p className="tags">
                 <span className="badge">{f.builtin ? F.builtin : F.own}</span>
-                {f.proposal && (
-                  <span className="badge" data-testid="forms-proposal">
-                    {F.proposal}
-                  </span>
-                )}
               </p>
               <p>
                 {F.checkTypes[f.checkType]}
@@ -662,7 +657,6 @@ export function FormsPage() {
                 <br />
                 <span data-testid="forms-card-count">{F.mandates(f.mandateCount)}</span>
               </p>
-              {f.proposal && <p className="muted">{F.proposalNote}</p>}
               {!f.builtin && f.createdOn !== null && (
                 <p className="muted">{F.createdLine(formatDateDe(f.createdOn), f.reason ?? '')}</p>
               )}

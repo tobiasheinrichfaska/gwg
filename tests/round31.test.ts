@@ -606,6 +606,7 @@ describe('screeningTargetsReport', () => {
       provisional: 2,
       notInImport: 0,
       notScreened: 0,
+      endedNotScreened: 0,
       onlyIgnored: 1,
     });
     const max = d.targets.find((t: { name: string }) => t.name === 'Max Beispiel');

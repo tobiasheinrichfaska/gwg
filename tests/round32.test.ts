@@ -299,7 +299,7 @@ describe('F2: every stored mandate is a screening target', () => {
     expect(names(s)).toEqual(['Alt GmbH']);
   });
 
-  it('DECISION (pinned): parties of ENDED mandates stay screened and are marked; a party on active and ended mandates is not "only ended"', () => {
+  it('round-32 behaviour (screenEnded: true, i.e. SCREEN_ENDED_MANDATES = true, round 36): parties of ENDED mandates stay screened and are marked; a party on active and ended mandates is not "only ended"', () => {
     const Mend = csv(
       MH,
       '10001;Muster Holding GmbH;GmbH;inaktiv;2025-12-31',
@@ -307,12 +307,19 @@ describe('F2: every stored mandate is a screening target', () => {
     );
     const s = importStep(emptyAppState(TODAY), Mend, P_BOTH);
     expect(s.mandates.find((m) => m.id === '10001')?.active).toBe(false);
-    expect(target(s, 'Karl Beispiel')?.status).toBe('bestaetigt');
-    expect(target(s, 'Muster Holding GmbH')?.status).toBe('bestaetigt');
+    // round 36: since then the default is "not screened" (tests/round36.test.ts); this pins that the constant set to true restores the old behaviour
+    const old = (st: AppState, n: string) =>
+      clarifyState(st, { screenEnded: true })!.screening.targets.find((t) => t.name === n);
+    expect(old(s, 'Karl Beispiel')?.status).toBe('bestaetigt');
+    expect(old(s, 'Muster Holding GmbH')?.status).toBe('bestaetigt');
+    expect(target(s, 'Karl Beispiel')).toBeUndefined();
+    expect(target(s, 'Muster Holding GmbH')).toBeUndefined();
     const f = value(screeningTargetsReport(s, '2026-12-03')).data;
     const flag = (n: string) => f.targets.find((x) => x.name === n)!.onlyEndedMandates;
-    expect(flag('Karl Beispiel')).toBe(true);
-    expect(flag('Muster Holding GmbH')).toBe(true);
+    expect(f.endedNotScreened.map((x) => x.name).sort()).toEqual([
+      'Karl Beispiel',
+      'Muster Holding GmbH',
+    ]);
     expect(flag('Anna Muster')).toBe(false);
     expect(flag('Beispiel Bau GmbH')).toBe(false);
     // Anna is on a second, ended mandate as well: still active somewhere, so not "only ended"
@@ -327,6 +334,7 @@ describe('F2: every stored mandate is a screening target', () => {
     );
     const f2 = value(screeningTargetsReport(s2, '2026-12-03')).data;
     expect(f2.targets.find((x) => x.name === 'Anna Muster')!.onlyEndedMandates).toBe(false);
+    expect(f2.endedNotScreened.map((x) => x.name)).toEqual(['Muster Holding GmbH']);
   });
 });
 
@@ -558,6 +566,8 @@ describe('fuzz: no party of any import silently disappears from the screening', 
         const covered = new Set<string>([
           ...c.screening.targets.map((t) => t.key),
           ...c.screening.notScreened.map((n) => n.party),
+          // round 36: parties of ended mandates are not screened, but listed (never silent)
+          ...c.screening.endedSkipped.map((n) => n.party),
           ...c.onlyIgnored,
           ...dismissed,
         ]);

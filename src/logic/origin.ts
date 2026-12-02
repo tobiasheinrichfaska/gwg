@@ -1,7 +1,7 @@
 import { MAX_CHAIN_DEPTH, SCREENING_ORIGIN_SAMPLE } from './config.ts';
 import type { Mandate } from './model.ts';
 import type { PartyIdentity, PartyKey } from './relations.ts';
-import type { ClarificationSnapshot } from './snapshot.ts';
+import type { ClarificationSource } from './clarification.ts';
 
 export const identityName = (p: PartyIdentity): string =>
   p.kind === 'gesellschaft' ? p.name : `${p.firstname} ${p.surname}`.trim();
@@ -19,7 +19,10 @@ export interface TargetOrigin {
 
 /** Origin lookup over a snapshot: built once, then one call per party (walks up the relations like `naturalPersonsBehind`, bounded by `MAX_CHAIN_DEPTH`). */
 export function originLookup(
-  snapshot: ClarificationSnapshot,
+  snapshot: Pick<
+    ClarificationSource,
+    'relations' | 'mandateParties' | 'pendingMandateParties' | 'dropped'
+  >,
   mandates: readonly Mandate[] = [],
 ): (key: PartyKey) => TargetOrigin {
   const ended = new Set(mandates.filter((m) => !m.active).map((m) => m.id));
@@ -45,7 +48,7 @@ export function originLookup(
       if (l) l.push(m.id);
       else mandatesOf.set(key, [m.id]);
     }
-  const droppedBy = new Map(snapshot.dropped.map((d) => [d.key, d]));
+  const droppedBy = new Map((snapshot.dropped ?? []).map((d) => [d.key, d]));
   return (key) => {
     const d = droppedBy.get(key);
     if (d && !mandatesOf.has(key))

@@ -432,6 +432,23 @@ export function openSanctionCounts(s: SanctionsState | undefined): SanctionOpenC
   return out;
 }
 
+/**
+ * Round 36: the party keys with an UNDECIDED hit in the last run (open, 'veraltet' or deferred); a final decision (false hit, confirmed) is not counted.
+ * `null` = the run did not store its hit keys (too many) and had hits: unknown. Derived, nothing stored. Used so that a party of an ended mandate
+ * with such a hit stays screened (and decidable) instead of vanishing from the open counters.
+ */
+export function undecidedHitParties(s: SanctionsState | undefined): Set<string> | null {
+  const out = new Set<string>();
+  const run = s?.lastRun;
+  if (!s || !run) return out;
+  if (run.hits === null) return run.red + run.yellow > 0 ? null : out;
+  for (const h of run.hits) {
+    const d = decisionFor(s, h);
+    if (!d || d.decision === 'zurueckgestellt') out.add(h.key);
+  }
+  return out;
+}
+
 /** What blocks "in order" in the yearly audit: open, deferred and confirmed hits. */
 export const sanctionBlocking = (s: SanctionsState | undefined): number => {
   const c = openSanctionCounts(s);

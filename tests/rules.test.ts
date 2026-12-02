@@ -44,7 +44,7 @@ describe('legal forms', () => {
     expect(needsRegisterLookup('nicht-eingetragener-verein')).toBe(false);
     expect(needsRegisterLookup('verein')).toBe(true);
   });
-  it('classes the silent partnership as type C without register lookup (proposal, confirmation open)', () => {
+  it('classes the silent partnership as type C without register lookup (confirmed by Tobias 2026-12-01)', () => {
     expect(checkTypeOf('stille-gesellschaft')).toBe('C');
     expect(needsRegisterLookup('stille-gesellschaft')).toBe(false);
   });

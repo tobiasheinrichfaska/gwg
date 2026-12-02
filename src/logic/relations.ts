@@ -1618,7 +1618,7 @@ export interface NotScreened {
    * 'keine-identitaet': no entry in `identities`, so there is no name to check. 'zeile-abgelehnt': the party comes from a
    * source row the import rejected (`ImportResult.unscreened`); `clarify` adds these, `screeningTargets` never does.
    */
-  reason: 'keine-identitaet' | 'zeile-abgelehnt';
+  reason: 'keine-identitaet' | 'zeile-abgelehnt' | 'mandat-beendet';
   /** 'zeile-abgelehnt' only: line and source of the rejected row, the reason it was rejected, and the name found in it. */
   line?: number;
   source?: string;

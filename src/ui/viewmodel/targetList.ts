@@ -34,7 +34,7 @@ export interface TargetRow {
   dropped: DroppedParty | null;
   /** Round 32: a stored mandate the stored relations do not know (screened as client, its shareholders are missing). */
   noRelationData: boolean;
-  /** Round 32: every mandate it hangs on is ended; it stays screened (when in doubt too much). */
+  /** Round 32: every mandate it hangs on is ended. Round 36: in the list 'ignoriert' with reason 'mandat-beendet' = not screened (firm rule); in another list = still screened (undecided hit or rule switched). */
   onlyEnded: boolean;
 }
 
@@ -98,6 +98,22 @@ export function targetView(state: AppState): TargetView | null {
       dropped: null,
       noRelationData: false,
       onlyEnded: false,
+    });
+  }
+  for (const n of c.screening.endedSkipped) {
+    const id = n.identity ?? idOf(n.party);
+    lists.ignoriert.push({
+      id: n.party,
+      name: id ? identityName(id) : n.party,
+      kind: kindOf(id),
+      birth: id && id.kind !== 'gesellschaft' ? (id.birth ?? null) : null,
+      status: 'ignoriert',
+      reasons: ['mandat-beendet'],
+      row: null,
+      party: n.party,
+      dropped: null,
+      noRelationData: false,
+      onlyEnded: true,
     });
   }
   for (const k of c.onlyIgnored) {

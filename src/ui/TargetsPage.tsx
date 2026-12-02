@@ -203,7 +203,7 @@ function Row({
           {T.noRelationNote}
         </p>
       )}
-      {row.onlyEnded && (
+      {row.onlyEnded && row.status !== 'ignoriert' && (
         <p className="muted" data-testid="target-ended">
           {T.endedNote}
         </p>
@@ -216,7 +216,13 @@ function Row({
           )}
         </>
       )}
-      {row.status === 'ignoriert' && (
+      {row.status === 'ignoriert' && row.reasons.includes('mandat-beendet') && (
+        <>
+          <p data-testid="target-ended-skipped">{T.endedSkippedNote}</p>
+          <p className="muted">{T.endedSkippedExplain}</p>
+        </>
+      )}
+      {row.status === 'ignoriert' && !row.reasons.includes('mandat-beendet') && (
         <>
           <p data-testid="target-ignored-note">{T.ignoredNote}</p>
           <button

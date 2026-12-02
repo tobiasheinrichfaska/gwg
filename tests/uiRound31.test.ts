@@ -107,8 +107,8 @@ describe('view model: legal forms', () => {
       removable: false,
     });
     expect(rows.find((r) => r.key === 'ek')?.mandateCount).toBe(1);
-    expect(rows.find((r) => r.key === 'stille-gesellschaft')?.proposal).toBe(true);
-    expect(rows.filter((r) => r.proposal)).toHaveLength(1);
+    // round 36: 'Stille Gesellschaft' is confirmed (Tobias 2026-12-01): no row carries a proposal marker any more
+    expect(rows.some((r) => 'proposal' in r)).toBe(false);
     expect(rows.find((r) => r.key === 'gmbh')!.spellings).toContain(
       'Gesellschaft mit beschränkter Haftung',
     );
@@ -467,11 +467,11 @@ describe('pages render (server render of the first state)', () => {
       .replace(/&#x27;/g, "'");
   };
 
-  it('Rechtsformen: title, responsibility, proposal marker, counts, no placeholder', async () => {
+  it('Rechtsformen: title, responsibility, counts, no proposal marker, no placeholder', async () => {
     const out = await render('rechtsformen', emptyAppState(TODAY));
     expect(out).toContain(F.title);
     expect(out).toContain(F.responsibility);
-    expect(out).toContain(F.proposal);
+    expect(out).not.toContain('Bestätigung durch die Kanzlei offen');
     expect(out).toContain(F.questionsNone);
     expect(out).toContain(F.mandates(0));
     expect(out).not.toContain('Noch nicht gebaut');

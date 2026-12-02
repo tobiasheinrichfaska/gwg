@@ -13,17 +13,12 @@ import {
   type Mandate,
 } from '../../logic/index.ts';
 
-/** The one built-in form that is only a PROPOSAL (confirmation by the firm open). */
-export const PROPOSAL_FORM_KEYS: readonly string[] = ['stille-gesellschaft'];
-
 export interface FormRow {
   key: string;
   label: string;
   checkType: CheckType;
   registerLookup: boolean;
   builtin: boolean;
-  /** Built-in form that is only a proposal (confirmation by the firm open). */
-  proposal: boolean;
   /** Stored mandates (all, also ended ones) that carry the form. */
   mandateCount: number;
   /** Every spelling (key, label, aliases, added), distinct, as shown. */
@@ -64,7 +59,6 @@ export function formRows(state: AppState): FormRow[] {
       checkType: f.checkType,
       registerLookup: f.registerLookup,
       builtin: builtinKeys.has(f.key),
-      proposal: PROPOSAL_FORM_KEYS.includes(f.key),
       mandateCount: counts.get(f.key) ?? 0,
       spellings,
       createdOn: o?.createdOn ?? null,

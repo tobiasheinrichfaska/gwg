@@ -1,3 +1,5 @@
+import { SCREEN_ENDED_MANDATES } from './config.ts';
+import { originLookup } from './origin.ts';
 import { mandateIdentity, type ImportResult, type LegalFormQuestion } from './import.ts';
 import type { DateKey, Mandate, PersonRole } from './model.ts';
 import {
@@ -110,6 +112,11 @@ export function clarificationInput(
 /** `screeningTargets` plus the parties of rejected rows (`ImportResult.unscreened`) as `notScreened` 'zeile-abgelehnt'. */
 export interface ClarificationScreening extends ScreeningTargets {
   notScreened: NotScreened[];
+  /**
+   * Round 36: parties that hang ONLY on ended (inactive) mandates and are not screened by the firm's rule (`SCREEN_ENDED_MANDATES` false).
+   * Reason 'mandat-beendet'; never silent (shown, counted, in the targets file); not part of `notScreened` (that list is "cannot be screened").
+   */
+  endedSkipped: NotScreened[];
 }
 
 export interface Clarification {
@@ -129,7 +136,13 @@ export interface Clarification {
    * `noRelationData` = a stored mandate the snapshot knows nothing about (screened as client, its shareholders/representatives are missing
    * until an import with a persons file), `endedMandates` = party keys of INACTIVE stored mandates (they stay screened: when in doubt too much).
    */
-  extras: { dropped: PartyKey[]; noRelationData: PartyKey[]; endedMandates: PartyKey[] };
+  extras: {
+    dropped: PartyKey[];
+    noRelationData: PartyKey[];
+    endedMandates: PartyKey[];
+    /** Round 36: only-ended parties that stay screened because of an undecided stored hit (`keepScreened`). */
+    endedKept: PartyKey[];
+  };
 }
 
 /**
@@ -142,7 +155,14 @@ export interface Clarification {
 export function clarify(
   result: ClarificationSource,
   stored: ClarificationStored = {},
-  options: { maxDepth?: number; mandates?: readonly Mandate[] } = {},
+  options: {
+    maxDepth?: number;
+    mandates?: readonly Mandate[];
+    /** Screen parties of ended mandates too (default `SCREEN_ENDED_MANDATES`). */
+    screenEnded?: boolean;
+    /** Party keys that stay screened although all their mandates are ended (undecided stored hits). */
+    keepScreened?: ReadonlySet<PartyKey>;
+  } = {},
 ): Clarification {
   const base0 = clarificationInput(result, stored);
   const identities: Record<PartyKey, PartyIdentity> = Object.assign(
@@ -151,7 +171,12 @@ export function clarify(
   );
   const alsoScreen = new Set(base0.alsoScreen);
   const provisionalScreen = new Set(base0.provisionalScreen);
-  const extras: Clarification['extras'] = { dropped: [], noRelationData: [], endedMandates: [] };
+  const extras: Clarification['extras'] = {
+    dropped: [],
+    noRelationData: [],
+    endedMandates: [],
+    endedKept: [],
+  };
   // every STORED mandate is a party, also when the stored relations do not know it (an import without persons file)
   for (const m of options.mandates ?? []) {
     const known = Object.hasOwn(result.mandateParties, m.id)
@@ -187,11 +212,34 @@ export function clarify(
     input.ambiguous,
     input.acknowledged,
   );
+  const { screenEnded, keepScreened, ...baseOptions } = options;
   const base = screeningTargets(resolved.accepted, resolved.open, identities, {
-    ...options,
+    ...baseOptions,
     alsoParties: input.alsoScreen,
     provisionalParties: input.provisionalScreen,
   });
+  // round 36: parties that hang only on ENDED mandates are not screened (firm rule), but listed; a party with an undecided hit stays screened
+  const endedSkipped: NotScreened[] = [];
+  let targets = base.targets;
+  if (!(screenEnded ?? SCREEN_ENDED_MANDATES) && (options.mandates ?? []).some((m) => !m.active)) {
+    const origin = originLookup(result, options.mandates ?? []);
+    targets = [];
+    for (const t of base.targets) {
+      const o = origin(t.key);
+      if (o.mandateCount === 0 || o.endedCount !== o.mandateCount) targets.push(t);
+      else if (keepScreened?.has(t.key)) {
+        targets.push(t);
+        extras.endedKept.push(t.key);
+      } else
+        endedSkipped.push({
+          party: t.key,
+          reason: 'mandat-beendet',
+          ...(Object.hasOwn(identities, t.key)
+            ? { identity: identities[t.key] as PartyIdentity }
+            : {}),
+        });
+    }
+  }
   const perLine = new Map<string, number>();
   const rows: NotScreened[] = result.unscreened.map((u) => {
     const tag = `${u.source}:${u.line}`;
@@ -207,16 +255,19 @@ export function clarify(
     };
   });
   const screening: ClarificationScreening = {
-    targets: base.targets,
+    targets,
     notScreened: [...base.notScreened, ...rows],
+    endedSkipped,
   };
   const seen = new Set<PartyKey>([
     ...screening.targets.map((t) => t.key),
     ...screening.notScreened.map((n) => n.party),
+    ...endedSkipped.map((n) => n.party),
   ]);
   extras.dropped.sort();
   extras.noRelationData.sort();
   extras.endedMandates.sort();
+  extras.endedKept.sort();
   const onlyIgnored = Object.keys(result.parties)
     .filter((k) => !seen.has(k))
     .sort();

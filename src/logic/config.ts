@@ -164,7 +164,7 @@ export const LEGAL_FORMS: readonly LegalForm[] = [
     checkType: 'C',
     registerLookup: false,
   },
-  // PROPOSAL (Tobias 2026-11-29, confirmation open): internal company without register entry, classed like the plain GbR.
+  // Internal company without register entry, classed like the plain GbR (proposal of 2026-11-29, CONFIRMED by Tobias 2026-12-01).
   {
     key: 'stille-gesellschaft',
     label: 'Stille Gesellschaft',
@@ -682,6 +682,15 @@ export const MAX_AUDIT_REPORT_CHARS = 50_000_000;
 export const MAX_SCREENING_FILE_CHARS = 100_000_000;
 /** How many mandate numbers a screening target carries as its origin in the export and in the page. */
 export const SCREENING_ORIGIN_SAMPLE = 20;
+
+/**
+ * Round 36 (decision Tobias 2026-12-01): are parties that hang ONLY on ended (inactive) mandates screened against the sanctions list?
+ * `false` (starting proposal of the firm, a firm rule and NO statute): they are not screened, but never silently: they are listed as
+ * 'mandat-beendet' (screening targets page, file, counts); they are screened again as soon as one of their mandates is active again.
+ * `true` restores the behaviour of round 32 (everything stays screened, marked "Mandat beendet").
+ * A party with an UNDECIDED stored hit of the last run stays screened (and decidable) until the hit is decided.
+ */
+export const SCREEN_ENDED_MANDATES = false;
 
 /* ---------------------------------------------------------------- sanctions comparison (round 34) */
 

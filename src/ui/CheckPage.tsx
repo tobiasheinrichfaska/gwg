@@ -550,6 +550,11 @@ export function CheckPage() {
               {C.notScreened(targets.notScreened)}
             </p>
           )}
+          {result.hits.length > 0 && targets.endedNotScreened > 0 && (
+            <p className="box box-info" data-testid="check-ended-skipped">
+              {C.endedSkipped(targets.endedNotScreened)}
+            </p>
+          )}
           {limited > 0 && (
             <p className="box box-warn" data-testid="check-limited">
               {C.limited(limited)}
@@ -563,13 +568,25 @@ export function CheckPage() {
               className={claimNone ? 'box box-info' : 'box box-warn'}
             >
               {claimNone ? (
-                <p>{C.noHitsOnly}</p>
+                <>
+                  <p>{C.noHitsOnly}</p>
+                  {targets.endedNotScreened > 0 && (
+                    <p data-testid="check-ended-skipped">
+                      {C.endedSkipped(targets.endedNotScreened)}
+                    </p>
+                  )}
+                </>
               ) : (
                 <>
                   <p>{C.noHits}</p>
                   <p>
                     <strong>{C.claimNoBox}</strong>
                   </p>
+                  {targets.endedNotScreened > 0 && (
+                    <p data-testid="check-ended-skipped">
+                      {C.endedSkipped(targets.endedNotScreened)}
+                    </p>
+                  )}
                   <ul data-testid="check-claim-reasons">
                     {claimReasons.map((x) => (
                       <li key={x.code} data-reason={x.code}>

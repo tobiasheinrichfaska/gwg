@@ -68,6 +68,8 @@ export interface SanctionTargets {
   targets: SanctionTarget[];
   /** Parties the clarification cannot screen at all (no identity, rejected row): listed on the page, never silent. */
   notScreened: number;
+  /** Round 36: parties of ended mandates, not screened by the firm's rule (listed, counted; NOT part of `notScreened`). */
+  endedNotScreened: number;
   /** Parties that only occur in "not relevant" relations (not screened by design). */
   onlyIgnored: number;
 }
@@ -83,7 +85,7 @@ export function sanctionTargetsOf(state: AppState): SanctionTargets {
   if (hit) return hit;
   const snap = effectiveSnapshot(state);
   const c = snap === null ? null : clarifyState(state);
-  const out: SanctionTargets = { targets: [], notScreened: 0, onlyIgnored: 0 };
+  const out: SanctionTargets = { targets: [], notScreened: 0, endedNotScreened: 0, onlyIgnored: 0 };
   if (snap !== null && c !== null) {
     const dropped = new Map(snap.dropped.map((d) => [d.key, d.identity]));
     const identityOf = (k: string): PartyIdentity | undefined =>
@@ -104,6 +106,7 @@ export function sanctionTargetsOf(state: AppState): SanctionTargets {
       out.targets.push(target);
     }
     out.notScreened = c.screening.notScreened.length;
+    out.endedNotScreened = c.screening.endedSkipped.length;
     out.onlyIgnored = c.onlyIgnored.length;
   }
   memo.set(state, out);
