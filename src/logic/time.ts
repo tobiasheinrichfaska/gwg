@@ -16,7 +16,7 @@ export function isDateKey(s: unknown): s is DateKey {
 
 function parts(key: DateKey): [number, number, number] {
   const m = DATE_RE.exec(key);
-  if (!m) throw new Error(`bad date key: ${key}`);
+  if (!m || !isDateKey(key)) throw new Error(`bad date key: ${key}`);
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
@@ -32,13 +32,20 @@ export function daysBetween(from: DateKey, to: DateKey): number {
 }
 
 export function addDays(key: DateKey, days: number): DateKey {
+  if (!Number.isInteger(days)) throw new Error(`days must be a whole number: ${days}`);
   const [y, m, d] = parts(key);
   const t = new Date(Date.UTC(y, m - 1, d + days));
+  if (Number.isNaN(t.getTime())) throw new Error(`days out of range: ${days}`);
   return fmt(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate());
 }
 
+/** Largest |months| addMonths accepts: the valid years span 1900..2200 (301 years), so more can never give a valid key. */
+export const MAX_MONTHS_SHIFT = 12 * 400;
+
 /** Adds calendar months; a day that does not exist in the target month becomes its last day. */
 export function addMonths(key: DateKey, months: number): DateKey {
+  if (!Number.isInteger(months)) throw new Error(`months must be a whole number: ${months}`);
+  if (Math.abs(months) > MAX_MONTHS_SHIFT) throw new Error(`months out of range: ${months}`);
   const [y, m, d] = parts(key);
   const total = y * 12 + (m - 1) + months;
   const ny = Math.floor(total / 12);

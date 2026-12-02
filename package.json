@@ -14,12 +14,15 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 5178 --strictPort",
     "test": "vitest run",
+    "perf": "GWG_PERF=1 vitest run tests/sanctionPerf.test.ts",
+    "measure-alarm": "node --experimental-transform-types --disable-warning=ExperimentalWarning tests/measureAlarm.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "dependencies": {
+    "local-vault": "github:tobiasheinrichfaska/local-vault#68dc586201b5f184fbc4f6609c72914b3f24da13",
     "rad-navi": "github:tobiasheinrichfaska/rad-navi#v0.1.1",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"

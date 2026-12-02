@@ -1,0 +1,700 @@
+/* All styles of the UI. Light and dark through prefers-color-scheme; text never carries meaning by colour alone
+   (notices start with a word: "Achtung:", "Fehler:", "Hinweis:"). Layout holds down to 360 px width. */
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6f8;
+  --fg: #1d232a;
+  --muted: #4a5560;
+  --line: #8a95a0;
+  --surface: #ffffff;
+  --primary: #0b5cad;
+  --primary-fg: #ffffff;
+  --danger: #a4001a;
+  --danger-fg: #ffffff;
+  --err-bg: #fdecee;
+  --err-line: #a4001a;
+  --warn-bg: #fff4d6;
+  --warn-line: #8a5a00;
+  --info-bg: #e8f1fb;
+  --info-line: #0b5cad;
+  --focus: #b35900;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14181d;
+    --fg: #e8ecf0;
+    --muted: #b4bec8;
+    --line: #7f8a96;
+    --surface: #1d232a;
+    --primary: #7db7f2;
+    --primary-fg: #0a1a2b;
+    --danger: #ff9aa8;
+    --danger-fg: #2b0008;
+    --err-bg: #3b1219;
+    --err-line: #ff9aa8;
+    --warn-bg: #3a2e10;
+    --warn-line: #e0b04a;
+    --info-bg: #14283d;
+    --info-line: #7db7f2;
+    --focus: #ffb454;
+  }
+}
+
+/* rad-navi draws the pages of the app on a light sheet (always white, dark text): the page keeps the light values there. */
+[data-sheet='light'] {
+  --bg: #ffffff;
+  --fg: #1d232a;
+  --muted: #4a5560;
+  --line: #8a95a0;
+  --surface: #ffffff;
+  --primary: #0b5cad;
+  --primary-fg: #ffffff;
+  --danger: #a4001a;
+  --danger-fg: #ffffff;
+  --err-bg: #fdecee;
+  --err-line: #a4001a;
+  --warn-bg: #fff4d6;
+  --warn-line: #8a5a00;
+  --info-bg: #e8f1fb;
+  --info-line: #0b5cad;
+  --focus: #b35900;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+body {
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.95em;
+}
+
+/* ---- buttons (touch targets of at least 44 px), also those of local-vault's gate */
+.btn,
+.gwg-gate button:not(.btn) {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 16px;
+  margin: 4px 8px 4px 0;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn:disabled,
+.gwg-gate button:not(.btn):disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-fg);
+  font-weight: 600;
+}
+
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-fg);
+  font-weight: 600;
+}
+
+/* local-vault's gate draws with inline styles: bring its fields and error colour up to the same standard */
+.gwg-gate input {
+  min-height: 44px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+
+.gwg-gate p[role='alert'][style] {
+  color: var(--danger) !important;
+  font-weight: 600;
+}
+
+/* ---- screens that replace the app */
+.screen {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.app-name {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.screen h1,
+.page h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin: 0.25em 0 0.5em;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 1.25em 0 0.4em;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* ---- boxes: border and heading text carry the meaning, not only the colour */
+.box {
+  border: 2px solid var(--line);
+  border-left-width: 8px;
+  border-radius: 8px;
+  padding: 8px 14px;
+  margin: 12px 0;
+  background: var(--surface);
+}
+
+.box-error {
+  background: var(--err-bg);
+  border-color: var(--err-line);
+}
+
+.box-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+
+.box-info {
+  background: var(--info-bg);
+  border-color: var(--info-line);
+}
+
+/* ---- pages inside the navigation (on rad-navi's light sheet) */
+.page {
+  padding: 8px 16px 16px;
+  color: var(--fg);
+}
+
+.badge {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 2px 10px;
+  border: 2px solid var(--warn-line);
+  border-radius: 999px;
+  background: var(--warn-bg);
+  font-weight: 600;
+}
+
+.facts {
+  margin: 12px 0;
+}
+
+.facts > div {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.facts dt {
+  font-weight: 600;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+/* ---- notice bar over the navigation (rad-navi's frame sits at z-index 1000) */
+.notices {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2000;
+  max-height: 45vh;
+  overflow-y: auto;
+  padding: env(safe-area-inset-top) 8px 0;
+}
+
+.notice {
+  margin: 6px 0;
+  padding: 6px 12px;
+  border: 2px solid var(--line);
+  border-left-width: 8px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.notice p {
+  margin: 4px 0;
+}
+
+.notice-error {
+  background: var(--err-bg);
+  border-color: var(--err-line);
+}
+
+.notice-warn {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+
+.notice-info {
+  background: var(--info-bg);
+  border-color: var(--info-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---- forms, import and list (round 25) */
+.page label {
+  display: block;
+  margin: 10px 0 2px;
+  font-weight: 600;
+}
+
+.page input[type='search'],
+.page select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+
+.page input[type='file'] {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  font: inherit;
+}
+
+.page label.radio {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-height: 44px;
+  font-weight: 400;
+}
+
+.page label.radio input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  margin: 8px 0 0;
+}
+
+fieldset {
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  margin: 12px 0;
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+.group {
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  margin: 10px 0;
+  padding: 4px 12px;
+  background: var(--surface);
+}
+
+.group summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.group ul {
+  padding-left: 18px;
+}
+
+.page h3 {
+  font-size: 1rem;
+  margin: 1em 0 0.3em;
+}
+
+.mlist {
+  height: 60vh;
+  min-height: 260px;
+  overflow-y: auto;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.mlist-inner {
+  list-style: none;
+  margin: 0;
+  box-sizing: border-box;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.mlist-inner > li {
+  overflow: hidden;
+}
+
+.mrow {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 6px 12px;
+  text-align: left;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.mrow > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mrow-title {
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.mrow-strong {
+  font-weight: 700;
+}
+
+.mrow-flag {
+  border-left: 8px solid var(--warn-line);
+  padding-left: 6px;
+}
+
+/* the floating wheel of rad-navi sits bottom right: leave room under the last line of every page */
+.page {
+  padding-bottom: 120px;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+}
+
+.controls > label:nth-child(1),
+.controls > label:nth-child(2) {
+  grid-column: 1 / -1;
+}
+
+.controls > label:nth-child(4) {
+  align-self: end;
+}
+
+/* the list rows are buttons inside .gwg-gate: beat that rule's margin, padding, border and radius */
+.gwg-gate button.mrow:not(.btn) {
+  min-height: 0;
+  margin: 0;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.gwg-gate button.mrow.mrow-flag:not(.btn) {
+  border-left: 8px solid var(--warn-line);
+  padding-left: 6px;
+}
+
+/* the always-present live region of the import page: no space of its own while empty */
+.live {
+  margin: 0;
+}
+
+.live:not(:empty) {
+  margin: 8px 0;
+  font-weight: 600;
+}
+
+/* ---- edit form, quick actions, risk groups (round 27) */
+.page input[type='text'],
+.page input[type='date'] {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+}
+
+.page label.radio input[type='checkbox'] {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  margin: 6px 0 0;
+}
+
+.page h4 {
+  margin: 12px 0 4px;
+}
+
+.groups {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+
+.groups > li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.block {
+  display: block;
+}
+
+[data-quick] > .box {
+  margin: 4px 0 12px;
+}
+
+/* ---- tasks and yearly audit (round 28) */
+.facts-list {
+  margin: 0 0 12px;
+  padding-left: 1.2em;
+}
+
+.audit-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.audit-rows {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+
+.audit-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+/* ---- clarification list "Klären › Beziehungen" (round 30) */
+.rlist,
+.rgroups {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rcard {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  list-style: none;
+}
+
+.rcard p {
+  margin: 4px 0;
+}
+
+.rcard-title {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.rcard[data-status='open'] {
+  border-left: 8px solid var(--warn-line);
+}
+
+.ractions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+}
+
+.rpanel {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 2px solid var(--info-line);
+  border-radius: 8px;
+  background: var(--info-bg);
+}
+
+.rpanel h3,
+.rpanel h4 {
+  margin: 0.4em 0 0.3em;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+
+.clarify-open {
+  font-size: 1.25rem;
+  margin: 4px 0;
+}
+
+.page select {
+  max-width: 100%;
+}
+
+/* ---- legal forms, open issues and screening targets (round 31) */
+.page textarea {
+  display: block;
+  width: 100%;
+  min-height: 88px;
+  margin-top: 4px;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+
+.rcard .spellings {
+  margin: 4px 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+.rcard .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rcard .tags .badge {
+  margin: 0;
+}
+
+.rpanel ul.affected {
+  max-height: 14em;
+  overflow-y: auto;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- backup and log pages (round 33) */
+.controls.stack > * {
+  grid-column: 1 / -1;
+}
+
+.page .rcard .btn[aria-expanded] {
+  margin-top: 4px;
+}
+
+/* ---------------------------------------------------------------- sanctions comparison (round 34) */
+.hit .sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+}
+.hit .side {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-left: 3px solid currentColor;
+  padding-left: 8px;
+}
+.hit .side h4 {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+@media (max-width: 480px) {
+  .hit .sides {
+    grid-template-columns: 1fr;
+  }
+}
+.hit .actions .btn {
+  min-height: 44px;
+}
+.badge.cls-rot {
+  background: #b3261e;
+  color: #fff;
+}
+.badge.cls-gelb {
+  background: #ffd84d;
+  color: #1c1b1f;
+}
+.hit[data-cls='rot'] {
+  border-left: 6px solid #b3261e;
+}
+.hit[data-cls='gelb'] {
+  border-left: 6px solid #c79a00;
+}
+label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+}
+label.check input {
+  width: 24px;
+  height: 24px;
+}
